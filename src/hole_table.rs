@@ -2884,19 +2884,23 @@ fn select_with(
             {
                 continue;
             }
+            // A hole with far steps keeps their FAR SIDE, from the opening the entry cell names.
+            let opening = crate::dims::opening_relative(&d.terms, &d.measurements);
+            let source = opening.as_ref().unwrap_or(&d.terms);
             let far_c = d
                 .measurements
                 .iter()
                 .any(|m| m.parameter == "far_mouth_chamfer.size")
-                .then(|| d.terms.iter().rposition(|t| t == crate::callouts::FAR_SIDE))
+                .then(|| source.iter().rposition(|t| t == crate::callouts::FAR_SIDE))
                 .flatten();
-            let terms = d
-                .terms
+            let terms = source
                 .iter()
                 .enumerate()
                 .filter(|(i, t)| {
                     !crate::callouts::is_break(t)
-                        && (*t != crate::callouts::FAR_SIDE || Some(*i) == far_c)
+                        && (*t != crate::callouts::FAR_SIDE
+                            || opening.is_some()
+                            || Some(*i) == far_c)
                 })
                 .map(|(_, t)| t)
                 .skip(usize::from(

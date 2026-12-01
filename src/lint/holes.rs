@@ -81,6 +81,9 @@ pub struct HoleSizes {
     /// The counterbore-class steps outside the counterbore, outermost first (quiddity-rust#118).
     pub outer_steps: Vec<Recess>,
     pub spotface: Option<Recess>,
+    /// The steps at the far end of a through hole, outermost first, each depth from the far
+    /// surface ([`Hole::far_steps`]).
+    pub far_steps: Vec<Recess>,
     pub countersink: Option<Countersink>,
     /// The chamfer on the end its callout's view looks at, and the other end's when that differs
     /// ([`Hole::chamfers`]); `both` says the far end has the seen end's.
@@ -111,6 +114,7 @@ impl HoleSizes {
             counterbore: h.counterbore,
             outer_steps: h.outer_steps.clone(),
             spotface: h.spotface,
+            far_steps: h.far_steps.clone(),
             countersink: h.countersink,
             near_chamfer,
             far_chamfer,
@@ -147,6 +151,12 @@ impl HoleGroup {
                 .map(|(i, r)| (format!("outer_steps.{i}"), step(r, i))),
         );
         sizes.push(("spotface".into(), recess(s.spotface)));
+        sizes.extend(
+            s.far_steps
+                .iter()
+                .enumerate()
+                .map(|(i, r)| (format!("far_steps.{i}"), recess(Some(*r)))),
+        );
         for (role, sizes) in sizes {
             if let Some((a, b)) = sizes {
                 out.push((format!("{role}.diameter"), Some(a)));
@@ -201,6 +211,14 @@ impl HoleGroup {
         }
         if let Some(r) = s.spotface {
             out += &format!(" ⌴SF ⌀{} ↧ {}", fmt(r.diameter), f(r.from_mouth()));
+        }
+        for r in s.far_steps.iter().rev() {
+            out += &format!(
+                " ⌴ ⌀{} ↧ {} {}",
+                fmt(r.diameter),
+                f(r.from_mouth()),
+                holes::FAR_SIDE
+            );
         }
         if let Some(c) = s.countersink {
             out += &format!(" ⌵ ⌀{} × {}°", fmt(c.diameter), f(c.angle));
@@ -772,6 +790,19 @@ impl Callout {
                 .find(|s| s.opened == Opened::Spotface)
                 .or_else(|| unmarked().nth(usize::from(counterbore) + outer))
         };
+        // `far_steps.{i}.diameter` or `.depth`: the far steps follow the near ones, innermost
+        // first, so step *i* (outermost first) is the *i*-th unmarked segment from the end.
+        if let Some(rest) = parameter.strip_prefix("far_steps.") {
+            let (i, size) = rest.split_once('.')?;
+            let i: usize = i.parse().ok()?;
+            let far: Vec<_> = unmarked().skip(usize::from(counterbore) + outer).collect();
+            let s = far.get(far.len().checked_sub(i + 1)?)?;
+            return match size {
+                "diameter" => s.diameter,
+                "depth" => s.depth,
+                _ => None,
+            };
+        }
         // `outer_steps.{i}.diameter` or `.depth`: the unmarked segment after the counterbore
         // and the outer steps inside step *i*.
         if let Some(rest) = parameter.strip_prefix("outer_steps.") {

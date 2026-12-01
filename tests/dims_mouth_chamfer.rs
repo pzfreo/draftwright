@@ -993,7 +993,29 @@ fn clevis_coaxial_seat_across_gap_does_not_warn_on_single_ended_hole() {
     );
 }
 
-/// Different opposite counterbores (`diff_end_recesses.step` and NIST CTC-02) still say `FAR SIDE`.
+/// A hole callout's recess lines, each with the diameter it states and whether it says
+/// `FAR SIDE`, in print order.
+fn recess_lines(d: &draftwright::dims::PlannedDimension) -> Vec<(f64, bool)> {
+    d.terms
+        .split(|t| t == "\n")
+        .filter(|line| line.first().is_some_and(|t| t == "⌴"))
+        .map(|line| {
+            let diameter = line[1].trim_start_matches('⌀').parse().unwrap();
+            (diameter, line.iter().any(|t| t == "FAR SIDE"))
+        })
+        .collect()
+}
+
+/// The measurement of *parameter* on *d*, within 1e-6 of *value*.
+fn measures(d: &draftwright::dims::PlannedDimension, parameter: &str, value: f64) -> bool {
+    d.measurements
+        .iter()
+        .any(|m| m.parameter == parameter && (m.value - value).abs() < 1e-6)
+}
+
+/// Different recesses at the two ends of a through hole (`diff_end_recesses.step`, NIST CTC-02)
+/// are both stated: the far end's is not hidden, and the one on the side away from the viewer
+/// says `FAR SIDE`.
 #[test]
 fn different_opposite_recess_does_not_hide_far_side() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1006,7 +1028,9 @@ fn different_opposite_recess_does_not_hide_far_side() {
         .find(|d| d.kind == "callout" && d.id.starts_with("d:f:hole:"))
         .expect("hole callout");
     assert_eq!(d.view, "v:plan");
-    assert_eq!(words_of(d), "⌀6 THRU ⌴ ⌀14 ↧ 4 FAR SIDE");
+    // ⌀14 × 4 from the bottom, which the plan view does not look at; ⌀10 × 2 from the top.
+    assert_eq!(recess_lines(d), [(14.0, true), (10.0, false)]);
+    assert!(measures(d, "counterbore.depth", 4.0) && measures(d, "far_steps.0.depth", 2.0));
 
     let mut opposite_views = plan.views.clone();
     opposite_views
@@ -1020,7 +1044,7 @@ fn different_opposite_recess_does_not_hide_far_side() {
         .iter()
         .find(|d| d.kind == "callout" && d.id.starts_with("d:f:hole:"))
         .unwrap();
-    assert_eq!(words_of(opp), "⌀6 THRU ⌴ ⌀14 ↧ 4");
+    assert_eq!(recess_lines(opp), [(14.0, false), (10.0, true)]);
 
     let drawing = model::render(&part, &a, &plan, &bundled_font()).unwrap();
     let hole_issues: Vec<_> = draftwright::lint::lint(&a, &drawing)
@@ -1035,8 +1059,7 @@ fn different_opposite_recess_does_not_hide_far_side() {
             model::analyse_native(&corpus.join("nist/nist_ctc_02_asme1_rc.stp")).unwrap();
         let plan = plan_of(&ctc02);
         let callout_for = |feature: &str| {
-            let d = plan
-                .dimensions
+            plan.dimensions
                 .iter()
                 .find(|d| {
                     d.kind == "callout"
@@ -1044,17 +1067,157 @@ fn different_opposite_recess_does_not_hide_far_side() {
                             .iter()
                             .any(|m| m.feature == feature && m.parameter == "bore.diameter")
                 })
-                .unwrap_or_else(|| panic!("missing callout for {feature}"));
-            words_of(d)
+                .unwrap_or_else(|| panic!("missing callout for {feature}"))
         };
-        assert_eq!(
-            callout_for("f:hole:f150"),
-            "⌀52 THRU ⌴ ⌀115 ↧ 23.49 FAR SIDE"
-        );
-        assert_eq!(callout_for("f:hole:f153"), "⌀52 THRU ⌴ ⌀115 ↧ 23.49");
-        assert_eq!(callout_for("f:hole:f337"), "⌀40 THRU ⌴ ⌀120 ↧ 8 FAR SIDE");
-        assert_eq!(callout_for("f:hole:f130"), "⌀40 THRU ⌴ ⌀120 ↧ 8");
+        // Each through hole with steps at both ends states every step, from its record, and
+        // the side away from its view says FAR SIDE: a counterbore at the near end, steps at
+        // the far end.
+        let stepped: Vec<_> = ctc02
+            .features
+            .iter()
+            .filter(|f| f.kind == "hole")
+            .filter(|f| {
+                f.parameters
+                    .get("far_steps")
+                    .and_then(|v| v.as_array())
+                    .is_some_and(|v| !v.is_empty())
+            })
+            .collect();
+        assert!(!stepped.is_empty(), "CTC-02 has far steps");
+        let mut sides = Vec::new();
+        for f in &stepped {
+            let d = callout_for(&f.id);
+            let p = &f.parameters;
+            let cbore = p["cbore"]["diameter"].as_f64().unwrap();
+            let far: Vec<f64> = p["far_steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s["diameter"].as_f64().unwrap())
+                .collect();
+            assert!(measures(d, "counterbore.diameter", cbore), "{}", f.id);
+            for (i, &diameter) in far.iter().enumerate() {
+                assert!(
+                    measures(d, &format!("far_steps.{i}.diameter"), diameter),
+                    "{}",
+                    f.id
+                );
+                assert!(
+                    d.measurements
+                        .iter()
+                        .any(|m| m.parameter == format!("far_steps.{i}.depth")),
+                    "{}",
+                    f.id
+                );
+            }
+            let lines = recess_lines(d);
+            assert_eq!(lines.len(), 1 + far.len(), "{}: {lines:?}", f.id);
+            let near_far = lines[0].1;
+            assert!(
+                lines[1..].iter().all(|l| l.1 != near_far),
+                "{}: one end says FAR SIDE: {lines:?}",
+                f.id
+            );
+            sides.push((d.view.clone(), near_far));
+        }
+        // Each mirrored pair, seen in one view from opposite openings, says FAR SIDE at
+        // opposite ends: the ⌀52 pair in the side view and the ⌀40 pair in the front view.
+        let views: std::collections::BTreeSet<_> = sides.iter().map(|s| s.0.clone()).collect();
+        assert_eq!(views.len(), 2, "{sides:?}");
+        for view in views {
+            let here: Vec<bool> = sides.iter().filter(|s| s.0 == view).map(|s| s.1).collect();
+            assert!(here.contains(&true) && here.contains(&false), "{sides:?}");
+        }
     }
+}
+
+/// A through hole with a counterbore at its opening and two steps at its far end
+/// (`far_steps.step`: a 40 × 40 × 10 plate, a ⌀8 hole, ⌀20 × 2 from the top, ⌀16 × 1.5 and
+/// ⌀11 × 2 inside it from the bottom; `far_steps.md`). Every step is stated, the far ones from
+/// the far surface (⌀11 lies 1.5 + 2 below it), innermost first, and the end the view does not
+/// look at says `FAR SIDE`, in the plan view and seen from below; lint finds nothing missing.
+#[test]
+fn far_steps_are_stated_from_the_far_surface() {
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/parts/far_steps.step");
+    let (part, a) = model::analyse_native(&path).unwrap();
+    let plan = plan_of(&a);
+    let d = plan
+        .dimensions
+        .iter()
+        .find(|d| d.kind == "callout" && d.id.starts_with("d:f:hole:"))
+        .expect("hole callout");
+    assert_eq!(d.view, "v:plan");
+    for (parameter, value) in [
+        ("bore.diameter", 8.0),
+        ("counterbore.diameter", 20.0),
+        ("counterbore.depth", 2.0),
+        ("far_steps.0.diameter", 16.0),
+        ("far_steps.0.depth", 1.5),
+        ("far_steps.1.diameter", 11.0),
+        ("far_steps.1.depth", 3.5),
+    ] {
+        assert!(
+            measures(d, parameter, value),
+            "{parameter}: {:?}",
+            d.measurements
+        );
+    }
+    assert_eq!(recess_lines(d), [(20.0, false), (11.0, true), (16.0, true)]);
+
+    let mut below = plan.views.clone();
+    below
+        .iter_mut()
+        .find(|v| v.id == "v:plan")
+        .unwrap()
+        .direction = [0.0, 0.0, -1.0];
+    let (dims, _, _) = draftwright::dims::plan(&a, &Spec::default(), &plan.sheet, &below).unwrap();
+    let seen = dims
+        .iter()
+        .find(|d| d.kind == "callout" && d.id.starts_with("d:f:hole:"))
+        .unwrap();
+    assert_eq!(
+        recess_lines(seen),
+        [(20.0, true), (11.0, false), (16.0, false)]
+    );
+
+    // A hole table's row reads from the opening its entry cell names: the far steps say it.
+    let spec: Spec = serde_json::from_value(json!({"hole_table": "always"})).unwrap();
+    let tabled = model::plan_recovered(&a, &spec).unwrap();
+    let rows: Vec<_> = tabled.hole_tables.iter().flat_map(|t| &t.rows).collect();
+    assert_eq!(rows.len(), 1);
+    let cell: Vec<(f64, bool)> = rows[0].cells[1]
+        .split('⌴')
+        .skip(1)
+        .map(|segment| {
+            let diameter = segment
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .trim_start_matches('⌀')
+                .parse()
+                .unwrap();
+            (diameter, segment.contains("FAR SIDE"))
+        })
+        .collect();
+    assert_eq!(
+        cell,
+        [(20.0, false), (11.0, true), (16.0, true)],
+        "{:?}",
+        rows[0].cells
+    );
+
+    let drawing = model::render(&part, &a, &plan, &bundled_font()).unwrap();
+    let hole_issues: Vec<_> = draftwright::lint::lint(&a, &drawing)
+        .into_iter()
+        .filter(|i| {
+            i.code.contains("hole")
+                || i.message.contains("hole:")
+                || i.code == "feature_not_dimensioned"
+        })
+        .map(|i| format!("{}: {}", i.code, i.message))
+        .collect();
+    assert!(hole_issues.is_empty(), "{hole_issues:?}");
 }
 
 /// The entry cell of every scheduled hole of *a*, by feature, and lint's verdict on the rendered

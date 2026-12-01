@@ -1613,6 +1613,16 @@ basis, placed, reference?, determined_by?}`:
   whose recesses open on opposite faces, or differ in being cut at both ends, are not grouped;
   on an inclined bore, whose face boxes cannot show which end a recess is at, a recess in two
   faces counts as at both ends, so such a hole is never grouped with a single-ended one.
+  Steps at the far end of a through hole (quiddity's `far_steps`, from 0.7.0: counterbore- and
+  spotface-class steps opposite the opening) are stated after the opening's recesses, from the
+  bore outward, each its own `⌴ ⌀d ↧ depth` line, with the depth from the far surface (its own
+  span plus those of the far steps outside it, and a far mouth chamfer cut into the outermost
+  one), as quiddity's planner states `far_steps.<i>.depth`. Each line on the end away from the
+  viewer says `FAR SIDE` (ASME Y14.5's far-side note): seen from the opening,
+  `⌀8 THRU ⌴ ⌀20 ↧ 2 ⌴ ⌀11 ↧ 3.5 FAR SIDE ⌴ ⌀16 ↧ 1.5 FAR SIDE`, one step per line; seen from
+  the far end the opening's lines say it instead. Their requirements are `far_steps.<i>.diameter`
+  and `.depth` (*i* quiddity's index, outermost first), which lint checks, and their diameters
+  are in lint's diameter inventory. Holes alike but for their far steps are not counted together.
   Each mouth chamfer stays classified against the recess rather than the view (a flip changes
   only which end faces the viewer); a far-end chamfer's existing `FAR SIDE` stays after its
   chamfer, except in a callout whose recess itself says `FAR SIDE`: there the far end is the

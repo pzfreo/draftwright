@@ -132,6 +132,12 @@ pub struct Hole<'a> {
     /// none.
     pub outer_steps: Vec<Recess>,
     pub spotface: Option<Recess>,
+    /// The counterbore- and spotface-class steps at the far end of a through hole, opposite its
+    /// opening, outermost first (quiddity's `far_steps`, read as quiddity gives them). Each depth
+    /// is stated from the far surface: its own span and those of the steps outside it, with the
+    /// depth of a far mouth chamfer cut into the outermost step's mouth as its `entry`, as
+    /// quiddity's planner states `far_steps.<i>.depth`. Empty when there are none.
+    pub far_steps: Vec<Recess>,
     pub countersink: Option<Countersink>,
     /// Its mouth chamfers, the opening's first.
     pub mouth_chamfers: Vec<MouthChamfer>,
@@ -257,28 +263,28 @@ fn sized(
     }
 }
 
-/// A record's `outer_steps` (`{diameter, depth}` each, outermost first): empty when absent, an
-/// error when unreadable.
-fn outer_steps(p: &Map<String, Value>) -> Result<Vec<Recess>, String> {
-    match p.get("outer_steps") {
+/// A record's list of steps *name* (`outer_steps`, `far_steps`: `{diameter, depth}` each,
+/// outermost first): empty when absent, an error when unreadable.
+fn steps(p: &Map<String, Value>, name: &str) -> Result<Vec<Recess>, String> {
+    match p.get(name) {
         None | Some(Value::Null) => Ok(Vec::new()),
         Some(Value::Array(steps)) => steps
             .iter()
             .map(|step| {
                 let r = step
                     .as_object()
-                    .ok_or_else(|| format!("its outer step {step} is not a record"))?;
+                    .ok_or_else(|| format!("its {name} entry {step} is not a record"))?;
                 Ok(Recess {
                     diameter: r
                         .get("diameter")
                         .and_then(Value::as_f64)
-                        .ok_or("its outer step has no diameter")?,
+                        .ok_or_else(|| format!("its {name} entry has no diameter"))?,
                     depth: r.get("depth").and_then(Value::as_f64),
                     entry: 0.0,
                 })
             })
             .collect(),
-        Some(v) => Err(format!("its outer_steps is {v}, not a list")),
+        Some(v) => Err(format!("its {name} is {v}, not a list")),
     }
 }
 
@@ -339,11 +345,12 @@ impl<'a> Hole<'a> {
             threaded: false,
             both_ends: false,
             counterbore: entered(recess("cbore")?),
-            outer_steps: outer_steps(p)?
+            outer_steps: steps(p, "outer_steps")?
                 .into_iter()
                 .map(|r| entered(Some(r)).unwrap_or(r))
                 .collect(),
             spotface: entered(recess("spotface")?),
+            far_steps: Vec::new(),
             countersink: sized(p, "csink", "major_diameter", "included_angle")?
                 .map(|(diameter, angle)| Countersink { diameter, angle }),
             entry: chamfers
@@ -353,6 +360,29 @@ impl<'a> Hole<'a> {
             mouth_chamfers: chamfers,
             frame: *frame,
         };
+        if through {
+            // Each far step's depth from the far surface: its own span and those outside it, and
+            // a far mouth chamfer cut into the outermost step's mouth.
+            let far = steps(p, "far_steps")?;
+            let cone = far.first().map_or(0.0, |outermost| {
+                h.mouth_chamfers
+                    .iter()
+                    .find(|c| !c.at_opening && (c.diameter - outermost.diameter).abs() < 1e-3)
+                    .map_or(0.0, |c| c.depth)
+            });
+            let mut outside = Some(0.0);
+            h.far_steps = far
+                .into_iter()
+                .map(|r| {
+                    outside = outside.zip(r.depth).map(|(o, d)| o + d);
+                    Recess {
+                        depth: outside,
+                        entry: cone,
+                        ..r
+                    }
+                })
+                .collect();
+        }
         let has_cyl = h.counterbore.is_some() || !h.outer_steps.is_empty() || h.spotface.is_some();
         h.both_ends = h.through
             && has_cyl
@@ -499,15 +529,20 @@ impl<'a> Hole<'a> {
         if self.both_ends {
             k.push(4);
         }
+        // Far steps last, so a hole without them keeps the key it had before they existed.
+        for r in &self.far_steps {
+            k.extend([5, size_key(r.diameter), opt(r.from_mouth())]);
+        }
         k
     }
 
-    /// Whether this hole has a counterbore, outer step, spotface or countersink.
+    /// Whether this hole has a counterbore, outer step, spotface, countersink or far step.
     pub fn has_recess(&self) -> bool {
         self.counterbore.is_some()
             || !self.outer_steps.is_empty()
             || self.spotface.is_some()
             || self.countersink.is_some()
+            || !self.far_steps.is_empty()
     }
 
     /// The countersink seat's unit drilling direction in the part's frame, when recorded.
