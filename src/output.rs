@@ -1559,6 +1559,9 @@ impl From<&haecceity::hlr::Exact> for Curve {
                     *t1,
                 ))
             }
+            // A kind of curve draftwright does not know is not drawn: projected() reports it
+            // as edges_not_drawn, as it does malformed splines.
+            _ => Curve::Rational(Vec::new()),
         }
     }
 }
@@ -2472,11 +2475,11 @@ mod tests {
         for t in [0.0, 0.4, 1.0] {
             assert!(bezier_pieces(3, knots.clone(), poles.clone(), t, t).is_empty());
         }
-        let piece = |exact, points| haecceity::hlr::Projected {
-            class: haecceity::hlr::Class::Sharp,
-            visible: false,
-            points,
-            exact,
+        let piece = |exact, points| {
+            let mut piece =
+                haecceity::hlr::Projected::new(haecceity::hlr::Class::Sharp, false, points);
+            piece.exact = exact;
+            piece
         };
         let nurbs = Exact::Nurbs {
             degree: 3,

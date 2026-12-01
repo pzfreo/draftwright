@@ -175,7 +175,8 @@ pub(crate) fn diff_parts(
     let (new_part, new_analysis) = api::analysed(new, new_choice, Features::Native)?;
     let old_q = qc::recognise(&old_part);
     let new_q = qc::recognise(&new_part);
-    let corr = qc::correspond(&old_q.fingerprints, &new_q.fingerprints).map_err(Error::failed)?;
+    let corr = qc::correspond(&old_q.fingerprints, &new_q.fingerprints)
+        .map_err(|e| Error::failed(e.to_string()))?;
     let matching = Matching::new(
         &corr,
         &old_analysis,

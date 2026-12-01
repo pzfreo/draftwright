@@ -11685,7 +11685,7 @@ impl Projections {
                 moved.exact = piece
                     .exact
                     .as_ref()
-                    .map(|e| placed(e, v.scale, centre, v.at));
+                    .and_then(|e| placed(e, v.scale, centre, v.at));
                 match projected(&moved) {
                     Some(curve) => {
                         // The HLR fallback emits each straight generator segment as a
@@ -14466,13 +14466,14 @@ fn section_hatch(
                 let hits = classifier
                     .rays()
                     .hits(to_model(a, side), direction, length)
-                    .ok_or_else(|| Unresolved {
-                        faces: part
+                    .ok_or_else(|| {
+                        let mut unresolved = Unresolved::default();
+                        unresolved.faces = part
                             .solids
                             .iter()
                             .flat_map(|solid| solid.faces.iter().copied())
-                            .collect(),
-                        edges: Vec::new(),
+                            .collect();
+                        unresolved
                     })?;
                 stops.extend(hits.iter().map(|hit| (hit.t / length).clamp(0.0, 1.0)));
             }
@@ -14549,15 +14550,16 @@ pub(crate) fn cutting_line(
     )
 }
 
-/// A projected curve scaled by *s* about *centre* and moved to *at*.
-fn placed(e: &Exact, s: f64, centre: [f64; 2], at: [f64; 2]) -> Exact {
+/// A projected curve scaled by *s* about *centre* and moved to *at*; none for a kind of curve
+/// draftwright does not know, which is then drawn from its points.
+fn placed(e: &Exact, s: f64, centre: [f64; 2], at: [f64; 2]) -> Option<Exact> {
     let m = |q: [f64; 2]| {
         [
             at[0] + s * (q[0] - centre[0]),
             at[1] + s * (q[1] - centre[1]),
         ]
     };
-    match e.clone() {
+    Some(match e.clone() {
         Exact::Line(a, b) => Exact::Line(m(a), m(b)),
         Exact::Conic {
             centre: c,
@@ -14589,7 +14591,8 @@ fn placed(e: &Exact, s: f64, centre: [f64; 2], at: [f64; 2]) -> Exact {
             t0,
             t1,
         },
-    }
+        _ => return None,
+    })
 }
 
 /// *spec* as the JSON a drawing carries: `<`, `>` and `&` written as `\u` escapes, so no markup

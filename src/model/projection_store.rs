@@ -2,43 +2,14 @@
 use super::*;
 use haecceity::hlr::{Class, Exact};
 
-#[derive(Serialize, Deserialize)]
-#[serde(remote = "Exact")]
-enum ExactDef {
-    Line([f64; 2], [f64; 2]),
-    Conic {
-        centre: [f64; 2],
-        radii: [f64; 2],
-        x_axis: [f64; 2],
-        y_axis: [f64; 2],
-        t0: f64,
-        t1: f64,
-    },
-    Nurbs {
-        degree: usize,
-        poles: Vec<[f64; 2]>,
-        weights: Vec<f64>,
-        knots: Vec<f64>,
-        t0: f64,
-        t1: f64,
-    },
-}
-#[derive(Serialize, Deserialize)]
-struct ExactValue(#[serde(with = "ExactDef")] Exact);
-#[derive(Serialize, Deserialize)]
-#[serde(remote = "Class")]
-enum ClassDef {
-    Sharp,
-    Smooth,
-    Outline,
-}
+// haecceity serialises `Class` and `Exact` in serde's default form, the form these pieces have
+// always been stored in.
 #[derive(Serialize, Deserialize)]
 struct Piece {
-    #[serde(with = "ClassDef")]
     class: Class,
     visible: bool,
     points: Vec<[f64; 2]>,
-    exact: Option<ExactValue>,
+    exact: Option<Exact>,
 }
 #[derive(Serialize, Deserialize)]
 struct Stored {
@@ -78,7 +49,7 @@ impl Projections {
                                 class: p.class,
                                 visible: p.visible,
                                 points: p.points.clone(),
-                                exact: p.exact.clone().map(ExactValue),
+                                exact: p.exact.clone(),
                             })
                             .collect(),
                     )
@@ -119,11 +90,10 @@ impl Projections {
                     (
                         k,
                         v.into_iter()
-                            .map(|p| Projected {
-                                class: p.class,
-                                visible: p.visible,
-                                points: p.points,
-                                exact: p.exact.map(|e| e.0),
+                            .map(|p| {
+                                let mut projected = Projected::new(p.class, p.visible, p.points);
+                                projected.exact = p.exact;
+                                projected
                             })
                             .collect(),
                     )
