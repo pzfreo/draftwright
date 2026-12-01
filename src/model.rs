@@ -14808,19 +14808,20 @@ mod ga_crop_cache_tests {
         }
         // Even far outside the crop, malformed evidence must still produce
         // the same edges_not_drawn finding rather than disappearing in culling.
-        pieces.push(Projected {
-            class: hlr::Class::Sharp,
-            visible: true,
-            points: vec![[1000., 1000.], [1001., 1001.]],
-            exact: Some(Exact::Nurbs {
-                degree: 2,
-                poles: vec![[1000., 1000.]],
-                weights: vec![1.],
-                knots: vec![0., 1.],
-                t0: 0.,
-                t1: 1.,
-            }),
+        let mut malformed = Projected::new(
+            hlr::Class::Sharp,
+            true,
+            vec![[1000., 1000.], [1001., 1001.]],
+        );
+        malformed.exact = Some(Exact::Nurbs {
+            degree: 2,
+            poles: vec![[1000., 1000.]],
+            weights: vec![1.],
+            knots: vec![0., 1.],
+            t0: 0.,
+            t1: 1.,
         });
+        pieces.push(malformed);
         let mut bounds = a.envelope;
         bounds[1][0] = bounds[0][0] + (bounds[1][0] - bounds[0][0]) * 0.25;
         bounds[1][2] = bounds[0][2] + (bounds[1][2] - bounds[0][2]) * 0.5;

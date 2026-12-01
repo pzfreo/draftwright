@@ -3220,10 +3220,7 @@ fn enclosure_axis_point_step(shift: f64) -> Vec<u8> {
     let (part, a) = analysed("enclosure-depth.step", &raw);
     let mut p = hp::PartPmi::default();
     let decimal = |v: f64| hp::Decimal::parse(&format!("{v:.9}")).unwrap();
-    let length = |v: f64| hp::Length {
-        value: decimal(v),
-        unit: hp::LengthUnit::Millimetre,
-    };
+    let length = |v: f64| hp::Length::new(decimal(v), hp::LengthUnit::Millimetre);
     let value = |v: f64| hp::Value::length(decimal(v), hp::LengthUnit::Millimetre);
     let mut points = Vec::new();
     for h in draftwright::bridge::holes::read(&a)
@@ -3243,22 +3240,21 @@ fn enclosure_axis_point_step(shift: f64) -> Vec<u8> {
         };
         let at = [0, 1, 2].map(|k| h.at[k] + shift * h.direction[k]);
         let geometry = hp::GeometryId(p.geometry.len());
-        p.geometry.push(hp::Geometry {
-            item: hp::GeometryItem {
-                leaves: vec![(
-                    "CARTESIAN_POINT".into(),
-                    vec![
-                        hp::GeometryValue::Text("specify-pmi:depth axis point".into()),
-                        hp::GeometryValue::List(
-                            at.into_iter()
-                                .map(|v| hp::GeometryValue::Real(decimal(v)))
-                                .collect(),
-                        ),
-                    ],
-                )],
-            },
-            length_unit: Some(hp::LengthUnit::Millimetre),
-        });
+        let mut item = hp::GeometryItem::default();
+        item.leaves = vec![(
+            "CARTESIAN_POINT".into(),
+            vec![
+                hp::GeometryValue::Text("specify-pmi:depth axis point".into()),
+                hp::GeometryValue::List(
+                    at.into_iter()
+                        .map(|v| hp::GeometryValue::Real(decimal(v)))
+                        .collect(),
+                ),
+            ],
+        )];
+        let mut point = hp::Geometry::new(item);
+        point.length_unit = Some(hp::LengthUnit::Millimetre);
+        p.geometry.push(point);
         let base = hp::FeatureId(p.features.len());
         p.features.push(hp::Feature::Items(
             faces
@@ -3267,14 +3263,15 @@ fn enclosure_axis_point_step(shift: f64) -> Vec<u8> {
                 .collect(),
         ));
         let derived = hp::DerivedGeometryId(p.derived_geometry.len());
-        p.derived_geometry.push(hp::DerivedGeometry {
-            kind: hp::DerivedGeometryKind::Axis,
-            deriving_faces: faces.into_iter().map(hp::FaceIndex).collect(),
-            point: frame.origin.map(length),
-            direction: hp::Direction(frame.z.map(decimal)),
-            radius: Some(length(*radius)),
-            supplemental: vec![geometry],
-        });
+        let mut axis = hp::DerivedGeometry::new(
+            hp::DerivedGeometryKind::Axis,
+            frame.origin.map(length),
+            hp::Direction(frame.z.map(decimal)),
+        );
+        axis.deriving_faces = faces.into_iter().map(hp::FaceIndex).collect();
+        axis.radius = Some(length(*radius));
+        axis.supplemental = vec![geometry];
+        p.derived_geometry.push(axis);
         points.push(hp::FeatureId(p.features.len()));
         p.features.push(hp::Feature::Derived {
             kind: hp::DerivedKind::Derived,
@@ -3295,8 +3292,8 @@ fn enclosure_axis_point_step(shift: f64) -> Vec<u8> {
             .map(|&f| hp::Anchor::Face(hp::FaceIndex(f)))
             .collect(),
     ));
-    p.dimensions.push(hp::Dimension {
-        kind: hp::DimensionKind::Location {
+    let mut dimension = hp::Dimension::new(
+        hp::DimensionKind::Location {
             from,
             to,
             kind: hp::LocationKind::LinearDistance,
@@ -3304,12 +3301,10 @@ fn enclosure_axis_point_step(shift: f64) -> Vec<u8> {
             directed: false,
             angle: None,
         },
-        nominal: Some(value(8. - shift)),
-        tolerance: hp::DimTolerance::Deviations(hp::Bounds::new(value(0.1), value(-0.1)).unwrap()),
-        qualifier: None,
-        modifiers: vec![],
-        principle: None,
-    });
+        hp::DimTolerance::Deviations(hp::Bounds::new(value(0.1), value(-0.1)).unwrap()),
+    );
+    dimension.nominal = Some(value(8. - shift));
+    p.dimensions.push(dimension);
     let doc = Document::parse(raw.clone()).unwrap();
     let parts = read_part_definitions(&raw).unwrap();
     let (edit, _) = hp::write(
@@ -3433,8 +3428,8 @@ fn review_location(
     nominal: f64,
 ) -> draftwright::haecceity::pmi::Dimension {
     use draftwright::haecceity::pmi as hp;
-    hp::Dimension {
-        kind: hp::DimensionKind::Location {
+    let mut dimension = hp::Dimension::new(
+        hp::DimensionKind::Location {
             from,
             to,
             kind: hp::LocationKind::LinearDistance,
@@ -3442,15 +3437,13 @@ fn review_location(
             directed: false,
             angle: None,
         },
-        nominal: Some(hp::Value::length(
-            hp::Decimal::parse(&nominal.to_string()).unwrap(),
-            hp::LengthUnit::Millimetre,
-        )),
-        tolerance: hp::DimTolerance::None,
-        qualifier: None,
-        modifiers: vec![],
-        principle: None,
-    }
+        hp::DimTolerance::None,
+    );
+    dimension.nominal = Some(hp::Value::length(
+        hp::Decimal::parse(&nominal.to_string()).unwrap(),
+        hp::LengthUnit::Millimetre,
+    ));
+    dimension
 }
 
 #[test]
@@ -3467,9 +3460,11 @@ fn review_malformed_axis_point_keeps_an_ordinary_locations_main_ink() {
     let Surface::Plane { frame } = &part.faces[f].surface else {
         panic!("plane")
     };
-    let length = |v: f64| hp::Length {
-        value: hp::Decimal::parse(&v.to_string()).unwrap(),
-        unit: hp::LengthUnit::Millimetre,
+    let length = |v: f64| {
+        hp::Length::new(
+            hp::Decimal::parse(&v.to_string()).unwrap(),
+            hp::LengthUnit::Millimetre,
+        )
     };
     let mut pmi = hp::PartPmi::default();
     pmi.features
@@ -3480,14 +3475,13 @@ fn review_malformed_axis_point_keeps_an_ordinary_locations_main_ink() {
             .map(|&f| hp::Anchor::Face(hp::FaceIndex(f)))
             .collect(),
     ));
-    pmi.derived_geometry.push(hp::DerivedGeometry {
-        kind: hp::DerivedGeometryKind::MedianPlane,
-        deriving_faces: vec![hp::FaceIndex(f)],
-        point: frame.origin.map(length),
-        direction: hp::Direction(frame.z.map(|v| hp::Decimal::parse(&v.to_string()).unwrap())),
-        radius: None,
-        supplemental: vec![],
-    });
+    let mut median = hp::DerivedGeometry::new(
+        hp::DerivedGeometryKind::MedianPlane,
+        frame.origin.map(length),
+        hp::Direction(frame.z.map(|v| hp::Decimal::parse(&v.to_string()).unwrap())),
+    );
+    median.deriving_faces = vec![hp::FaceIndex(f)];
+    pmi.derived_geometry.push(median);
     pmi.features.push(hp::Feature::Derived {
         kind: hp::DerivedKind::Derived,
         from: vec![hp::FeatureId(0)],

@@ -2082,21 +2082,15 @@ fn pack_title_defaults_follow_ap242_sources_and_own_drawing_intent() {
     std::fs::create_dir_all(&directory).unwrap();
     for material in [false, true] {
         for tolerance in [false, true] {
-            let model = pmi::PartPmi {
-                material: material.then(|| pmi::Material {
-                    id: "SOURCE STEEL".into(),
-                    name: None,
-                    density: None,
-                }),
-                general: if tolerance {
-                    vec![pmi::GeneralTolerance::Class {
-                        text: "ISO 2768-fH".into(),
-                        standard: pmi::standards::Iso2768::recognise("ISO 2768-fH"),
-                    }]
-                } else {
-                    vec![]
-                },
-                ..Default::default()
+            let mut model = pmi::PartPmi::default();
+            model.material = material.then(|| pmi::Material::new("SOURCE STEEL".into()));
+            model.general = if tolerance {
+                vec![pmi::GeneralTolerance::Class {
+                    text: "ISO 2768-fH".into(),
+                    standard: pmi::standards::Iso2768::recognise("ISO 2768-fH"),
+                }]
+            } else {
+                vec![]
             };
             let source = if material || tolerance {
                 let (edit, _) = write::write(

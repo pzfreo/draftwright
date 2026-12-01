@@ -31,8 +31,8 @@ fn face(p: &mut PartPmi, f: usize) -> FeatureId {
 fn distance(p: &mut PartPmi, from: usize, to: usize, value: f64, basic: bool) {
     let from = face(p, from);
     let to = face(p, to);
-    p.dimensions.push(Dimension {
-        kind: DimensionKind::Location {
+    let mut dimension = Dimension::new(
+        DimensionKind::Location {
             from,
             to,
             kind: LocationKind::LinearDistance,
@@ -40,16 +40,14 @@ fn distance(p: &mut PartPmi, from: usize, to: usize, value: f64, basic: bool) {
             directed: false,
             angle: None,
         },
-        nominal: Some(mm(value)),
-        tolerance: if basic {
+        if basic {
             DimTolerance::Basic
         } else {
             DimTolerance::Deviations(Bounds::new(mm(0.05), mm(-0.05)).unwrap())
         },
-        qualifier: None,
-        modifiers: vec![],
-        principle: None,
-    });
+    );
+    dimension.nominal = Some(mm(value));
+    p.dimensions.push(dimension);
 }
 fn bytes(p: PartPmi) -> Vec<u8> {
     let parts = read_part_definitions(PLATE).unwrap();
@@ -406,32 +404,22 @@ fn position_tolerances_cite_and_draw_datums_at_either_end() {
             );
             distance(&mut p, 1, f.faces[0], y, true);
             let target = face(&mut p, f.faces[0]);
-            p.tolerances.push(GeometricTolerance {
-                kind: ToleranceKind::Position,
-                target: ToleranceTarget::Feature(target),
-                magnitude: Some(mm(0.1)),
-                zone: None,
-                modifiers: vec![],
-                unit_basis: None,
-                maximum: None,
-                unequal: None,
-                datums: Some(
-                    DatumSystem::new(
-                        (0..3)
-                            .map(|d| Compartment {
-                                references: vec![DatumReference {
-                                    datum: DatumId(d),
-                                    modifiers: vec![],
-                                }],
-                                modifiers: vec![],
-                            })
-                            .collect(),
-                    )
-                    .unwrap(),
-                ),
-                auxiliary: vec![],
-                description: None,
-            });
+            let mut position =
+                GeometricTolerance::new(ToleranceKind::Position, ToleranceTarget::Feature(target));
+            position.magnitude = Some(mm(0.1));
+            position.datums = Some(
+                DatumSystem::new(
+                    (0..3)
+                        .map(|d| {
+                            let mut compartment = Compartment::default();
+                            compartment.references = vec![DatumReference::new(DatumId(d))];
+                            compartment
+                        })
+                        .collect(),
+                )
+                .unwrap(),
+            );
+            p.tolerances.push(position);
         }
         let a = analysed(&bytes(p));
         let result = plan(&a, &Spec::default());
@@ -1085,19 +1073,14 @@ fn strict_references_share_a_source_diameter_with_its_through_callout() {
 fn semantic_note_plate() -> (draftwright::haecceity::Part, Analysis) {
     let mut p = PartPmi::default();
     let top = face(&mut p, 1);
+    let mut on_top = Note::new("semantic text".into(), "Keep this face unpainted".into());
+    on_top.on = Some(NoteOwner::Feature(top));
     p.notes = vec![
-        Note {
-            kind: "semantic text".into(),
-            text: "Clean all surfaces before packing".into(),
-            on: None,
-            callouts: vec![],
-        },
-        Note {
-            kind: "semantic text".into(),
-            text: "Keep this face unpainted".into(),
-            on: Some(NoteOwner::Feature(top)),
-            callouts: vec![],
-        },
+        Note::new(
+            "semantic text".into(),
+            "Clean all surfaces before packing".into(),
+        ),
+        on_top,
     ];
     synthetic_plate_with(p)
 }

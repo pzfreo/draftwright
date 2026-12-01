@@ -540,10 +540,10 @@ fn graphical_links_use_part_qualified_semantic_ids() {
                 vec![hpmi::CalloutLink::new(
                     900100 + p as u64,
                     900200 + p as u64,
-                    vec![hpmi::CalloutTarget {
-                        part: hpmi::PartId(p),
-                        item: hpmi::PresentedItem::Dimension(hpmi::DimensionId(0)),
-                    }],
+                    vec![hpmi::CalloutTarget::new(
+                        hpmi::PartId(p),
+                        hpmi::PresentedItem::Dimension(hpmi::DimensionId(0)),
+                    )],
                     "dimensional_size".into(),
                 )],
             )
@@ -625,10 +625,7 @@ fn graphical_native_manufacturing_targets_use_their_lowered_definition_roots() {
             vec![hpmi::CalloutLink::new(
                 900001,
                 expected.part21_id,
-                vec![hpmi::CalloutTarget {
-                    part: hpmi::PartId(0),
-                    item: target,
-                }],
+                vec![hpmi::CalloutTarget::new(hpmi::PartId(0), target)],
                 kind.into(),
             )],
         )];
@@ -1183,19 +1180,12 @@ fn derived_tolerance_targets_and_unresolved_sizes_keep_the_kernel_contract() {
         _ => panic!("size"),
     };
     let magnitude = read.parts[0].dimensions[0].nominal.clone();
-    read.parts[0].tolerances.push(hpmi::GeometricTolerance {
-        kind: hpmi::ToleranceKind::Straightness,
-        target: hpmi::ToleranceTarget::Feature(feature),
-        magnitude,
-        zone: None,
-        modifiers: vec![],
-        unit_basis: None,
-        maximum: None,
-        unequal: None,
-        datums: None,
-        auxiliary: vec![],
-        description: None,
-    });
+    let mut straightness = hpmi::GeometricTolerance::new(
+        hpmi::ToleranceKind::Straightness,
+        hpmi::ToleranceTarget::Feature(feature),
+    );
+    straightness.magnitude = magnitude;
+    read.parts[0].tolerances.push(straightness);
     read.provenance.parts[0].tolerances.push(vec![999999]);
     let report = pmi::report(&doc, &defs, &part, &read).unwrap();
     let r = report

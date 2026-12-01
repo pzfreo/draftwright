@@ -43,7 +43,7 @@ fn main() {
                 .points
                 .iter_mut()
                 .for_each(|q| *q = [q[0] + shift[0], q[1] + shift[1]]);
-            moved.exact = p.exact.as_ref().map(|e| shifted(e, shift));
+            moved.exact = p.exact.as_ref().and_then(|e| shifted(e, shift));
             match projected(&moved) {
                 Some(curve) => layers[usize::from(!p.visible)]
                     .items
@@ -72,10 +72,11 @@ fn main() {
     std::fs::write(format!("{out}.pdf"), drawing.pdf(&|_| None)).unwrap();
 }
 
-fn shifted(e: &haecceity::hlr::Exact, d: [f64; 2]) -> haecceity::hlr::Exact {
+/// *e* moved by *d*; none for a kind of curve this example does not know (drawn from points).
+fn shifted(e: &haecceity::hlr::Exact, d: [f64; 2]) -> Option<haecceity::hlr::Exact> {
     use haecceity::hlr::Exact;
     let m = |q: [f64; 2]| [q[0] + d[0], q[1] + d[1]];
-    match e.clone() {
+    Some(match e.clone() {
         Exact::Line(a, b) => Exact::Line(m(a), m(b)),
         Exact::Conic {
             centre,
@@ -107,5 +108,6 @@ fn shifted(e: &haecceity::hlr::Exact, d: [f64; 2]) -> haecceity::hlr::Exact {
             t0,
             t1,
         },
-    }
+        _ => return None,
+    })
 }

@@ -1541,12 +1541,10 @@ fn bookkeeping_attributes_are_not_unsupported_pmi() {
     ];
     let mut attributes: Vec<AttributeSet> = names
         .iter()
-        .map(|name| AttributeSet {
-            name: (*name).into(),
-            on: None,
-            description: None,
-            general_property: None,
-            items: vec![(
+        .map(|name| {
+            let mut attribute = AttributeSet::default();
+            attribute.name = (*name).into();
+            attribute.items = vec![(
                 match *name {
                     "semantic text" => "edge condition",
                     "specify characteristic numbers" => "history",
@@ -1554,7 +1552,8 @@ fn bookkeeping_attributes_are_not_unsupported_pmi() {
                 }
                 .to_string(),
                 AttributeValue::Text("eyJ4IjoxfQ==".into()),
-            )],
+            )];
+            attribute
         })
         .collect();
     let mut wrong_item = attributes[0].clone();
@@ -1569,13 +1568,9 @@ fn bookkeeping_attributes_are_not_unsupported_pmi() {
     let mut wrong_history = attributes[4].clone();
     wrong_history.items[0].0 = "specify characteristic numbers".into();
     attributes.push(wrong_history);
-    let edit = (
-        PartId(0),
-        PartPmi {
-            attributes,
-            ..Default::default()
-        },
-    );
+    let mut model = PartPmi::default();
+    model.attributes = attributes;
+    let edit = (PartId(0), model);
     let (edit, _) =
         write::write(&doc, &defs, &[edit], Mode::Add, PresentationPolicy::Refuse).unwrap();
     let written = doc.apply(&edit).unwrap();
