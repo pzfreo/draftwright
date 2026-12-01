@@ -194,9 +194,8 @@ includes the summary. See [finding impact](finding-impact.md) for all codes and 
 - **Families read but not dimensioned:** a recognised feature that no planner claims (blends,
   for example) gets a `dimensions_not_ported` info problem. An angled step cannot be dimensioned
   (draftwright has no grammar for it) and gets an `angled_step_requirement_unsupported` warning.
-- **Native recognition gaps** (`tests/fixtures/known_native.json`): a hole's faces lack the face
-  that closes it (a drill point's cone, a blind floor), and a boss its free-end face, as the
-  document carries only defining faces (rust-wrong).
+- **Native recognition gaps:** a hole's faces lack the face that closes it (a drill point's cone,
+  a blind floor), and a boss its free-end face, as the document carries only defining faces.
 - **Revisions:** `diff` carries a Spec to a new revision through feature correspondence
   (ADR R3). Ambiguous or removed features still require a decision; PMI frames and datums
   are not yet compared.
@@ -333,8 +332,8 @@ on that branch:
    Python draftwright or Python quiddity, or is a corpus STEP file (`parts/`), and does not
    depend on the pin. What can change is the
    port's side of each comparison, so the known-difference lists are re-checked by their tests:
-   - `known_native.json` (`tests/native.rs`, Rust quiddity against Python's recognition). A new
-     recognition schema version or family is refused until `bridge::native` knows it (30cfb98).
+   - `tests/native.rs`: a new recognition schema version or family is refused until
+     `bridge::native` knows it (30cfb98).
    - The bridge's face-area binding: a part it now reads or refuses changes `known_views`,
      `known_bands`, `known_dimensions`, `known_lint` and `known_placement`.
    - The projections themselves: `tests/output.rs`, `tests/png.rs`, `tests/sections.rs`.
