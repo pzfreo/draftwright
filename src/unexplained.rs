@@ -672,7 +672,7 @@ pub fn problems(analysis: &Analysis, spec: &Spec, claimed: &BTreeSet<usize>) -> 
                     "State it with a note on one of its faces in the Spec's faces (its size, as a chamfer callout), which withdraws this warning; otherwise review it manually."
                 }
                 _ => {
-                    "If it is a hole, boss, turned step, slot or pocket, declare it in the Spec's feature_declarations using its face fingerprints; otherwise state it with a note or feature control frame on one of its faces in the Spec's faces, which withdraws this warning."
+                    "If it is a hole, boss, turned step, slot or pocket, declare it in the Spec's feature_declarations on its faces (face:<n>); otherwise state it with a note or feature control frame on one of its faces in the Spec's faces, which withdraws this warning."
                 }
             };
             Problem {
