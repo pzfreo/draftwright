@@ -81,6 +81,11 @@ pub struct HoleSizes {
     /// The counterbore-class steps outside the counterbore, outermost first (quiddity-rust#118).
     pub outer_steps: Vec<Recess>,
     pub spotface: Option<Recess>,
+    /// The steps at the far end of a through hole, outermost first, each depth from the far
+    /// surface ([`Hole::far_steps`]).
+    pub far_steps: Vec<Recess>,
+    /// The drilling direction, unit, in the part's frame.
+    pub direction: [f64; 3],
     pub countersink: Option<Countersink>,
     /// The chamfer on the end its callout's view looks at, and the other end's when that differs
     /// ([`Hole::chamfers`]); `both` says the far end has the seen end's.
@@ -111,6 +116,8 @@ impl HoleSizes {
             counterbore: h.counterbore,
             outer_steps: h.outer_steps.clone(),
             spotface: h.spotface,
+            far_steps: h.far_steps.clone(),
+            direction: h.direction,
             countersink: h.countersink,
             near_chamfer,
             far_chamfer,
@@ -147,6 +154,12 @@ impl HoleGroup {
                 .map(|(i, r)| (format!("outer_steps.{i}"), step(r, i))),
         );
         sizes.push(("spotface".into(), recess(s.spotface)));
+        sizes.extend(
+            s.far_steps
+                .iter()
+                .enumerate()
+                .map(|(i, r)| (format!("far_steps.{i}"), recess(Some(*r)))),
+        );
         for (role, sizes) in sizes {
             if let Some((a, b)) = sizes {
                 out.push((format!("{role}.diameter"), Some(a)));
@@ -201,6 +214,14 @@ impl HoleGroup {
         }
         if let Some(r) = s.spotface {
             out += &format!(" ⌴SF ⌀{} ↧ {}", fmt(r.diameter), f(r.from_mouth()));
+        }
+        for r in s.far_steps.iter().rev() {
+            out += &format!(
+                " ⌴ ⌀{} ↧ {} {}",
+                fmt(r.diameter),
+                f(r.from_mouth()),
+                holes::FAR_SIDE
+            );
         }
         if let Some(c) = s.countersink {
             out += &format!(" ⌵ ⌀{} × {}°", fmt(c.diameter), f(c.angle));
@@ -533,6 +554,11 @@ struct Callout {
     chamfers: Vec<Chamfer>,
     /// The numbers no term owns.
     loose: Vec<(f64, usize)>,
+    /// How many of its `⌴` segments are the far end's steps, and whether they come first: the
+    /// steps on the viewer's side are printed first, so a view looking at the far end of a hole
+    /// with far steps lists them before the opening's ([`Callout::far_steps`]).
+    far: usize,
+    far_first: bool,
 }
 
 /// A mouth chamfer a callout states: `C<size>`, or `<size> × <angle>°`; `far` when `FAR SIDE`
@@ -545,6 +571,22 @@ struct Chamfer {
 }
 
 impl Callout {
+    /// *mark*'s callout of a hole group with *far* far steps drilled along *direction*: a view
+    /// looking at the far end (toward the viewer along the drilling direction) prints them first.
+    fn far_steps(mut self, mark: &Mark, far: usize, direction: [f64; 3]) -> Self {
+        let toward = match mark.view.as_deref() {
+            Some("v:front") => Some([0.0, -1.0, 0.0]),
+            Some("v:plan") => Some([0.0, 0.0, 1.0]),
+            Some("v:side") => Some([1.0, 0.0, 0.0]),
+            _ => None,
+        };
+        self.far = far;
+        self.far_first = far > 0
+            && toward
+                .is_some_and(|t: [f64; 3]| (0..3).map(|k| t[k] * direction[k]).sum::<f64>() > 0.0);
+        self
+    }
+
     fn from_mark(mark: &Mark) -> Self {
         Self {
             zero_nominal: (mark.precision == Some(0))
@@ -578,6 +620,8 @@ impl Callout {
             segments: vec![Segment::new(Opened::Bore)],
             chamfers: Vec::new(),
             loose: Vec::new(),
+            far: 0,
+            far_first: false,
         };
         // A chamfer size just read: its angle is the number before the `°` that follows.
         let mut angle_of: Option<usize> = None;
@@ -760,7 +804,15 @@ impl Callout {
             .iter()
             .filter(|s| s.opened != Opened::Countersink)
             .collect();
-        let unmarked = || recesses.iter().filter(|s| s.opened != Opened::Spotface);
+        // The opening's steps, then the far end's, whichever the drawing printed first.
+        let mut ordered: Vec<&&Segment> = recesses
+            .iter()
+            .filter(|s| s.opened != Opened::Spotface)
+            .collect();
+        if self.far_first && self.far > 0 && self.far <= ordered.len() {
+            ordered.rotate_left(self.far);
+        }
+        let unmarked = || ordered.iter().copied();
         let countersink = || {
             self.segments[1..]
                 .iter()
@@ -772,6 +824,19 @@ impl Callout {
                 .find(|s| s.opened == Opened::Spotface)
                 .or_else(|| unmarked().nth(usize::from(counterbore) + outer))
         };
+        // `far_steps.{i}.diameter` or `.depth`: the far steps follow the near ones, innermost
+        // first, so step *i* (outermost first) is the *i*-th unmarked segment from the end.
+        if let Some(rest) = parameter.strip_prefix("far_steps.") {
+            let (i, size) = rest.split_once('.')?;
+            let i: usize = i.parse().ok()?;
+            let far: Vec<_> = unmarked().skip(usize::from(counterbore) + outer).collect();
+            let s = far.get(far.len().checked_sub(i + 1)?)?;
+            return match size {
+                "diameter" => s.diameter,
+                "depth" => s.depth,
+                _ => None,
+            };
+        }
         // `outer_steps.{i}.diameter` or `.depth`: the unmarked segment after the counterbore
         // and the outer steps inside step *i*.
         if let Some(rest) = parameter.strip_prefix("outer_steps.") {
@@ -1086,7 +1151,9 @@ pub fn coverage(analysis: &Analysis, marks: &[Mark], observed: &[Mark]) -> Vec<L
             let expected = |m: &&Mark| g.expected(analysis, m, observed, (parameter, value));
             let stated = |m: &&Mark| match parameter {
                 "bore.through" => says_thru(&m.text),
-                _ => Callout::from_mark(m).states(parameter, expected(m), counterbore, outer),
+                _ => Callout::from_mark(m)
+                    .far_steps(m, g.sizes.far_steps.len(), g.sizes.direction)
+                    .states(parameter, expected(m), counterbore, outer),
             };
             if match parameter {
                 "grouping.count" => uncounted.is_empty(),

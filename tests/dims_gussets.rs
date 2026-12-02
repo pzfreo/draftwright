@@ -200,8 +200,8 @@ fn pmi_thickness_wins_and_first_fills_only_missing_gusset_sizes() {
             .push(Feature::Items(vec![Anchor::Face(FaceIndex(i))]));
     }
     let mm = |s| Value::length(Decimal::parse(s).unwrap(), LengthUnit::Millimetre);
-    pmi.dimensions.push(Dimension {
-        kind: DimensionKind::Location {
+    let mut dimension = Dimension::new(
+        DimensionKind::Location {
             from: FeatureId(0),
             to: FeatureId(1),
             kind: LocationKind::LinearDistance,
@@ -209,12 +209,10 @@ fn pmi_thickness_wins_and_first_fills_only_missing_gusset_sizes() {
             directed: false,
             angle: None,
         },
-        nominal: Some(mm("8.")),
-        tolerance: DimTolerance::Deviations(Bounds::new(mm("0.1"), mm("-0.1")).unwrap()),
-        qualifier: None,
-        modifiers: vec![],
-        principle: None,
-    });
+        DimTolerance::Deviations(Bounds::new(mm("0.1"), mm("-0.1")).unwrap()),
+    );
+    dimension.nominal = Some(mm("8."));
+    pmi.dimensions.push(dimension);
     let doc = Document::parse(raw.clone()).unwrap();
     let (edit, _) = hp::write(
         &doc,

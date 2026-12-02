@@ -300,9 +300,7 @@ pub(crate) fn carrier(part: &Part, a: &Analysis, spec: &Spec, enabled: bool) -> 
     let mut solids: Vec<_> = part
         .solids
         .iter()
-        .map(|s| Solid {
-            faces: s.faces.iter().filter_map(|i| mapping[*i]).collect(),
-        })
+        .map(|s| Solid::new(s.faces.iter().filter_map(|i| mapping[*i]).collect()))
         .collect();
     for t in ts {
         let r = t.crest();
@@ -313,12 +311,7 @@ pub(crate) fn carrier(part: &Part, a: &Analysis, spec: &Spec, enabled: bool) -> 
         };
         // Invariant: Thread::read normalizes the axis; the chosen seed is not parallel to it.
         let x = geom::unit(geom::cross(seed, t.axis)).unwrap();
-        let frame = Frame {
-            origin: t.on,
-            x,
-            y: geom::cross(t.axis, x),
-            z: t.axis,
-        };
+        let frame = Frame::new(t.on, x, geom::cross(t.axis, x), t.axis);
         let (lo, hi) = part.extent_along(&t.feature.faces, t.axis);
         let shift = geom::dot(t.on, t.axis);
         let span = [(lo - shift).min(t.span[0]), (hi - shift).max(t.span[1])];
@@ -348,10 +341,7 @@ pub(crate) fn carrier(part: &Part, a: &Analysis, spec: &Spec, enabled: bool) -> 
                         off >= t.minor / 2. - 0.01 && off <= t.major / 2. + 0.01
                     })
                 {
-                    let circle = Frame {
-                        origin: t.at(level),
-                        ..frame
-                    };
+                    let circle = Frame::new(t.at(level), frame.x, frame.y, frame.z);
                     let angle = |p: V3| {
                         let q = geom::sub(p, circle.origin);
                         geom::dot(q, circle.y).atan2(geom::dot(q, circle.x))
@@ -423,54 +413,48 @@ pub(crate) fn carrier(part: &Part, a: &Analysis, spec: &Spec, enabled: bool) -> 
             + 1;
         for (i, z) in span.into_iter().enumerate() {
             let c = haecceity::geom::Curve::Circle {
-                frame: Frame {
-                    origin: t.at(z),
-                    ..frame
-                },
+                frame: Frame::new(t.at(z), frame.x, frame.y, frame.z),
                 radius: r,
             };
             let p = c.value(0.);
-            edges.push(Edge {
-                curve: c.clone(),
-                start: p,
-                end: p,
-                vertices: (vertex + i, vertex + i),
-                same_sense: true,
-                samples: (0..=64).map(|k| c.value(TAU * k as f64 / 64.)).collect(),
-            });
+            edges.push(Edge::new(
+                c.clone(),
+                p,
+                p,
+                (vertex + i, vertex + i),
+                true,
+                (0..=64).map(|k| c.value(TAU * k as f64 / 64.)).collect(),
+            ));
         }
         let p = edges[base].start;
         let q = edges[base + 1].start;
-        edges.push(Edge {
-            curve: haecceity::geom::Curve::Line {
+        edges.push(Edge::new(
+            haecceity::geom::Curve::Line {
                 origin: p,
                 dir: t.axis,
             },
-            start: p,
-            end: q,
-            vertices: (vertex, vertex + 1),
-            same_sense: true,
-            samples: vec![p, q],
-        });
+            p,
+            q,
+            (vertex, vertex + 1),
+            true,
+            vec![p, q],
+        ));
         let solid = t.feature.faces.iter().find_map(|&i| part.faces[i].solid);
         if let Some(s) = solid.and_then(|s| solids.get_mut(s)) {
             s.faces.push(faces.len());
         }
-        faces.push(Face {
-            surface: Surface::Cylinder { frame, radius: r },
-            reversed: t.internal,
-            loops: vec![Loop {
-                edges: vec![
-                    (base, true),
-                    (base + 2, true),
-                    (base + 1, false),
-                    (base + 2, false),
-                ],
-                vertex: None,
-            }],
-            solid,
-            pcurves: Vec::new(),
-        });
+        let mut face = Face::new(
+            Surface::Cylinder { frame, radius: r },
+            vec![Loop::new(vec![
+                (base, true),
+                (base + 2, true),
+                (base + 1, false),
+                (base + 2, false),
+            ])],
+        );
+        face.reversed = t.internal;
+        face.solid = solid;
+        faces.push(face);
     }
     Some(Part::new(faces, edges, solids))
 }
@@ -1001,48 +985,28 @@ mod tests {
     fn plain_carrier(a: &Analysis) -> Part {
         // A single full cylindrical face, with circular end trims. A fixture of
         // the line grammar need not import a helix just to measure its replacement.
-        let frame = Frame {
-            origin: [0.; 3],
-            x: [1., 0., 0.],
-            y: [0., 1., 0.],
-            z: [0., 0., 1.],
-        };
+        let frame = Frame::new([0.; 3], [1., 0., 0.], [0., 1., 0.], [0., 0., 1.]);
         let mut edges = Vec::new();
         for (i, z) in [0., 8.].into_iter().enumerate() {
             let c = haecceity::geom::Curve::Circle {
-                frame: Frame {
-                    origin: [0., 0., z],
-                    ..frame
-                },
+                frame: Frame::new([0., 0., z], frame.x, frame.y, frame.z),
                 radius: 10.,
             };
             let p = c.value(0.);
-            edges.push(Edge {
-                curve: c.clone(),
-                start: p,
-                end: p,
-                vertices: (i, i),
-                same_sense: true,
-                samples: (0..=64).map(|k| c.value(k as f64 * TAU / 64.)).collect(),
-            });
+            edges.push(Edge::new(
+                c.clone(),
+                p,
+                p,
+                (i, i),
+                true,
+                (0..=64).map(|k| c.value(k as f64 * TAU / 64.)).collect(),
+            ));
         }
         let source = Part::new(
-            vec![Face {
-                surface: Surface::Cylinder { frame, radius: 10. },
-                reversed: false,
-                loops: vec![
-                    Loop {
-                        edges: vec![(0, true)],
-                        vertex: None,
-                    },
-                    Loop {
-                        edges: vec![(1, false)],
-                        vertex: None,
-                    },
-                ],
-                solid: None,
-                pcurves: vec![],
-            }],
+            vec![Face::new(
+                Surface::Cylinder { frame, radius: 10. },
+                vec![Loop::new(vec![(0, true)]), Loop::new(vec![(1, false)])],
+            )],
             edges,
             vec![],
         );
@@ -1224,16 +1188,9 @@ mod tests {
             panic!()
         };
         faces[0].surface = Surface::Cylinder { frame, radius: 9.5 };
-        faces.push(Face {
-            surface: Surface::Plane { frame },
-            reversed: true,
-            loops: vec![Loop {
-                edges: vec![(2, false)],
-                vertex: None,
-            }],
-            solid: None,
-            pcurves: vec![],
-        });
+        let mut face = Face::new(Surface::Plane { frame }, vec![Loop::new(vec![(2, false)])]);
+        face.reversed = true;
+        faces.push(face);
         let source = Part::new(faces, edges, vec![]);
         let proxy = carrier(&source, &a, &Spec::default(), true).unwrap();
         assert!(
@@ -1323,46 +1280,33 @@ mod tests {
         let Surface::Cylinder { frame, .. } = faces[0].surface else {
             panic!()
         };
-        faces.push(Face {
-            surface: Surface::Cylinder { frame, radius: 6. },
-            reversed: true,
-            loops: vec![Loop {
-                edges: vec![(5, true), (7, true), (6, false), (7, false)],
-                vertex: None,
-            }],
-            solid: Some(0),
-            pcurves: vec![],
-        });
-        for (z, outside, inside, reversed) in [(0., 2, 5, true), (8., 3, 6, false)] {
-            faces.push(Face {
-                surface: Surface::Plane {
-                    frame: Frame {
-                        origin: [0., 0., z],
-                        ..frame
-                    },
-                },
-                reversed,
-                loops: vec![
-                    Loop {
-                        edges: vec![(outside, !reversed)],
-                        vertex: None,
-                    },
-                    Loop {
-                        edges: vec![(inside, reversed)],
-                        vertex: None,
-                    },
-                ],
-                solid: Some(0),
-                pcurves: vec![],
-            });
-        }
-        let part = Part::new(
-            faces,
-            edges,
-            vec![Solid {
-                faces: vec![0, 1, 2, 3],
-            }],
+        let mut face = Face::new(
+            Surface::Cylinder { frame, radius: 6. },
+            vec![Loop::new(vec![
+                (5, true),
+                (7, true),
+                (6, false),
+                (7, false),
+            ])],
         );
+        face.reversed = true;
+        face.solid = Some(0);
+        faces.push(face);
+        for (z, outside, inside, reversed) in [(0., 2, 5, true), (8., 3, 6, false)] {
+            let mut face = Face::new(
+                Surface::Plane {
+                    frame: Frame::new([0., 0., z], frame.x, frame.y, frame.z),
+                },
+                vec![
+                    Loop::new(vec![(outside, !reversed)]),
+                    Loop::new(vec![(inside, reversed)]),
+                ],
+            );
+            face.reversed = reversed;
+            face.solid = Some(0);
+            faces.push(face);
+        }
+        let part = Part::new(faces, edges, vec![Solid::new(vec![0, 1, 2, 3])]);
         let mut v = view(false);
         v.cut = Some(
             serde_json::from_value(json!({

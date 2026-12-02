@@ -454,35 +454,34 @@ fn tolerance_table_ranges_and_signed_limits_use_the_stated_values() {
         )
     };
     let mm = LengthUnit::Millimetre;
+    let cell = |items| {
+        let mut cell = ToleranceCell::default();
+        cell.items = items;
+        cell
+    };
     record.fields = vec![(
         "tolerance table".into(),
         Field::ToleranceCells(vec![
-            ToleranceCell {
-                items: vec![
-                    length("upper limit", "6.", mm.clone()),
-                    length("plus minus tolerance value", "0.1", mm.clone()),
-                    length("lower limit", "0.", mm.clone()),
-                    (
-                        "cell description".into(),
-                        CellValue::Text("first band".into()),
-                    ),
-                ],
-            },
-            ToleranceCell {
-                items: vec![
-                    length("lower tolerance value", "-0.1", mm.clone()),
-                    length("lower limit", "6.", mm.clone()),
-                    length("upper tolerance value", "0.2", mm.clone()),
-                    length("upper limit", "30.", mm),
-                ],
-            },
-            ToleranceCell {
-                items: vec![
-                    length("lower limit", "0.", LengthUnit::Inch),
-                    length("upper limit", "1.", LengthUnit::Inch),
-                    length("plus minus tolerance value", "0.01", LengthUnit::Inch),
-                ],
-            },
+            cell(vec![
+                length("upper limit", "6.", mm.clone()),
+                length("plus minus tolerance value", "0.1", mm.clone()),
+                length("lower limit", "0.", mm.clone()),
+                (
+                    "cell description".into(),
+                    CellValue::Text("first band".into()),
+                ),
+            ]),
+            cell(vec![
+                length("lower tolerance value", "-0.1", mm.clone()),
+                length("lower limit", "6.", mm.clone()),
+                length("upper tolerance value", "0.2", mm.clone()),
+                length("upper limit", "30.", mm),
+            ]),
+            cell(vec![
+                length("lower limit", "0.", LengthUnit::Inch),
+                length("upper limit", "1.", LengthUnit::Inch),
+                length("plus minus tolerance value", "0.01", LengthUnit::Inch),
+            ]),
         ]),
     )];
     let plan = model::plan(&analysis, &Spec::default()).unwrap();

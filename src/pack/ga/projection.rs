@@ -22,8 +22,10 @@ pub(super) fn inverse_dir(m: &Placement, p: [f64; 3]) -> [f64; 3] {
 fn shift(p: [f64; 2], d: [f64; 2]) -> [f64; 2] {
     [p[0] + d[0], p[1] + d[1]]
 }
-fn translated(exact: &Exact, d: [f64; 2]) -> Exact {
-    match exact {
+/// *exact* moved by *d*; none for a kind of curve draftwright does not know, which is then drawn
+/// from its points.
+fn translated(exact: &Exact, d: [f64; 2]) -> Option<Exact> {
+    Some(match exact {
         Exact::Line(a, b) => Exact::Line(shift(*a, d), shift(*b, d)),
         Exact::Conic {
             centre,
@@ -55,9 +57,11 @@ fn translated(exact: &Exact, d: [f64; 2]) -> Exact {
             t0: *t0,
             t1: *t1,
         },
-    }
+        _ => return None,
+    })
 }
-fn interval(exact: &Exact, lo: f64, hi: f64) -> Exact {
+/// *exact* from *lo* to *hi* of its range; none for a kind of curve draftwright does not know.
+fn interval(exact: &Exact, lo: f64, hi: f64) -> Option<Exact> {
     let mut exact = exact.clone();
     let (a, b) = exact.range();
     match &mut exact {
@@ -71,8 +75,9 @@ fn interval(exact: &Exact, lo: f64, hi: f64) -> Exact {
             *t0 = a + (b - a) * lo;
             *t1 = a + (b - a) * hi;
         }
+        _ => return None,
     }
-    exact
+    Some(exact)
 }
 
 type Depths = BTreeMap<[u64; 2], Option<[f64; 3]>>;
@@ -281,12 +286,9 @@ fn resolved(a: &Analysis, direction: [f64; 3], up: [f64; 3]) -> Option<Vec<Proje
                         }
                     })
                     .collect();
-                out.push(Projected {
-                    class: hlr::Class::Sharp,
-                    visible,
-                    points,
-                    exact: Some(exact),
-                });
+                let mut piece = Projected::new(hlr::Class::Sharp, visible, points);
+                piece.exact = Some(exact);
+                out.push(piece);
             }
         }
     }
@@ -357,21 +359,24 @@ fn occlude(
     Some(
         runs.into_iter()
             .filter(|(lo, hi, _)| hi - lo > 1e-9)
-            .map(|(lo, hi, visible)| Projected {
-                class: piece.class,
-                visible,
-                points: (0..=steps)
-                    .map(|i| i as f64 / steps as f64)
-                    .filter(|t| *t > lo && *t < hi)
-                    .map(&at)
-                    .fold(vec![at(lo)], |mut ps, p| {
-                        ps.push(p);
-                        ps
-                    })
-                    .into_iter()
-                    .chain(std::iter::once(at(hi)))
-                    .collect(),
-                exact: piece.exact.as_ref().map(|e| interval(e, lo, hi)),
+            .map(|(lo, hi, visible)| {
+                let mut run = Projected::new(
+                    piece.class,
+                    visible,
+                    (0..=steps)
+                        .map(|i| i as f64 / steps as f64)
+                        .filter(|t| *t > lo && *t < hi)
+                        .map(&at)
+                        .fold(vec![at(lo)], |mut ps, p| {
+                            ps.push(p);
+                            ps
+                        })
+                        .into_iter()
+                        .chain(std::iter::once(at(hi)))
+                        .collect(),
+                );
+                run.exact = piece.exact.as_ref().and_then(|e| interval(e, lo, hi));
+                run
             })
             .collect(),
     )
@@ -688,12 +693,12 @@ pub(super) fn prepare(
                     .fold(f64::NEG_INFINITY, f64::max)
                     + 1.;
                 for piece in pieces {
-                    let moved = Projected {
-                        class: piece.class,
-                        visible: piece.visible,
-                        points: piece.points.iter().map(|&p| shift(p, delta)).collect(),
-                        exact: piece.exact.as_ref().map(|e| translated(e, delta)),
-                    };
+                    let mut moved = Projected::new(
+                        piece.class,
+                        piece.visible,
+                        piece.points.iter().map(|&p| shift(p, delta)).collect(),
+                    );
+                    moved.exact = piece.exact.as_ref().and_then(|e| translated(e, delta));
                     if moved.points.len() < 2 {
                         continue;
                     }

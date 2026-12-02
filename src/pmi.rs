@@ -318,6 +318,12 @@ fn set_general_tolerance(
                     .push(("tolerance note".into(), Field::Text(note.into())));
             }
         }
+        _ => {
+            record.label = "general tolerance".into();
+            record
+                .blockers
+                .push("general tolerance form is not one draftwright knows".into());
+        }
     }
 }
 
@@ -1667,6 +1673,8 @@ impl PartReader<'_> {
                     |id| format!("material:#{id}"),
                 )];
             }
+            // A presented item kind draftwright does not know names no source.
+            _ => return Vec::new(),
         };
         let own = own.map_or(&[][..], Vec::as_slice);
         let definition_root = matches!(item, I::Thread(_) | I::Knurl(_) | I::SurfaceTexture(_));
@@ -1862,6 +1870,7 @@ impl PartReader<'_> {
                 pmi::KnurlPattern::Straight => "straight",
                 pmi::KnurlPattern::Diamond => "diamond",
                 pmi::KnurlPattern::Diagonal => continue,
+                _ => continue,
             };
             let own = self
                 .prov
@@ -1917,6 +1926,7 @@ impl PartReader<'_> {
             let side = match thread.side {
                 pmi::ThreadSide::Internal => "internal",
                 pmi::ThreadSide::External => "external",
+                _ => continue,
             };
             let attributes: Vec<_> = self
                 .pmi
@@ -2312,6 +2322,10 @@ impl PartReader<'_> {
                     }
                     todo.extend(from);
                 }
+                Some(_) => s.unresolved.push(format!(
+                    "{UNRESOLVED}: feature {} is of a kind draftwright does not know",
+                    f.0
+                )),
                 None => s
                     .unresolved
                     .push(format!("{UNRESOLVED}: feature {} is not the part's", f.0)),
@@ -2376,11 +2390,13 @@ impl PartReader<'_> {
                 let p = rotate(point);
                 ([0, 1, 2].map(|i| p[i] + m[i][3]), rotate(direction))
             };
+            let kind = match geometry.kind {
+                pmi::DerivedGeometryKind::Axis => DerivedKind::Axis,
+                pmi::DerivedGeometryKind::MedianPlane => DerivedKind::MedianPlane,
+                _ => return Err("derived geometry kind is not one draftwright knows".into()),
+            };
             Ok(Some(DerivedTarget {
-                kind: match geometry.kind {
-                    pmi::DerivedGeometryKind::Axis => DerivedKind::Axis,
-                    pmi::DerivedGeometryKind::MedianPlane => DerivedKind::MedianPlane,
-                },
+                kind,
                 point,
                 direction,
                 radius: geometry.radius.as_ref().map(|r| r.mm()),
@@ -2426,6 +2442,11 @@ impl PartReader<'_> {
                     &self.pmi.derived_geometry[geometry
                         .ok_or("axis point has no resolved deriving axis")?
                         .0]
+                }
+                Some(_) => {
+                    return Err(
+                        "axis point's feature is of a kind draftwright does not know".into(),
+                    );
                 }
                 None => return Err("axis point is not the part's feature".into()),
             };
@@ -2624,6 +2645,9 @@ impl PartReader<'_> {
                 }
                 s.geometry.insert(entity);
             }
+            _ => s.unresolved.push(format!(
+                "{UNRESOLVED}: anchor {a:?} is of a kind draftwright does not know"
+            )),
         }
     }
 
@@ -2760,6 +2784,10 @@ impl PartReader<'_> {
                 };
                 (vec![*from, *to], k, c)
             }
+            _ => {
+                blockers.push("dimension kind is not one draftwright knows".into());
+                (Vec::new(), "dimension", None)
+            }
         };
         if let DimensionKind::Size {
             kind: SizeKind::Other(n),
@@ -2838,6 +2866,22 @@ impl PartReader<'_> {
                     )),
                 }
             }
+            _ => r
+                .blockers
+                .push("the dimension's tolerance form is not one draftwright knows".into()),
+        }
+        if [
+            r.value,
+            r.upper_tol,
+            r.lower_tol,
+            r.lower_bound,
+            r.upper_bound,
+        ]
+        .iter()
+        .any(|v| v.is_some_and(f64::is_nan))
+        {
+            r.blockers
+                .push("the dimension's value is not a quantity draftwright knows".into());
         }
         r.label = dimension_label(&r, d);
         r.reference = d.modifiers.contains(&pmi::DimensionModifier::Reference);
@@ -2959,6 +3003,10 @@ impl PartReader<'_> {
                 relating, related, ..
             } => (vec![*relating, *related], None),
             ToleranceTarget::WholePart => (Vec::new(), None),
+            _ => {
+                blockers.push("the tolerance's target is not one draftwright knows".into());
+                (Vec::new(), None)
+            }
         };
         if let ToleranceTarget::Relation { name, .. } = &g.target {
             blockers.push(format!("applies to a shape aspect relationship {name:?}"));
@@ -3074,9 +3122,19 @@ impl PartReader<'_> {
             r.instances.dedup();
         }
         let (kind, code) = tolerance_kind(g.kind);
+        if code == 0 {
+            r.blockers.push(format!(
+                "tolerance kind {:?} is not one draftwright knows",
+                g.kind
+            ));
+        }
         r.kind = kind.into();
         r.type_code = Some(code);
         r.value = g.magnitude.as_ref().map(measure);
+        if r.value.is_some_and(f64::is_nan) {
+            r.blockers
+                .push("the tolerance's magnitude is not a quantity draftwright knows".into());
+        }
         match r.value {
             Some(v) => r.label = format!("{kind} {}", fmt_g3(v)),
             None => {
@@ -3591,6 +3649,7 @@ impl PartReader<'_> {
                 GeneralTolerance::Table { .. } => {
                     self.subject(ids, &|n| n == "DEFAULT_TOLERANCE_TABLE")
                 }
+                _ => None,
             };
             let Some(root) = root else {
                 sources.push(Source {
@@ -3606,6 +3665,7 @@ impl PartReader<'_> {
                         GeneralTolerance::Table { .. } => {
                             "general tolerance has no default tolerance table among its instances"
                         }
+                        _ => "general tolerance form is not one draftwright knows",
                     }
                     .into(),
                 });
@@ -4141,6 +4201,7 @@ fn dimension_features(d: &Dimension) -> Vec<FeatureId> {
     match &d.kind {
         DimensionKind::Size { feature, .. } => vec![*feature],
         DimensionKind::Location { from, to, .. } => vec![*from, *to],
+        _ => Vec::new(),
     }
 }
 
@@ -4156,6 +4217,8 @@ fn measure(v: &Value) -> f64 {
             AngleUnit::Degree => a.value.to_f64(),
             _ => a.rad().to_degrees(),
         },
+        // A quantity draftwright does not know has no value; the records that read one refuse it.
+        _ => f64::NAN,
     }
 }
 
@@ -4202,6 +4265,7 @@ fn size_kind(k: &SizeKind) -> (&'static str, Option<u32>) {
         SizeKind::ToroidalLowMajorRadius => ("type26", Some(26)),
         SizeKind::Thickness => ("thickness", Some(27)),
         SizeKind::Other(_) => ("size", None),
+        _ => ("size", None),
     }
 }
 
@@ -4223,6 +4287,7 @@ fn location_kind(k: &LocationKind) -> (&'static str, Option<u32>) {
         | LocationKind::LinearDistanceInner
         | LocationKind::LinearDistanceOuter => ("linear", None),
         LocationKind::Other(_) => ("location", None),
+        _ => ("location", None),
     }
 }
 
@@ -4244,6 +4309,8 @@ fn tolerance_kind(k: ToleranceKind) -> (&'static str, u32) {
         ToleranceKind::Straightness => ("straightness", 13),
         ToleranceKind::Symmetry => ("symmetry", 14),
         ToleranceKind::TotalRunout => ("total_runout", 15),
+        // XCAF's `None`; the tolerance's record refuses it.
+        _ => ("tolerance", 0),
     }
 }
 

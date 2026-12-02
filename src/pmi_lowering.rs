@@ -1167,6 +1167,7 @@ pub(crate) fn tolerance_rows(
                             CellValue::Value(v) => tolerance_measure(v, file_unit, false),
                             CellValue::Count(d) => d.as_str().into(),
                             CellValue::Text(t) => t.clone(),
+                            _ => "(a value draftwright does not know)".into(),
                         };
                         format!("{name} {value}")
                     })
@@ -1275,6 +1276,7 @@ fn tolerance_measure(
                 LengthUnit::Inch => "in",
                 LengthUnit::Foot => "ft",
                 LengthUnit::Other { name, .. } => name,
+                _ => "(unknown unit)",
             };
             format!("{number} {unit}")
         }
@@ -1282,7 +1284,9 @@ fn tolerance_measure(
             AngleUnit::Degree => format!("{}°", a.value.as_str()),
             AngleUnit::Radian => format!("{} rad", a.value.as_str()),
             AngleUnit::Other { name, .. } => format!("{} {name}", a.value.as_str()),
+            _ => format!("{} (unknown unit)", a.value.as_str()),
         },
+        _ => format!("{} (unknown quantity)", v.quantity.decimal().as_str()),
     }
 }
 
@@ -1640,11 +1644,7 @@ fn surface_finish(r: &Record, centre: [f64; 3]) -> Result<Lowered, Vec<String>> 
         Decimal, Length, LengthUnit, MaterialRemoval, SurfaceTexture, SurfaceTextureParameter,
     };
     let mut reasons = blockers(r);
-    let mut texture = SurfaceTexture {
-        on: None,
-        material_removal: MaterialRemoval::AnyProcessAllowed,
-        parameters: Vec::new(),
-    };
+    let mut texture = SurfaceTexture::new(MaterialRemoval::AnyProcessAllowed);
     for (name, value) in &r.fields {
         match value {
             crate::pmi::Field::Text(t) if name == "material removal" => {
@@ -1659,13 +1659,10 @@ fn surface_finish(r: &Record, centre: [f64; 3]) -> Result<Lowered, Vec<String>> 
                     .parse()
                     .unwrap_or(mm * 1000.0);
                 if let Ok(value) = Decimal::parse(&um.to_string()) {
-                    texture.parameters.push(SurfaceTextureParameter {
-                        characteristic: name.clone(),
-                        value: Length {
-                            value,
-                            unit: LengthUnit::Micrometre,
-                        },
-                    });
+                    texture.parameters.push(SurfaceTextureParameter::new(
+                        name.clone(),
+                        Length::new(value, LengthUnit::Micrometre),
+                    ));
                 }
             }
             crate::pmi::Field::Text(_)

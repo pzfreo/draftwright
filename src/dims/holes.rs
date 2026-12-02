@@ -129,6 +129,20 @@ impl Hole<'_> {
             .collect()
     }
 
+    /// The steps at the far end of a through hole (quiddity's `far_steps`), from the bore
+    /// outward as the near ones are: innermost first, each with its role `far_steps.{i}`, *i*
+    /// quiddity's index (outermost first), and its depth from the far surface
+    /// ([`holes::Hole::far_steps`]). Each is its own `⌴ ⌀d ↧ depth` segment followed by
+    /// `FAR SIDE`, in the place this grammar gives a far-end recess's note.
+    fn far_recesses(&self) -> Vec<(String, holes::Recess)> {
+        self.far_steps
+            .iter()
+            .enumerate()
+            .rev()
+            .map(|(i, r)| (format!("far_steps.{i}"), *r))
+            .collect()
+    }
+
     /// The terms after the count: bore diameter and termination, the recesses, the countersink.
     ///
     /// A hole with more than one counterbore or spotface step reads one step per line: the bore
@@ -144,7 +158,8 @@ impl Hole<'_> {
             None => t.push(crate::wording::DEPTH_UNDEFINED.into()),
         }
         let recesses = self.recesses();
-        let stacked = recesses.len() > 1;
+        let far = self.far_recesses();
+        let stacked = recesses.len() + far.len() > 1;
         for (_, symbol, r) in recesses {
             if stacked {
                 t.push(crate::callouts::BREAK.into());
@@ -156,6 +171,16 @@ impl Hole<'_> {
         }
         if self.both {
             t.push(crate::callouts::BOTH_SIDES.into());
+        }
+        for (_, r) in far {
+            if stacked {
+                t.push(crate::callouts::BREAK.into());
+            }
+            t.extend(["⌴".into(), format!("⌀{}", fmt(r.diameter))]);
+            if let Some(depth) = r.from_mouth() {
+                t.extend(["↧".into(), fmt(depth)]);
+            }
+            t.push(crate::callouts::FAR_SIDE.into());
         }
         if let Some(c) = self.countersink {
             t.extend(["⌵".into(), format!("⌀{}", fmt(c.diameter))]);
@@ -188,7 +213,11 @@ impl Hole<'_> {
         if let Some(depth) = self.depth_from_mouth() {
             out.push(m("bore.depth", depth));
         }
-        for (role, _, r) in self.recesses() {
+        let far = self
+            .far_recesses()
+            .into_iter()
+            .map(|(role, r)| (role, "⌴", r));
+        for (role, _, r) in self.recesses().into_iter().chain(far) {
             out.push(m(&format!("{role}.diameter"), r.diameter));
             if let Some(depth) = r.from_mouth() {
                 out.push(m(&format!("{role}.depth"), depth));
@@ -308,6 +337,10 @@ fn recess_side(h: &Hole, toward: P3) -> Result<bool, &'static str> {
     if h.both_ends {
         return Err("recesses lie at both ends");
     }
+    if !h.far_steps.is_empty() {
+        // Its own record says which end each step is at: the opening's, and the far end's.
+        return Ok(dot3(h.direction, toward) > 0.0);
+    }
     let inward = if h.countersink.is_some() {
         let cd = h.csink_direction().ok_or("no recorded seat direction")?;
         if dot3(cd, h.direction).abs() <= 0.999 {
@@ -388,7 +421,7 @@ pub(super) fn route_view(analysis: &Analysis, w: &mut Want, toward: P3) -> Optio
         return None;
     }
     let mut agreed: Option<bool> = None;
-    let mut last = None;
+    let mut last: Option<Hole> = None;
     for bore in w
         .measurements
         .iter()
@@ -430,15 +463,19 @@ pub(super) fn route_view(analysis: &Analysis, w: &mut Want, toward: P3) -> Optio
                 let start = i - if terms[i - 1].starts_with('C') { 1 } else { 3 };
                 terms.drain(start..=i);
             }
+            match last.as_ref().filter(|h| !h.far_steps.is_empty()) {
+                Some(_) => far_sides(&mut terms, &w.measurements, w.units, true),
+                None if terms.get(at).map(String::as_str) != Some(callouts::FAR_SIDE) => {
+                    terms.insert(at, callouts::FAR_SIDE.into());
+                }
+                None => {}
+            }
             // Decided from the hole, not the terms: a view routed earlier has dropped it already.
             dropped = last.filter(|h| h.chamfers().1.is_some());
             if dropped.is_some() {
                 // The hole table keeps a FAR SIDE for a far chamfer; there is none to keep.
                 w.measurements
                     .retain(|m| !m.parameter.starts_with("far_mouth_chamfer."));
-            }
-            if terms.get(at).map(String::as_str) != Some(callouts::FAR_SIDE) {
-                terms.insert(at, callouts::FAR_SIDE.into());
             }
         }
         w.terms = callouts::wrap(&terms);
@@ -451,8 +488,193 @@ pub(super) fn route_view(analysis: &Analysis, w: &mut Want, toward: P3) -> Optio
                 "leaves that chamfer out",
             ));
         }
+    } else if agreed == Some(false) && last.is_some_and(|h| !h.far_steps.is_empty()) {
+        // Seen from its opening: the far steps alone say FAR SIDE, whatever an earlier view said.
+        let mut terms: Vec<_> = w
+            .terms
+            .iter()
+            .filter(|t| !callouts::is_soft_break(t))
+            .cloned()
+            .collect();
+        far_sides(&mut terms, &w.measurements, w.units, false);
+        w.terms = callouts::wrap(&terms);
     }
     None
+}
+
+/// Marks each `⌴` segment of a callout of a hole with far steps for the side it is cut on, as
+/// seen in its view, and orders them near side first. A segment is the far end's when its
+/// diameter and depth are one of *measurements*' `far_steps.*` (the first holed member's), the
+/// opening's otherwise. The stated numbers are read in *units*, to the places they are printed
+/// to (a precision edit may have rounded them), and each far step goes to the segment it is
+/// closest to. *flipped* says the view looks at the far end. The steps on the viewer's
+/// side come first, each group in the order it had (bore outward), and the steps on the side away
+/// from the viewer follow, each with `FAR SIDE`, whatever an earlier view gave them.
+fn far_sides(
+    terms: &mut Vec<String>,
+    measurements: &[Measurement],
+    units: crate::units::Units,
+    flipped: bool,
+) {
+    let Some(member) = measurements
+        .iter()
+        .find(|m| m.parameter.starts_with("far_steps."))
+        .map(|m| m.feature.clone())
+    else {
+        return;
+    };
+    let value = |p: &str| {
+        measurements
+            .iter()
+            .find(|m| m.feature == member && m.parameter == p)
+            .map(|m| m.value)
+    };
+    let far: Vec<(f64, Option<f64>)> = (0..)
+        .map_while(|i| {
+            value(&format!("far_steps.{i}.diameter")).map(|d| {
+                (
+                    units.from_mm(d),
+                    value(&format!("far_steps.{i}.depth")).map(|v| units.from_mm(v)),
+                )
+            })
+        })
+        .collect();
+    // A stated number and half a unit in its last printed place.
+    let number = |t: Option<&String>| {
+        t.and_then(|t| {
+            let t = t.trim_start_matches(['⌀', 'ø', 'Ø']);
+            let end = t
+                .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+                .unwrap_or(t.len());
+            let text = &t[..end];
+            let places = text.find('.').map_or(0, |dot| text.len() - dot - 1);
+            let v = if text.starts_with('.') {
+                format!("0{text}").parse::<f64>().ok()
+            } else {
+                text.parse::<f64>().ok()
+            };
+            v.map(|v| {
+                (
+                    v,
+                    0.5 * 10f64.powi(-(places as i32)) + 1e-9 * v.abs().max(1.0),
+                )
+            })
+        })
+    };
+    // How far a stated number is from a measured one, if it can be that one rounded.
+    let off = |stated: (f64, f64), measured: f64| {
+        let d = (stated.0 - measured).abs();
+        (d <= stated.1).then_some(d)
+    };
+    let starts: Vec<usize> = (0..terms.len())
+        .filter(|&i| terms[i] == "⌴" || terms[i] == SPOTFACE)
+        .collect();
+    let Some(&first) = starts.first() else {
+        return;
+    };
+    // Each segment carries the line break before it, so a step keeps its own line.
+    let mut first = first;
+    while first > 0 && crate::callouts::is_break(&terms[first - 1]) {
+        first -= 1;
+    }
+    let mut segments = Vec::new();
+    let mut stated = Vec::new();
+    let mut at = first;
+    for &start in &starts {
+        if terms[at..start]
+            .iter()
+            .any(|t| !crate::callouts::is_break(t))
+        {
+            // Something other than steps between them: leave the callout as it is.
+            return;
+        }
+        let end = segment_end(terms, start);
+        let lead = start - at;
+        let body: Vec<String> = terms[at..end].to_vec();
+        let diameter = number(body.get(lead + 1));
+        let depth = body
+            .iter()
+            .position(|t| t == "↧")
+            .and_then(|i| number(body.get(i + 1)));
+        stated.push((diameter, depth));
+        at = end
+            + usize::from(terms.get(end).map(String::as_str) == Some(crate::callouts::FAR_SIDE));
+        segments.push((false, body));
+    }
+    // Every (segment, far step) pair that can be the same, closest first, each used once.
+    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+    for (s, (diameter, depth)) in stated.iter().enumerate() {
+        for (k, (fd, fdepth)) in far.iter().enumerate() {
+            let Some(dd) = diameter.and_then(|d| off(d, *fd)) else {
+                continue;
+            };
+            let dz = match (fdepth, depth) {
+                (Some(a), Some(b)) => off(*b, *a),
+                (None, None) => Some(0.0),
+                _ => None,
+            };
+            if let Some(dz) = dz {
+                pairs.push((dd + dz, s, k));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut used = vec![false; far.len()];
+    for (_, s, k) in pairs {
+        if !segments[s].0 && !used[k] {
+            segments[s].0 = true;
+            used[k] = true;
+        }
+    }
+    let mut out = terms[..first].to_vec();
+    for away in [false, true] {
+        for (is_far, body) in &segments {
+            if (*is_far != flipped) == away {
+                out.extend(body.iter().cloned());
+                if away {
+                    out.push(crate::callouts::FAR_SIDE.into());
+                }
+            }
+        }
+    }
+    out.extend(terms[at..].iter().cloned());
+    *terms = out;
+}
+
+/// The terms of a callout of a hole with far steps (its *measurements* name `far_steps.*`) as
+/// seen from its opening, where a hole table's entry cell puts the reader: the opening's steps
+/// first and the far steps alone saying `FAR SIDE`. None for any other callout.
+pub(crate) fn opening_relative(
+    terms: &[String],
+    measurements: &[Measurement],
+    units: crate::units::Units,
+) -> Option<Vec<String>> {
+    if !measurements
+        .iter()
+        .any(|m| m.parameter.starts_with("far_steps."))
+    {
+        return None;
+    }
+    let mut out = terms.to_vec();
+    far_sides(&mut out, measurements, units, false);
+    Some(out)
+}
+
+/// Index in *terms* directly after the recess segment whose symbol is at *start*: its
+/// diameter, its depth and their tolerances ([`recess_end`] for one segment).
+fn segment_end(terms: &[String], start: usize) -> usize {
+    let mut i = start + 1;
+    for step in [false, true] {
+        if !step && terms.get(i).is_some_and(|t| t.starts_with(['⌀', 'ø', 'Ø'])) {
+            i += 1;
+        } else if step && terms.get(i).is_some_and(|t| t == "↧") && i + 1 < terms.len() {
+            i += 2;
+        }
+        while terms.get(i).is_some_and(|t| t.starts_with(['±', '+', '-'])) {
+            i += 1;
+        }
+    }
+    i
 }
 
 /// The direction toward the viewer of the view along world axis *k*.

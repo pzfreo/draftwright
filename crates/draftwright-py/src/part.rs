@@ -11,16 +11,10 @@ fn length(value: &str) -> PyResult<Length> {
     if !value.to_f64().is_finite() || value.is_negative() {
         return Err(raised("a length must be finite and nonnegative"));
     }
-    Ok(Length {
-        value,
-        unit: LengthUnit::Millimetre,
-    })
+    Ok(Length::new(value, LengthUnit::Millimetre))
 }
 fn value(value: &str) -> PyResult<Value> {
-    Ok(Value {
-        quantity: Quantity::Length(length(value)?),
-        decimal_places: None,
-    })
+    Ok(Value::new(Quantity::Length(length(value)?)))
 }
 
 #[pyclass]
@@ -102,13 +96,7 @@ impl Pmi {
                 if !value.to_f64().is_finite() {
                     return Err(raised("angular tolerance bounds must be finite"));
                 }
-                Ok(Value {
-                    quantity: Quantity::Angle(Angle {
-                        value,
-                        unit: AngleUnit::Degree,
-                    }),
-                    decimal_places: None,
-                })
+                Ok(Value::angle(value, AngleUnit::Degree))
             };
             let bounds = Bounds::new(angle_value(upper)?, angle_value(lower)?).map_err(raised)?;
             let kind = DimensionKind::Location {
@@ -135,11 +123,7 @@ impl Pmi {
     }
 
     fn material(&mut self, text: String) {
-        self.model.material = Some(Material {
-            id: text,
-            name: None,
-            density: None,
-        });
+        self.model.material = Some(Material::new(text));
     }
     fn general_tolerance(&mut self, text: String) {
         self.model.general = vec![GeneralTolerance::Class {
@@ -158,20 +142,16 @@ impl Pmi {
             .filter(|a| a.name == "semantic text" && a.on.is_none())
             .count()
             + 1;
-        self.model.attributes.push(AttributeSet {
-            name: "semantic text".into(),
-            on: None,
-            items: vec![
-                ("general note".into(), AttributeValue::Text(text)),
-                ("note index".into(), AttributeValue::Integer(index as i64)),
-            ],
-            description: Some("user defined attribute".into()),
-            general_property: Some(GeneralProperty {
-                id: String::new(),
-                name: "semantic text".into(),
-                description: None,
-            }),
-        });
+        let mut attribute = AttributeSet::default();
+        attribute.name = "semantic text".into();
+        attribute.items = vec![
+            ("general note".into(), AttributeValue::Text(text)),
+            ("note index".into(), AttributeValue::Integer(index as i64)),
+        ];
+        attribute.description = Some("user defined attribute".into());
+        attribute.general_property =
+            Some(GeneralProperty::new(String::new(), "semantic text".into()));
+        self.model.attributes.push(attribute);
         Ok(())
     }
     fn process(&mut self, text: String) -> PyResult<()> {
@@ -185,13 +165,10 @@ impl Pmi {
         self.model
             .attributes
             .retain(|a| a.name != "manufacturing process");
-        self.model.attributes.push(AttributeSet {
-            name: "manufacturing process".into(),
-            on: None,
-            items: vec![("process".into(), AttributeValue::Text(text))],
-            description: None,
-            general_property: None,
-        });
+        let mut attribute = AttributeSet::default();
+        attribute.name = "manufacturing process".into();
+        attribute.items = vec![("process".into(), AttributeValue::Text(text))];
+        self.model.attributes.push(attribute);
         Ok(())
     }
     fn datum(&mut self, letter: &str, faces: Vec<usize>) -> PyResult<()> {
@@ -214,7 +191,7 @@ impl Pmi {
             let deviation = FundamentalDeviation::parse(letter).map_err(raised)?;
             let grade = ToleranceGrade::parse(grade).map_err(raised)?;
             let tolerance = DimTolerance::Fit {
-                class: Iso286Class { deviation, grade },
+                class: Iso286Class::new(deviation, grade),
                 limits: None,
             };
             let nominal = value(diameter)?;
@@ -229,19 +206,16 @@ impl Pmi {
                     "a cylinder is either fitted or threaded, not both",
                 ));
             }
-            let dim = Dimension {
-                kind: DimensionKind::Size {
+            let mut dim = Dimension::new(
+                DimensionKind::Size {
                     feature: f,
                     kind: SizeKind::Diameter,
                     path: None,
                     angle: None,
                 },
-                nominal: Some(nominal),
                 tolerance,
-                qualifier: None,
-                modifiers: vec![],
-                principle: None,
-            };
+            );
+            dim.nominal = Some(nominal);
             if let Some(existing) = this
                 .model
                 .dimensions
@@ -275,14 +249,10 @@ impl Pmi {
             this.model
                 .surface_textures
                 .retain(|texture| texture.on != f);
-            this.model.surface_textures.push(SurfaceTexture {
-                on: f,
-                material_removal: MaterialRemoval::AnyProcessAllowed,
-                parameters: vec![SurfaceTextureParameter {
-                    characteristic: "Ra".into(),
-                    value: v,
-                }],
-            });
+            let mut texture = SurfaceTexture::new(MaterialRemoval::AnyProcessAllowed);
+            texture.on = f;
+            texture.parameters = vec![SurfaceTextureParameter::new("Ra".into(), v)];
+            this.model.surface_textures.push(texture);
             Ok(())
         })
     }
@@ -338,13 +308,9 @@ impl Pmi {
                             "datum {letter} shares faces with the controlled feature"
                         )));
                     }
-                    Ok(Compartment {
-                        references: vec![DatumReference {
-                            datum: DatumId(i),
-                            modifiers: vec![],
-                        }],
-                        modifiers: vec![],
-                    })
+                    let mut compartment = Compartment::default();
+                    compartment.references = vec![DatumReference::new(DatumId(i))];
+                    Ok(compartment)
                 })
                 .collect::<PyResult<Vec<_>>>()?;
             let datums = if compartments.is_empty() {
@@ -356,32 +322,17 @@ impl Pmi {
             this.model
                 .tolerances
                 .retain(|t| t.kind != kind || t.target != target);
-            this.model.tolerances.push(GeometricTolerance {
-                kind,
-                target,
-                magnitude: Some(magnitude),
-                zone: (matches!(kind, ToleranceKind::Position | ToleranceKind::Concentricity)
-                    || (cylindrical
-                        && matches!(
-                            kind,
-                            ToleranceKind::Perpendicularity | ToleranceKind::Parallelism
-                        )))
-                .then_some(Zone {
-                    form: ZoneForm::WithinACylinder,
-                    projected: None,
-                    non_uniform: None,
-                    runout_angle: None,
-                    affected_plane: None,
-                    affected_plane_kind: None,
-                }),
-                modifiers: vec![],
-                unit_basis: None,
-                maximum: None,
-                unequal: None,
-                datums,
-                auxiliary: vec![],
-                description: None,
-            });
+            let mut control = GeometricTolerance::new(kind, target);
+            control.magnitude = Some(magnitude);
+            control.zone = (matches!(kind, ToleranceKind::Position | ToleranceKind::Concentricity)
+                || (cylindrical
+                    && matches!(
+                        kind,
+                        ToleranceKind::Perpendicularity | ToleranceKind::Parallelism
+                    )))
+            .then(|| Zone::new(ZoneForm::WithinACylinder));
+            control.datums = datums;
+            this.model.tolerances.push(control);
             Ok(())
         })
     }
@@ -402,13 +353,7 @@ impl Pmi {
                 if !n.to_f64().is_finite() {
                     return Err(raised("tolerance bounds must be finite"));
                 }
-                Ok(Value {
-                    quantity: Quantity::Length(Length {
-                        value: n,
-                        unit: LengthUnit::Millimetre,
-                    }),
-                    decimal_places: None,
-                })
+                Ok(Value::length(n, LengthUnit::Millimetre))
             };
             let bounds = Bounds::new(signed_value(upper)?, signed_value(lower)?).map_err(raised)?;
             let tolerance = if limits {
@@ -444,14 +389,8 @@ impl Pmi {
                     angle: None,
                 }
             };
-            let dim = Dimension {
-                kind,
-                nominal: Some(nominal),
-                tolerance,
-                qualifier: None,
-                modifiers: vec![],
-                principle: None,
-            };
+            let mut dim = Dimension::new(kind, tolerance);
+            dim.nominal = Some(nominal);
             this.model.dimensions.retain(|d| d.kind != dim.kind);
             this.model.dimensions.push(dim);
             Ok(())
@@ -495,10 +434,7 @@ impl Pmi {
                     if !(value.to_f64() > 0.0 && value.to_f64() < 90.0) {
                         return Err(raised("knurl helix_angle must be between 0 and 90 degrees"));
                     }
-                    Ok(Angle {
-                        value,
-                        unit: AngleUnit::Degree,
-                    })
+                    Ok(Angle::new(value, AngleUnit::Degree))
                 })
                 .transpose()?;
             if pattern == KnurlPattern::Diamond && helix_angle.is_none() {
@@ -516,18 +452,10 @@ impl Pmi {
                 ));
             }
             this.model.knurls.retain(|k| k.feature != f);
-            this.model.knurls.push(Knurl {
-                feature: f,
-                pattern,
-                major_diameter: diameter.clone(),
-                nominal_diameter: diameter,
-                diametral_pitch: pitch,
-                number_of_teeth: Some(Count(teeth as u32)),
-                tooth_depth: None,
-                root_fillet: None,
-                helix_angle,
-                helix_hand: None,
-            });
+            let mut knurl = Knurl::new(f, pattern, diameter.clone(), diameter, pitch);
+            knurl.number_of_teeth = Some(Count(teeth as u32));
+            knurl.helix_angle = helix_angle;
+            this.model.knurls.push(knurl);
             Ok(())
         })
     }
@@ -629,31 +557,28 @@ impl Pmi {
             this.model.attributes.retain(|attribute| {
                 attribute.name != "thread manufacturing" || attribute.on != Some(NoteOwner::Feature(f))
             });
-            this.model.threads.push(Thread {
-                feature: f,
-                partial_area: partial.then_some(f),
-                side: if external {
+            let hand = if designation.trim().ends_with(" LH") {
+                Hand::Left
+            } else {
+                Hand::Right
+            };
+            let mut thread = Thread::new(
+                f,
+                if external {
                     ThreadSide::External
                 } else {
                     ThreadSide::Internal
                 },
-                major_diameter: major_diameter.clone(),
-                minor_diameter: None,
-                pitch_diameter: None,
+                major_diameter.clone(),
                 number_of_threads,
-                form: "M".into(),
-                fit_class: fit,
-                fit_class_2: None,
-                hand: if designation.trim().ends_with(" LH") {
-                    Hand::Left
-                } else {
-                    Hand::Right
-                },
-                crest: None,
-                qualifier: Some(if external { canonical } else { designation }),
-                nominal_size: partial.then_some(major_diameter),
-                runout: None,
-            });
+                "M".into(),
+                fit,
+                hand,
+            );
+            thread.partial_area = partial.then_some(f);
+            thread.qualifier = Some(if external { canonical } else { designation });
+            thread.nominal_size = partial.then_some(major_diameter);
+            this.model.threads.push(thread);
             let mut items = vec![("pitch".into(), AttributeValue::Measure(pitch))];
             if let Some(extent) = extent {
                 let name = if external {
@@ -663,13 +588,11 @@ impl Pmi {
                 };
                 items.push((name.into(), AttributeValue::Measure(extent)));
             }
-            this.model.attributes.push(AttributeSet {
-                name: "thread manufacturing".into(),
-                on: Some(NoteOwner::Feature(f)),
-                items,
-                description: None,
-                general_property: None,
-            });
+            let mut attribute = AttributeSet::default();
+            attribute.name = "thread manufacturing".into();
+            attribute.on = Some(NoteOwner::Feature(f));
+            attribute.items = items;
+            this.model.attributes.push(attribute);
             Ok(())
         })
     }
@@ -784,14 +707,10 @@ impl Geometry {
             candidate.model.dimensions[i].nominal = None;
             i
         } else {
-            candidate.model.dimensions.push(Dimension {
-                kind,
-                nominal: None,
-                tolerance: DimTolerance::None,
-                qualifier: None,
-                modifiers: vec![],
-                principle: None,
-            });
+            candidate
+                .model
+                .dimensions
+                .push(Dimension::new(kind, DimTolerance::None));
             candidate.model.dimensions.len() - 1
         };
         let report =
@@ -824,13 +743,10 @@ impl Geometry {
             .dimensions
             .get_mut(index)
             .expect("angle dimension")
-            .nominal = Some(Value {
-            quantity: Quantity::Angle(Angle {
-                value: Decimal::parse(&degrees.to_string()).map_err(raised)?,
-                unit: AngleUnit::Degree,
-            }),
-            decimal_places: None,
-        });
+            .nominal = Some(Value::angle(
+            Decimal::parse(&degrees.to_string()).map_err(raised)?,
+            AngleUnit::Degree,
+        ));
         *pmi = candidate;
         Ok(degrees)
     }

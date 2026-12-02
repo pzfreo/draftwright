@@ -906,9 +906,10 @@ fn recovered_ctc02_keeps_counted_radius_leaders_on_trimmed_arcs() {
         return;
     };
     assert!(plan.radius_table.is_none());
+    // On A1 until #586 brings CTC-02 back to A2 with its far steps drawn.
     assert_eq!(
         (plan.sheet.size.as_str(), plan.sheet.scale.as_str()),
-        ("A2", "1:5")
+        ("A1", "1:5")
     );
     for (label, count) in [("4× R15", 4), ("6× R18", 6)] {
         let d = plan

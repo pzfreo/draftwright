@@ -150,6 +150,7 @@ pub(super) fn labels<'a>(
             }
         }
         let mut seen = BTreeSet::new();
+        let mut taken: BTreeSet<(&str, usize)> = BTreeSet::new();
         for m in &w.measurements {
             let units = if m.parameter.contains("angle") {
                 crate::units::Units::Mm
@@ -163,21 +164,38 @@ pub(super) fn labels<'a>(
                 continue;
             }
             let at = cursor.entry(&m.feature).or_default();
+            let matches = |v: f64| {
+                (v - m.value).abs() < 1e-9
+                    || units
+                        .format(m.value)
+                        .parse::<f64>()
+                        .is_ok_and(|n| (n - v).abs() < 1e-9)
+            };
+            // In measurement order first; a callout seen from a hole's far end states its far
+            // steps before the opening's, so a term passed over is still this member's to take.
             let found = slots
                 .iter()
                 .enumerate()
                 .skip(*at)
-                .find(|(_, (_, _, _, v))| {
-                    (*v - m.value).abs() < 1e-9
-                        || units
-                            .format(m.value)
-                            .parse::<f64>()
-                            .is_ok_and(|n| (n - v).abs() < 1e-9)
+                .find(|(_, (_, _, _, v))| matches(*v))
+                .map(|(j, slot)| (j, slot, true))
+                .or_else(|| {
+                    slots
+                        .iter()
+                        .enumerate()
+                        .take(*at)
+                        .find(|(j, (_, _, _, v))| {
+                            !taken.contains(&(m.feature.as_str(), *j)) && matches(*v)
+                        })
+                        .map(|(j, slot)| (j, slot, false))
                 });
-            let Some((j, &(i, a, b, _))) = found else {
+            let Some((j, &(i, a, b, _), ahead)) = found else {
                 continue;
             };
-            *at = j + 1;
+            taken.insert((m.feature.as_str(), j));
+            if ahead {
+                *at = j + 1;
+            }
             let policy = spec
                 .precision
                 .get(&want_id(&m.feature, &m.parameter))

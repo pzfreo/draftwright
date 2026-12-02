@@ -7,7 +7,8 @@ use crate::haecceity::{
 };
 use sha2::{Digest, Sha256};
 
-struct Identity(Sha256);
+/// The digest so far, and whether every piece of geometry was of a kind it knows.
+struct Identity(Sha256, bool);
 impl Identity {
     fn index(&mut self, v: usize) {
         self.0.update((v as u64).to_le_bytes());
@@ -96,6 +97,7 @@ impl Identity {
                 self.scalars(&s.knots_v);
             }
             Surface::Other { .. } => unreachable!("same_brep rejects unresolved surfaces"),
+            _ => self.1 = false,
         }
     }
     fn curve(&mut self, c: &Curve) {
@@ -127,6 +129,7 @@ impl Identity {
                 self.scalars(c.weights());
                 self.scalars(c.knots());
             }
+            _ => self.1 = false,
         }
     }
     fn indices(&mut self, vs: &[usize]) {
@@ -148,7 +151,7 @@ pub(super) fn digest(part: &Part) -> Option<String> {
     if !part.same_brep(part) {
         return None;
     }
-    let mut h = Identity(Sha256::new());
+    let mut h = Identity(Sha256::new(), true);
     // Domain separation makes old export-based identities safely release pins on a
     // changed source revision. The same-source reload path requires no migration.
     h.0.update(b"draftwright.read-brep/1\0");
@@ -201,8 +204,13 @@ pub(super) fn digest(part: &Part) -> Option<String> {
                         h.scalar(v);
                     }
                 }
+                _ => h.1 = false,
             }
         }
+    }
+    // Fail closed for geometry of a kind this identity does not know.
+    if !h.1 {
+        return None;
     }
     Some(h.0.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }

@@ -208,7 +208,9 @@ fn numbered_pmi_round_trips_to_items_and_clear_rings() {
                 // #469: an intentionally uncited datum must not halve the scale.
                 ("A4", "5:1", 0, 0)
             }
-            _ => ("A2", "1:5", 11, 19),
+            // CTC-02: on A0, with 14 leader crossings (11 on A2), until #586 brings it back to
+            // A2 with its far steps drawn.
+            _ => ("A0", "1:5", 14, 19),
         };
         assert_eq!((&*p.sheet.size, &*p.sheet.scale), (paper, scale), "{name}");
         for (code, maximum) in [

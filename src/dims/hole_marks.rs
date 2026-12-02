@@ -990,6 +990,7 @@ fn others(analysis: &Analysis, view: &crate::model::PlannedView, holes: &[&Hole]
                 .iter()
                 .chain(&h.outer_steps)
                 .chain(&h.spotface)
+                .chain(&h.far_steps)
                 .map(|r| r.diameter)
                 .chain(h.countersink.map(|c| c.diameter))
                 .fold(h.diameter, f64::max);

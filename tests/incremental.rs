@@ -686,22 +686,13 @@ fn pmi_tolerance(
     kind: ToleranceKind,
     datums: Option<DatumSystem>,
 ) -> GeometricTolerance {
-    GeometricTolerance {
-        kind,
-        target: ToleranceTarget::Feature(target),
-        magnitude: Some(hp::Value::length(
-            Decimal::parse("0.05").unwrap(),
-            LengthUnit::Millimetre,
-        )),
-        zone: None,
-        modifiers: vec![],
-        unit_basis: None,
-        maximum: None,
-        unequal: None,
-        datums,
-        auxiliary: vec![],
-        description: None,
-    }
+    let mut tolerance = GeometricTolerance::new(kind, ToleranceTarget::Feature(target));
+    tolerance.magnitude = Some(hp::Value::length(
+        Decimal::parse("0.05").unwrap(),
+        LengthUnit::Millimetre,
+    ));
+    tolerance.datums = datums;
+    tolerance
 }
 #[test]
 fn step_pmi_flatness_and_position_preserve_existing_ink() {
@@ -776,12 +767,10 @@ fn step_pmi_flatness_and_position_preserve_existing_ink() {
             let target = FeatureId(p.features.len() - 1);
             let datums = DatumSystem::new(
                 ids.into_iter()
-                    .map(|id| Compartment {
-                        references: vec![DatumReference {
-                            datum: DatumId(id),
-                            modifiers: vec![],
-                        }],
-                        modifiers: vec![],
+                    .map(|id| {
+                        let mut compartment = Compartment::default();
+                        compartment.references = vec![DatumReference::new(DatumId(id))];
+                        compartment
                     })
                     .collect(),
             )
@@ -867,16 +856,13 @@ fn unchanged_ink_does_not_restore_findings_from_another_step_revision() {
     s.replace_step_incremental("bracket", &added, true).unwrap();
     s.replace_step_incremental("bracket", &bytes, true).unwrap();
     let unsupported = pmi_edit(&bytes, |p| {
-        p.attributes.push(AttributeSet {
-            name: "foreign inspection requirement".into(),
-            on: None,
-            description: None,
-            general_property: None,
-            items: vec![(
-                "inspection".into(),
-                AttributeValue::Text("inspect independently".into()),
-            )],
-        })
+        let mut attribute = AttributeSet::default();
+        attribute.name = "foreign inspection requirement".into();
+        attribute.items = vec![(
+            "inspection".into(),
+            AttributeValue::Text("inspect independently".into()),
+        )];
+        p.attributes.push(attribute)
     });
     let delta = s
         .replace_step_incremental("bracket", &unsupported, true)
