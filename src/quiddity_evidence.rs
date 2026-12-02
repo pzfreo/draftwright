@@ -1,5 +1,5 @@
-//! Geometry evidence quiddity no longer exports: face levels and risers, planar outer profiles
-//! and inner wires, read on the part as placed.
+//! Geometry evidence quiddity 0.7.0-rc.9 does not export: risers with the faces each was read
+//! from, and planar outer profiles, read on the part as placed.
 //!
 //! quiddity 0.1.0 made its caller-space helpers private (quiddity-rust #61): its only entry point
 //! recognises in the part's inferred frame. Draftwright reads these in the file's axes, so they
@@ -264,19 +264,6 @@ fn level_proposals(
     out
 }
 
-/// `recognise_face_levels`' levels at the default band, each with the faces it was read from.
-pub(crate) fn face_levels_with_faces(
-    part: &Part,
-    min_area_frac: f64,
-) -> Vec<(FaceLevel, Vec<usize>)> {
-    let mut out: Vec<(FaceLevel, Vec<usize>)> = scopes(part)
-        .iter()
-        .flat_map(|scope| level_proposals(part, scope, TOL, min_area_frac))
-        .collect();
-    out.sort_by(|a, b| a.0.order(&b.0));
-    out
-}
-
 /// The scope's interior step levels: area-filtered, strictly inside its height by *tol*.
 fn body_levels(part: &Part, scope: &Scope, tol: f64) -> Vec<FaceLevel> {
     let (lo, hi) = (scope.bounds.min[2], scope.bounds.max[2]);
@@ -406,26 +393,6 @@ fn riser_proposals(
     }
     found.sort_by(|a, b| a.order(b));
     found
-}
-
-// --- wire_seed.rs ---
-
-/// The edges of each of the face's inner loops: every loop but the outer one. A face whose
-/// outer loop cannot be told has none read.
-pub(crate) fn inner_wires(part: &Part, face: usize) -> Vec<Vec<usize>> {
-    let loops = &part.faces[face].loops;
-    if loops.len() < 2 {
-        return Vec::new();
-    }
-    let Some(outer) = part.outer_loop(face) else {
-        return Vec::new();
-    };
-    loops
-        .iter()
-        .enumerate()
-        .filter(|&(l, lp)| l != outer && !lp.edges.is_empty())
-        .map(|(_, lp)| lp.edges.iter().map(|&(e, _)| e).collect())
-        .collect()
 }
 
 // --- outer_profile.rs ---

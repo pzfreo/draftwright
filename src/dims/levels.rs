@@ -47,27 +47,30 @@ pub(super) const PLANNER: Planner = Planner { kinds: &[], wants };
 const FEATURE: &str = "step_level";
 /// The band within which draftwright's ownership stage takes two stations as one (mm).
 const NEAR: f64 = 0.5;
-/// quiddity's end margin for levels (`STEP_LADDER_BOUNDARY_MARGIN`).
-const END_MARGIN: f64 = 0.6;
 
 /// The supports of the part's face levels and its risers, read in the part's frame with Rust
 /// quiddity: what [`crate::model::Analysis`] records for the ladder. A level is kept as quiddity's
 /// `step_level_records` keeps it: strictly inside its solid's height by the end margin.
 pub(crate) fn evidence(part: &haecceity::Part) -> (Vec<LevelSupport>, Vec<Riser>) {
-    use crate::quiddity_evidence::{face_levels_with_faces, recognise_risers};
+    use crate::quiddity_evidence::recognise_risers;
+    use quiddity::features::levels::{
+        FaceLevelOptions, face_levels_with_faces, step_level_end_margin,
+    };
     let scope = |faces: &[usize]| {
         let s = faces
             .first()
             .and_then(|f| part.solids.iter().position(|s| s.faces.contains(f)));
         s.map_or_else(|| part.bounds(), |s| part.solid_bounds(s))
     };
-    let supports = face_levels_with_faces(part, 0.01)
+    let mut options = FaceLevelOptions::default();
+    options.min_area_frac = 0.01;
+    let supports = face_levels_with_faces(part, &options)
         .into_iter()
         .filter_map(|(level, faces)| {
             let b = scope(&faces);
-            let margin = END_MARGIN.min((b.max[2] - b.min[2]).max(0.0) * 0.25);
+            let margin = step_level_end_margin(b.max[2] - b.min[2]);
             let inside = b.min[2] + margin < level.z && level.z < b.max[2] - margin;
-            let (x, y) = (level.x_span, level.y_span);
+            let (x, y) = (level.x_span?, level.y_span?);
             inside.then_some(LevelSupport {
                 faces,
                 z: level.z,

@@ -177,7 +177,7 @@ pub struct Analysis {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub modelled_thread_ink: BTreeMap<String, crate::modelled_threads::Evidence>,
     /// The heights (z, mm) of the part's horizontal face levels: what a prismatic part's height
-    /// ladder dimensions ([`crate::demand::face_levels`]).
+    /// ladder dimensions: the heights of [`Analysis::level_supports`].
     #[serde(default)]
     pub levels: Vec<f64>,
     /// Each horizontal face level's support (quiddity's `FaceLevel` records, read in the part's
@@ -2287,7 +2287,7 @@ fn analyse_read_part(
         iso_bounds: [0.0; 4],
         edge_ink: None,
         modelled_thread_ink: BTreeMap::new(),
-        levels: crate::demand::face_levels(&part),
+        levels: level_supports.iter().map(|s| s.z).collect(),
         level_supports,
         risers,
         principal_profiles: crate::lint::profiles::evidence(&part),
