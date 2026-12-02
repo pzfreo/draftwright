@@ -23,12 +23,13 @@ All notable changes to draftwright are recorded here, in the style of
   that keep a sloping face (quiddity#424), risers with their faces and the planar outer
   profile (quiddity#423), and haecceity's drawn faces (ask pending). Drawings are unchanged.
 
-- Built on quiddity and haecceity 0.7.0-rc.9 from crates.io (`=0.7.0-rc.9`; was 0.6.0). quiddity
+- Built on quiddity and haecceity 0.7.0 from crates.io (`=0.7.0`; was 0.6.0). quiddity
   0.7.0's types are non-exhaustive: a recognition value draftwright does not know is refused,
-  skipped or reported, never guessed. rc.9's faster mesher gives the same meshes. A through hole's
+  skipped or reported, never guessed. Its faster mesher gives the same meshes. A through hole's
   steps at its far end (quiddity's new `far_steps`) are drawn: the callout states each after the
   opening's recesses, one step per line, its depth from the far surface, and the end away from
   the viewer says `FAR SIDE` (`⌀8 THRU ⌴ ⌀20 ↧ 2 ⌴ ⌀11 ↧ 3.5 FAR SIDE ⌴ ⌀16 ↧ 1.5 FAR SIDE`).
+  The steps on the viewer's side are listed first, so seen from the far end its steps lead.
   Before, a hole with different recesses at its two ends showed only one of them: NIST CTC-02's
   ⌀52 holes now state their ⌀100 far counterbore and its ⌀40 holes their ⌀75 and ⌀115 far steps,
   and its drawing moves from A2 to A1 at 1:5 to hold the longer callouts.
