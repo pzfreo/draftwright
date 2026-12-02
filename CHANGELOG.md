@@ -6,12 +6,19 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
-- Built on quiddity and haecceity 0.7.0. A through hole's steps at its far end (quiddity's new
-  `far_steps`) are drawn: the callout states each after the opening's recesses, one step per line,
-  its depth from the far surface, and the end away from the viewer says `FAR SIDE`
-  (`⌀8 THRU ⌴ ⌀20 ↧ 2 ⌴ ⌀11 ↧ 3.5 FAR SIDE ⌴ ⌀16 ↧ 1.5 FAR SIDE`). Before, a hole with
-  different recesses at its two ends showed only one of them. A hole table row states them from
-  its entry face; lint requires them (`far_steps.<i>.diameter`, `.depth`).
+- Built on quiddity and haecceity 0.7.0-rc.9 from crates.io (`=0.7.0-rc.9`; was 0.6.0). quiddity
+  0.7.0's types are non-exhaustive: a recognition value draftwright does not know is refused,
+  skipped or reported, never guessed. rc.9's faster mesher gives the same meshes. A through hole's
+  steps at its far end (quiddity's new `far_steps`) are drawn: the callout states each after the
+  opening's recesses, one step per line, its depth from the far surface, and the end away from
+  the viewer says `FAR SIDE` (`⌀8 THRU ⌴ ⌀20 ↧ 2 ⌴ ⌀11 ↧ 3.5 FAR SIDE ⌴ ⌀16 ↧ 1.5 FAR SIDE`).
+  Before, a hole with different recesses at its two ends showed only one of them: NIST CTC-02's
+  ⌀52 holes now state their ⌀100 far counterbore and its ⌀40 holes their ⌀75 and ⌀115 far steps,
+  and its drawing moves from A2 to A1 at 1:5 to hold the longer callouts.
+  A hole table row states them from its entry face; lint requires them
+  (`far_steps.<i>.diameter`, `.depth`). The tests that compared native recognition and the
+  principal profile scan with Python captures are removed with their captures (#578); what
+  native recognition and the profile scan must do stays checked without Python data.
 
 - Follows the rename of specify-core to specify-pmi (0.3.0): the MCP guidance, the `draftwright-step`
   skill, the README and the pin check name `specify-pmi` and its repository. Reading is unchanged:
