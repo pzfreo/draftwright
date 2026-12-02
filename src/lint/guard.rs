@@ -47,7 +47,7 @@ const ALLOWED: [&str; 14] = [
     "crate::output",
     "crate::remedy_scope",
     "crate::finding",
-    "crate::quiddity_evidence",
+    "crate::drawn",
     "crate::geometry_ids",
     "crate::thread_designation",
 ];

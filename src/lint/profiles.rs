@@ -256,8 +256,8 @@ pub fn evidence(part: &haecceity::Part) -> Vec<Source> {
             .map(|s| (part.solid_bounds(s), part.solids[s].faces.clone()))
             .collect()
     } else {
-        let faces = crate::quiddity_evidence::drawn_faces(part);
-        vec![(crate::quiddity_evidence::drawn_bounds(part, &faces), faces)]
+        let faces = crate::drawn::drawn_faces(part);
+        vec![(crate::drawn::drawn_bounds(part, &faces), faces)]
     };
     scopes
         .into_iter()

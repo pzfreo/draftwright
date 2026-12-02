@@ -404,7 +404,7 @@ impl Mesh {
         let eps = (diagonal * 1e-9).max(1e-9);
         let mut faces = Vec::new();
         let mut refused = Vec::new();
-        let drawn = crate::quiddity_evidence::drawn_faces(part);
+        let drawn = crate::drawn::drawn_faces(part);
         for (face, mesh) in part
             .mesh((diagonal * 0.001).max(1e-5), 0.3)
             .into_iter()

@@ -38,24 +38,10 @@ pub struct Source {
     pub edges: Vec<usize>,
     pub profile: Profile,
 }
-/// Keep the provider's evidence as geometry, independent of recognition feature conversion.
-pub fn evidence(part: &haecceity::Part) -> Vec<Source> {
-    (0..part.faces.len())
-        .filter_map(|face| {
-            let source = crate::quiddity_evidence::planar_outer_profile(part, face)?;
-            Some(Source {
-                face,
-                body_faces: source.body_faces,
-                edges: source.edges,
-                profile: serde_json::from_value(
-                    // Invariant: Document fields and map keys have JSON representations; serialization performs no external I/O.
-                    serde_json::to_value(source.profile).expect("profile serializes"),
-                )
-                // Invariant: The provider Profile type is serialized and read using the matching consumer schema.
-                .expect("provider profile schema"),
-            })
-        })
-        .collect()
+/// The part's planar outer profiles. quiddity 0.7.0-rc.9 keeps the reader private
+/// (`features::outer_profile::planar_outer_profile`), so none are read.
+pub fn evidence(_part: &haecceity::Part) -> Vec<Source> {
+    Vec::new()
 }
 fn sub(a: P3, b: P3) -> P3 {
     [0, 1, 2].map(|i| a[i] - b[i])

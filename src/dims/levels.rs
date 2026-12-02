@@ -52,9 +52,9 @@ const NEAR: f64 = 0.5;
 /// quiddity: what [`crate::model::Analysis`] records for the ladder. A level is kept as quiddity's
 /// `step_level_records` keeps it: strictly inside its solid's height by the end margin.
 pub(crate) fn evidence(part: &haecceity::Part) -> (Vec<LevelSupport>, Vec<Riser>) {
-    use crate::quiddity_evidence::recognise_risers;
     use quiddity::features::levels::{
-        FaceLevelOptions, face_levels_with_faces, step_level_end_margin,
+        FaceLevelOptions, RiserOptions, face_levels_with_faces, recognise_risers,
+        step_level_end_margin,
     };
     let scope = |faces: &[usize]| {
         let s = faces
@@ -79,15 +79,17 @@ pub(crate) fn evidence(part: &haecceity::Part) -> (Vec<LevelSupport>, Vec<Riser>
             })
         })
         .collect();
-    let risers = recognise_risers(part)
+    // quiddity 0.7.0-rc.9 keeps the faces each riser was read from private
+    // (`features::levels::risers_with_faces`), so a riser names none.
+    let risers = recognise_risers(part, &RiserOptions::default())
         .into_iter()
         .map(|r| Riser {
-            faces: r.faces,
+            faces: Vec::new(),
             vertical: r.vertical,
             axis: r.axis.to_string(),
-            positions: r.positions,
+            positions: r.positions.iter().map(|p| **p).collect(),
             other_axis: r.other_axis.to_string(),
-            other_positions: r.other_positions,
+            other_positions: r.other_positions.iter().map(|p| **p).collect(),
             z_lo: r.z_lo,
             z_hi: r.z_hi,
             lo_at_envelope: r.lo_at_envelope,

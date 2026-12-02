@@ -395,11 +395,11 @@ pub(super) fn prepare(
     conventional: &std::collections::BTreeSet<usize>,
     projections: &mut model::Projections,
 ) -> Result<(), Error> {
-    let caster = RayCaster::for_faces(part, crate::quiddity_evidence::drawn_faces(part));
+    let caster = RayCaster::for_faces(part, crate::drawn::drawn_faces(part));
     let whole_carrier = crate::modelled_threads::carrier(part, a, &plan.spec, true);
     let whole_rays = whole_carrier
         .as_ref()
-        .map(|p| RayCaster::for_faces(p, crate::quiddity_evidence::drawn_faces(p)));
+        .map(|p| RayCaster::for_faces(p, crate::drawn::drawn_faces(p)));
     let owners: BTreeMap<_, _> = (0..part.faces.len())
         .filter_map(|f| part.face_source(f).map(|s| (f, s.instance)))
         .collect();
@@ -439,12 +439,7 @@ pub(super) fn prepare(
         .collect();
     let carrier_rays: BTreeMap<_, _> = carriers
         .iter()
-        .map(|(&i, p)| {
-            (
-                i,
-                RayCaster::for_faces(p, crate::quiddity_evidence::drawn_faces(p)),
-            )
-        })
+        .map(|(&i, p)| (i, RayCaster::for_faces(p, crate::drawn::drawn_faces(p))))
         .collect();
     let local_rays: BTreeMap<_, _> = representatives
         .iter()
@@ -455,7 +450,7 @@ pub(super) fn prepare(
                 .unwrap_or_else(|| reused[&i].0);
             (
                 i,
-                RayCaster::for_faces(local, crate::quiddity_evidence::drawn_faces(local)),
+                RayCaster::for_faces(local, crate::drawn::drawn_faces(local)),
             )
         })
         .collect();

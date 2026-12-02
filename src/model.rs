@@ -2215,8 +2215,8 @@ fn analyse_read_part(
         squared = None;
     }
     let part = moved.unwrap_or(part);
-    let drawn = crate::quiddity_evidence::drawn_faces(&part);
-    let b = crate::quiddity_evidence::drawn_bounds(&part, &drawn);
+    let drawn = crate::drawn::drawn_faces(&part);
+    let b = crate::drawn::drawn_bounds(&part, &drawn);
     let (level_supports, risers) = crate::dims::levels::evidence(&part);
     let mut analysis = Analysis {
         schema: ANALYSIS_SCHEMA.into(),
@@ -14728,10 +14728,7 @@ mod squared_tests {
 
     /// The size of *part*'s box along the file's axes.
     fn size(part: &Part) -> [f64; 3] {
-        let b = crate::quiddity_evidence::drawn_bounds(
-            part,
-            &crate::quiddity_evidence::drawn_faces(part),
-        );
+        let b = crate::drawn::drawn_bounds(part, &crate::drawn::drawn_faces(part));
         std::array::from_fn(|k| b.max[k] - b.min[k])
     }
 
