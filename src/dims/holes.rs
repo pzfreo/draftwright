@@ -464,7 +464,7 @@ pub(super) fn route_view(analysis: &Analysis, w: &mut Want, toward: P3) -> Optio
                 terms.drain(start..=i);
             }
             match last.as_ref().filter(|h| !h.far_steps.is_empty()) {
-                Some(_) => far_sides(&mut terms, &w.measurements, true),
+                Some(_) => far_sides(&mut terms, &w.measurements, w.units, true),
                 None if terms.get(at).map(String::as_str) != Some(callouts::FAR_SIDE) => {
                     terms.insert(at, callouts::FAR_SIDE.into());
                 }
@@ -496,7 +496,7 @@ pub(super) fn route_view(analysis: &Analysis, w: &mut Want, toward: P3) -> Optio
             .filter(|t| !callouts::is_soft_break(t))
             .cloned()
             .collect();
-        far_sides(&mut terms, &w.measurements, false);
+        far_sides(&mut terms, &w.measurements, w.units, false);
         w.terms = callouts::wrap(&terms);
     }
     None
@@ -505,10 +505,17 @@ pub(super) fn route_view(analysis: &Analysis, w: &mut Want, toward: P3) -> Optio
 /// Marks each `⌴` segment of a callout of a hole with far steps for the side it is cut on, as
 /// seen in its view, and orders them near side first. A segment is the far end's when its
 /// diameter and depth are one of *measurements*' `far_steps.*` (the first holed member's), the
-/// opening's otherwise; *flipped* says the view looks at the far end. The steps on the viewer's
+/// opening's otherwise. The stated numbers are read in *units*, to the places they are printed
+/// to (a precision edit may have rounded them), and each far step goes to the segment it is
+/// closest to. *flipped* says the view looks at the far end. The steps on the viewer's
 /// side come first, each group in the order it had (bore outward), and the steps on the side away
 /// from the viewer follow, each with `FAR SIDE`, whatever an earlier view gave them.
-fn far_sides(terms: &mut Vec<String>, measurements: &[Measurement], flipped: bool) {
+fn far_sides(
+    terms: &mut Vec<String>,
+    measurements: &[Measurement],
+    units: crate::units::Units,
+    flipped: bool,
+) {
     let Some(member) = measurements
         .iter()
         .find(|m| m.parameter.starts_with("far_steps."))
@@ -522,23 +529,43 @@ fn far_sides(terms: &mut Vec<String>, measurements: &[Measurement], flipped: boo
             .find(|m| m.feature == member && m.parameter == p)
             .map(|m| m.value)
     };
-    let mut far: Vec<(f64, Option<f64>)> = (0..)
+    let far: Vec<(f64, Option<f64>)> = (0..)
         .map_while(|i| {
-            value(&format!("far_steps.{i}.diameter"))
-                .map(|d| (d, value(&format!("far_steps.{i}.depth"))))
+            value(&format!("far_steps.{i}.diameter")).map(|d| {
+                (
+                    units.from_mm(d),
+                    value(&format!("far_steps.{i}.depth")).map(|v| units.from_mm(v)),
+                )
+            })
         })
         .collect();
+    // A stated number and half a unit in its last printed place.
     let number = |t: Option<&String>| {
         t.and_then(|t| {
             let t = t.trim_start_matches(['⌀', 'ø', 'Ø']);
             let end = t
                 .find(|c: char| !(c.is_ascii_digit() || c == '.'))
                 .unwrap_or(t.len());
-            t[..end].parse::<f64>().ok()
+            let text = &t[..end];
+            let places = text.find('.').map_or(0, |dot| text.len() - dot - 1);
+            let v = if text.starts_with('.') {
+                format!("0{text}").parse::<f64>().ok()
+            } else {
+                text.parse::<f64>().ok()
+            };
+            v.map(|v| {
+                (
+                    v,
+                    0.5 * 10f64.powi(-(places as i32)) + 1e-9 * v.abs().max(1.0),
+                )
+            })
         })
     };
-    // Stated numbers are rounded to the drawing's precision.
-    let same = |a: f64, b: f64| (a - b).abs() <= 0.006 + 1e-6 * a.abs().max(b.abs());
+    // How far a stated number is from a measured one, if it can be that one rounded.
+    let off = |stated: (f64, f64), measured: f64| {
+        let d = (stated.0 - measured).abs();
+        (d <= stated.1).then_some(d)
+    };
     let starts: Vec<usize> = (0..terms.len())
         .filter(|&i| terms[i] == "⌴" || terms[i] == SPOTFACE)
         .collect();
@@ -551,6 +578,7 @@ fn far_sides(terms: &mut Vec<String>, measurements: &[Measurement], flipped: boo
         first -= 1;
     }
     let mut segments = Vec::new();
+    let mut stated = Vec::new();
     let mut at = first;
     for &start in &starts {
         if terms[at..start]
@@ -568,22 +596,35 @@ fn far_sides(terms: &mut Vec<String>, measurements: &[Measurement], flipped: boo
             .iter()
             .position(|t| t == "↧")
             .and_then(|i| number(body.get(i + 1)));
-        let is_far = diameter
-            .and_then(|d| {
-                far.iter().position(|(fd, fdepth)| {
-                    same(*fd, d)
-                        && match (fdepth, depth) {
-                            (Some(a), Some(b)) => same(*a, b),
-                            (None, None) => true,
-                            _ => false,
-                        }
-                })
-            })
-            .map(|k| far.remove(k))
-            .is_some();
+        stated.push((diameter, depth));
         at = end
             + usize::from(terms.get(end).map(String::as_str) == Some(crate::callouts::FAR_SIDE));
-        segments.push((is_far, body));
+        segments.push((false, body));
+    }
+    // Every (segment, far step) pair that can be the same, closest first, each used once.
+    let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+    for (s, (diameter, depth)) in stated.iter().enumerate() {
+        for (k, (fd, fdepth)) in far.iter().enumerate() {
+            let Some(dd) = diameter.and_then(|d| off(d, *fd)) else {
+                continue;
+            };
+            let dz = match (fdepth, depth) {
+                (Some(a), Some(b)) => off(*b, *a),
+                (None, None) => Some(0.0),
+                _ => None,
+            };
+            if let Some(dz) = dz {
+                pairs.push((dd + dz, s, k));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut used = vec![false; far.len()];
+    for (_, s, k) in pairs {
+        if !segments[s].0 && !used[k] {
+            segments[s].0 = true;
+            used[k] = true;
+        }
     }
     let mut out = terms[..first].to_vec();
     for away in [false, true] {
@@ -606,6 +647,7 @@ fn far_sides(terms: &mut Vec<String>, measurements: &[Measurement], flipped: boo
 pub(crate) fn opening_relative(
     terms: &[String],
     measurements: &[Measurement],
+    units: crate::units::Units,
 ) -> Option<Vec<String>> {
     if !measurements
         .iter()
@@ -614,7 +656,7 @@ pub(crate) fn opening_relative(
         return None;
     }
     let mut out = terms.to_vec();
-    far_sides(&mut out, measurements, false);
+    far_sides(&mut out, measurements, units, false);
     Some(out)
 }
 

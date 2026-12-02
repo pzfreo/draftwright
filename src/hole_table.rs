@@ -2885,7 +2885,8 @@ fn select_with(
                 continue;
             }
             // A hole with far steps keeps their FAR SIDE, from the opening the entry cell names.
-            let opening = crate::dims::opening_relative(&d.terms, &d.measurements);
+            let opening =
+                crate::dims::opening_relative(&d.terms, &d.measurements, plan.sheet.units);
             let source = opening.as_ref().unwrap_or(&d.terms);
             let far_c = d
                 .measurements

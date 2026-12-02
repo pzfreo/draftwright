@@ -3705,25 +3705,36 @@ fn recover_uncached(analysis: &Analysis, spec: &Spec, first: Plan) -> Result<Pla
                 && page(&plan.sheet.size) > page(&established_drawing(analysis, spec)?.sheet.size)))
     {
         let ordinary = with_uncapped(true, || recover_capped(analysis, spec, first))?;
-        let (o, c) = (
-            recovery_rank(analysis, &ordinary),
-            recovery_rank(analysis, &plan),
-        );
-        // Off the established paper the cap keeps nothing but a smaller scale, so an uncapped
-        // drawing at a larger scale on no larger paper is taken unless it is harder, drops more
-        // or fits worse; a couple of ink findings either way do not hold a near-empty sheet
-        // (STC-08 with quiddity-rust v0.2.2's fillets: A1 1:1 with 52 ink findings against A1
-        // 1:2 with 50).
-        let larger = !exhausted
-            && ordinary.sheet.scale_factor > plan.sheet.scale_factor
-            && page(&ordinary.sheet.size) <= page(&plan.sheet.size)
-            && (o.0, o.1, o.2) <= (c.0, c.1, c.2);
-        let better = o < c || larger;
-        if !recovery_exhausted(&ordinary) && better {
+        if takes_uncapped(analysis, spec, &plan, &ordinary) {
             return Ok(ordinary);
         }
     }
     Ok(plan)
+}
+
+/// Whether the drawing recovered without the established scale cap, *ordinary*, replaces the
+/// *capped* one: only when it is not exhausted itself and reads better by [`recovery_rank`],
+/// whose legibility term prefers a larger sheet at a legible scale to a capped search shrunk
+/// below the floor (#581).
+fn takes_uncapped(analysis: &Analysis, spec: &Spec, capped: &Plan, ordinary: &Plan) -> bool {
+    if recovery_exhausted(ordinary) {
+        return false;
+    }
+    let page = |size: &str| spec.pages().iter().position(|p| p.0 == size);
+    let (o, c) = (
+        recovery_rank(analysis, spec, ordinary),
+        recovery_rank(analysis, spec, capped),
+    );
+    // Off the established paper the cap keeps nothing but a smaller scale, so an uncapped
+    // drawing at a larger scale on no larger paper is taken unless it is harder, drops more
+    // or fits worse; a couple of ink findings either way do not hold a near-empty sheet
+    // (STC-08 with quiddity-rust v0.2.2's fillets: A1 1:1 with 52 ink findings against A1
+    // 1:2 with 50).
+    let larger = !recovery_exhausted(capped)
+        && ordinary.sheet.scale_factor > capped.sheet.scale_factor
+        && page(&ordinary.sheet.size) <= page(&capped.sheet.size)
+        && (o.0, o.1, o.2) <= (c.0, c.1, c.2);
+    o < c || larger
 }
 
 fn recover_capped(analysis: &Analysis, spec: &Spec, first: Plan) -> Result<Plan, Invalid> {
@@ -3740,14 +3751,29 @@ fn recovery_exhausted(p: &Plan) -> bool {
         .any(|q| q.code == "layout_recovery_exhausted")
 }
 
+/// The smallest scale the automatic search calls legible: the feature floor, or the author's
+/// smallest scale where that is larger.
+fn legibility_floor(analysis: &Analysis, spec: &Spec) -> f64 {
+    crate::sheets::floor(spec)
+        .unwrap_or(0.0)
+        .max(crate::sheet_fit::min_legible_scale_in(analysis, spec.units))
+}
+
 /// How well a recovered drawing reads, lowest best: hard findings, drops, drawn items past
-/// the paper, ink findings, feature crossings.
-fn recovery_rank(analysis: &Analysis, p: &Plan) -> (usize, usize, bool, usize, usize) {
+/// the paper, a scale below the legibility floor, ink findings, feature crossings. Below the
+/// floor ranks after validity but before ink, so a drawing shrunk past the floor never beats
+/// an equally valid legible one, on whatever sheet, for a few fewer ink findings (#581).
+fn recovery_rank(
+    analysis: &Analysis,
+    spec: &Spec,
+    p: &Plan,
+) -> (usize, usize, bool, bool, usize, usize) {
     let f = findings(p);
     (
         f.hard,
         f.dropped,
         !drawn_items_fit(analysis, p),
+        p.sheet.scale_factor + 1e-9 < legibility_floor(analysis, spec),
         ink_findings(p),
         feature_crossings(p),
     )
@@ -4130,9 +4156,7 @@ fn recover_paper(analysis: &Analysis, spec: &Spec, first: Plan) -> Result<Plan, 
     }
     // Optional details are a last resort for unreadable features or smaller paper.
     // Search the complete ordinary drawing first, including the small-sheet allocation.
-    let minimum = crate::sheets::floor(spec)
-        .unwrap_or(0.0)
-        .max(crate::sheet_fit::min_legible_scale_in(analysis, spec.units));
+    let minimum = legibility_floor(analysis, spec);
     let has_optional = first
         .views
         .iter()
@@ -4320,10 +4344,7 @@ fn recover_candidates(
             crate::dims::extension_contacts(&p.dimensions).saturating_sub(budget)
         })
     };
-    let min_legible_scale = crate::sheets::floor(spec).map_or_else(
-        || crate::sheet_fit::min_legible_scale_in(analysis, spec.units),
-        |floor| floor.max(crate::sheet_fit::min_legible_scale_in(analysis, spec.units)),
-    );
+    let min_legible_scale = legibility_floor(analysis, spec);
     // A comparison below the live readability floor cannot cap the search:
     // doing so removes every scale, rather than preserving an old corridor.
     // The existing crossing and leader budgets still constrain each candidate.
@@ -6243,7 +6264,7 @@ fn recover_tables(analysis: &Analysis, spec: &Spec, first: Plan) -> Result<Plan,
         && exhausted(&recover(analysis, spec, unscheduled.clone())?)
     {
         let ordinary = with_uncapped(true, || recover(analysis, spec, unscheduled))?;
-        let rank = |p: &Plan| recovery_rank(analysis, p);
+        let rank = |p: &Plan| recovery_rank(analysis, spec, p);
         if !exhausted(&ordinary) && rank(&ordinary) < rank(&scheduled) {
             return Ok(ordinary);
         }
