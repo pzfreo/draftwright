@@ -1425,11 +1425,32 @@ fn far_steps_keep_their_side_in_inches_and_at_set_precision() {
             })
             .collect()
     };
+    // Each `⌴` step's stated depth, in the order stated.
+    let depths = |terms: &[String]| -> Vec<String> {
+        terms
+            .split(|t| t == "\n")
+            .filter(|line| line.first().is_some_and(|t| t == "⌴"))
+            .filter_map(|line| {
+                let at = line.iter().position(|t| t == "↧")?;
+                line.get(at + 1).cloned()
+            })
+            .collect()
+    };
     let places = json!({
         format!("d:{feature}/counterbore.depth"): 0,
         format!("d:{feature}/far_steps.0.depth"): 0,
         format!("d:{feature}/far_steps.1.depth"): 0,
     });
+    // The steps' depths each view states when they are set to whole millimetres, from the
+    // opening and from the far end: the far steps' 3.5 and 1.5 read 4 and 2.
+    let whole = |from_opening: bool| -> Vec<String> {
+        let d = if from_opening {
+            ["2", "4", "2"]
+        } else {
+            ["4", "2", "2"]
+        };
+        d.map(String::from).to_vec()
+    };
     for (case, spec, mm) in [
         ("whole-mm depths", json!({"precision": places}), 1.0),
         // ANSI B: on ANSI A at 2:1 there is no room for the table (hole_table_unavailable).
@@ -1449,6 +1470,9 @@ fn far_steps_keep_their_side_in_inches_and_at_set_precision() {
             "{case}: {:?}",
             d.terms
         );
+        if mm == 1.0 {
+            assert_eq!(depths(&d.terms), whole(true), "{case}: {:?}", d.terms);
+        }
 
         let mut below = plan.views.clone();
         below
@@ -1464,6 +1488,14 @@ fn far_steps_keep_their_side_in_inches_and_at_set_precision() {
             "{case}, seen from below: {:?}",
             seen.terms
         );
+        if mm == 1.0 {
+            assert_eq!(
+                depths(&seen.terms),
+                whole(false),
+                "{case}, seen from below: {:?}",
+                seen.terms
+            );
+        }
 
         let mut tabled = spec.clone();
         tabled.hole_table = serde_json::from_value(json!("always")).unwrap();
@@ -1487,5 +1519,17 @@ fn far_steps_keep_their_side_in_inches_and_at_set_precision() {
             "{case}: {:?}",
             rows[0].cells
         );
+        if mm == 1.0 {
+            let stated: Vec<&str> = rows[0].cells[1]
+                .split('⌴')
+                .skip(1)
+                .filter_map(|segment| {
+                    let words: Vec<&str> = segment.split_whitespace().collect();
+                    let at = words.iter().position(|w| *w == "↧")?;
+                    words.get(at + 1).copied()
+                })
+                .collect();
+            assert_eq!(stated, ["2", "4", "2"], "{case}: {:?}", rows[0].cells);
+        }
     }
 }
