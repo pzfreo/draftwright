@@ -1378,3 +1378,114 @@ fn hole_table_cells_never_carry_far_side() {
     );
     assert!(rows[0].cells[1].contains("C0.25"), "{:?}", rows[0].cells);
 }
+
+/// Far steps keep their side when the stated numbers are not the measured millimetres: in an
+/// inch drawing, and with every step depth set to whole millimetres (1.5 and 3.5 then read 2
+/// and 4, and the opening's own step reads ↧ 2 too). Seen from the opening and from the far end,
+/// and in a hole table's row, the far end's steps are the ones saying FAR SIDE exactly when they
+/// are on the side away from the reader.
+#[test]
+fn far_steps_keep_their_side_in_inches_and_at_set_precision() {
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/parts/far_steps.step");
+    let (_, a) = model::analyse_native(&path).unwrap();
+    let is_hole = |d: &&draftwright::dims::PlannedDimension| {
+        d.kind == "callout" && d.id.starts_with("d:f:hole:")
+    };
+    let feature = plan_of(&a)
+        .dimensions
+        .iter()
+        .find(is_hole)
+        .unwrap()
+        .measurements
+        .iter()
+        .find(|m| m.parameter.starts_with("far_steps."))
+        .unwrap()
+        .feature
+        .clone();
+    let number = |t: &str| -> f64 {
+        let t = t.trim_start_matches('⌀');
+        let t = if t.starts_with('.') {
+            format!("0{t}")
+        } else {
+            t.to_string()
+        };
+        t.parse().unwrap()
+    };
+    // Each `⌴` line's diameter in millimetres, to the nearest one, and whether it says FAR SIDE.
+    let lines = |terms: &[String], mm: f64| -> Vec<(f64, bool)> {
+        terms
+            .split(|t| t == "\n")
+            .filter(|line| line.first().is_some_and(|t| t == "⌴"))
+            .map(|line| {
+                (
+                    (number(&line[1]) * mm).round(),
+                    line.iter().any(|t| t == "FAR SIDE"),
+                )
+            })
+            .collect()
+    };
+    let places = json!({
+        format!("d:{feature}/counterbore.depth"): 0,
+        format!("d:{feature}/far_steps.0.depth"): 0,
+        format!("d:{feature}/far_steps.1.depth"): 0,
+    });
+    for (case, spec, mm) in [
+        ("whole-mm depths", json!({"precision": places}), 1.0),
+        // ANSI B: on ANSI A at 2:1 there is no room for the table (hole_table_unavailable).
+        (
+            "inch",
+            json!({"units": "in", "sheet": {"size": "ANSI B"}}),
+            25.4,
+        ),
+    ] {
+        let spec: Spec = serde_json::from_value(spec).unwrap();
+        let plan = model::plan_recovered(&a, &spec).unwrap();
+        let d = plan.dimensions.iter().find(is_hole).expect("hole callout");
+        assert_eq!(d.view, "v:plan", "{case}");
+        assert_eq!(
+            lines(&d.terms, mm),
+            [(20.0, false), (11.0, true), (16.0, true)],
+            "{case}: {:?}",
+            d.terms
+        );
+
+        let mut below = plan.views.clone();
+        below
+            .iter_mut()
+            .find(|v| v.id == "v:plan")
+            .unwrap()
+            .direction = [0.0, 0.0, -1.0];
+        let (dims, _, _) = draftwright::dims::plan(&a, &spec, &plan.sheet, &below).unwrap();
+        let seen = dims.iter().find(is_hole).unwrap();
+        assert_eq!(
+            lines(&seen.terms, mm),
+            [(11.0, false), (16.0, false), (20.0, true)],
+            "{case}, seen from below: {:?}",
+            seen.terms
+        );
+
+        let mut tabled = spec.clone();
+        tabled.hole_table = serde_json::from_value(json!("always")).unwrap();
+        let tabled = model::plan_recovered(&a, &tabled).unwrap();
+        let rows: Vec<_> = tabled.hole_tables.iter().flat_map(|t| &t.rows).collect();
+        assert_eq!(rows.len(), 1, "{case}");
+        let cell: Vec<(f64, bool)> = rows[0].cells[1]
+            .split('⌴')
+            .skip(1)
+            .map(|segment| {
+                let diameter = segment.split_whitespace().next().unwrap();
+                (
+                    (number(diameter) * mm).round(),
+                    segment.contains("FAR SIDE"),
+                )
+            })
+            .collect();
+        assert_eq!(
+            cell,
+            [(20.0, false), (11.0, true), (16.0, true)],
+            "{case}: {:?}",
+            rows[0].cells
+        );
+    }
+}
