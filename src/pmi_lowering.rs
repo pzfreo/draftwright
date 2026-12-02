@@ -4302,7 +4302,7 @@ struct Owner {
     /// A step's or boss's span along its axis; a hole's none.
     span: Option<[f64; 2]>,
     through: bool,
-    /// A hole's cylinder depth, as the source's drill depth states it.
+    /// A hole's cylinder depth; with `entry`, the depth from the surface a drill depth states.
     depth: Option<f64>,
     /// The axial entry of the chamfer on a hole's mouth, which depths from the surface include.
     entry: f64,
@@ -4695,7 +4695,7 @@ fn authored(
                 minimum_full_thread: length,
                 drill_diameter: internal.then_some(o.diameter),
                 // The Spec's thread states the drill the callout prints: from the surface the hole
-                // opens on. (A source's own drill depth is matched against the cylinder, above.)
+                // opens on. (A source may state its own from the surface or of the bare cylinder.)
                 drill_depth: if internal && !o.through {
                     o.depth.map(|d| d + o.entry)
                 } else {
@@ -4792,22 +4792,34 @@ fn caller_threads(
         .collect()
 }
 
-/// `_manufacturing_owner_matches`: whether *o* owns requirement *a* on cylinder *c*.
-fn owns(a: &Aspect, c: &Cylinder, o: &Owner, analysis: &Analysis, source_faces: &[usize]) -> bool {
+/// `_manufacturing_owner_matches`: whether *o* owns requirement *a* on cylinder *c*, apart from a
+/// blind tap's drill depth ([`drill_depth_agrees`]).
+fn owns_topology(
+    a: &Aspect,
+    c: &Cylinder,
+    o: &Owner,
+    analysis: &Analysis,
+    source_faces: &[usize],
+) -> bool {
     match a {
         Aspect::Thread(t) if t.internal => {
             o.kind == "hole"
-                && if t.through {
-                    o.through && internal_owner(c, o, analysis, source_faces)
-                } else {
-                    !o.through
-                        && o.depth.is_some_and(|d| {
-                            t.drill_depth.is_some_and(|dd| same_number(dd, d, 0.01))
-                        })
-                        && internal_owner(c, o, analysis, source_faces)
-                }
+                && o.through == t.through
+                && internal_owner(c, o, analysis, source_faces)
         }
         _ => matches!(o.kind, "step" | "boss") && external_owner(c, o),
+    }
+}
+
+/// Whether a blind tap's stated drill depth is its owner's: the depth from the surface the hole
+/// opens on, its cylinder plus any mouth chamfer's entry, as the callout prints it (#579).
+fn drill_depth_agrees(a: &Aspect, o: &Owner) -> bool {
+    match a {
+        Aspect::Thread(t) if t.internal && !t.through => o
+            .depth
+            .zip(t.drill_depth)
+            .is_some_and(|(d, dd)| same_number(dd, d + o.entry, 0.01)),
+        _ => true,
     }
 }
 
@@ -4980,15 +4992,6 @@ pub fn manufacturing(analysis: &Analysis) -> Manufacturing {
             if !expected.is_some_and(|d| same_number(2.0 * c.radius, d, 0.01)) {
                 return Err(disagree());
             }
-            if let Aspect::Thread(t) = &aspect
-                && t.internal
-                && !t.through
-                && !t
-                    .drill_depth
-                    .is_some_and(|d| same_number(c.interval[1] - c.interval[0], d, 0.01))
-            {
-                return Err(disagree());
-            }
             // One semantic tap may apply to several drilled holes. Prove every
             // cylinder and owner before giving the shared requirement to their callouts.
             // External thread and knurl depictions still require one continuous cylinder.
@@ -4997,15 +5000,24 @@ pub fn manufacturing(analysis: &Analysis) -> Manufacturing {
             }
             let mut matched = Vec::new();
             for cylinder in &g.cylinders {
-                if !expected.is_some_and(|d| same_number(2.0 * cylinder.radius, d, 0.01))
-                    || matches!(&aspect, Aspect::Thread(t) if t.internal && !t.through
-                        && !t.drill_depth.is_some_and(|d| same_number(cylinder.interval[1] - cylinder.interval[0], d, 0.01)))
-                {
+                if !expected.is_some_and(|d| same_number(2.0 * cylinder.radius, d, 0.01)) {
                     return Err(disagree());
                 }
-                let matches: Vec<usize> = (0..candidates.len())
-                    .filter(|&i| owns(&aspect, cylinder, &candidates[i], analysis, &r.faces))
+                let owners: Vec<usize> = (0..candidates.len())
+                    .filter(|&i| {
+                        owns_topology(&aspect, cylinder, &candidates[i], analysis, &r.faces)
+                    })
                     .collect();
+                // A blind tap's drill depth is its owner's, from the surface or of the bare
+                // cylinder ([`drill_depth_agrees`]). A hole whose depth it is not disagrees with it.
+                let matches: Vec<usize> = owners
+                    .iter()
+                    .copied()
+                    .filter(|&i| drill_depth_agrees(&aspect, &candidates[i]))
+                    .collect();
+                if matches.is_empty() && !owners.is_empty() {
+                    return Err(disagree());
+                }
                 match matches[..] {
                     [owner] if !matched.contains(&owner) => matched.push(owner),
                     [] => return Err("unmatched manufacturing requirement: no canonical feature matches source topology".into()),

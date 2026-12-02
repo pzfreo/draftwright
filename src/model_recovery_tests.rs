@@ -767,3 +767,83 @@ fn a_manufacturing_table_with_no_place_falls_back_to_full_callouts() {
         assert!(found.is_empty(), "{found:?}");
     }
 }
+
+/// #581: when the capped search ends below the legibility floor, the uncapped drawing on a
+/// larger sheet at a legible scale is taken even though it has more ink findings; between two
+/// legible drawings the ink count still decides, and validity still comes before legibility.
+#[test]
+fn recovery_takes_a_larger_sheet_at_a_legible_scale_over_one_below_the_floor() {
+    let analysis: Analysis = serde_json::from_value(serde_json::json!({
+        "schema": ANALYSIS_SCHEMA,
+        "binding":{"source_sha256":"", "part":"plate", "face_count":0, "loader":"test"},
+        "envelope":[[0,0,0],[160,100,12]], "iso_bounds":[0,0,160,100]
+    }))
+    .unwrap();
+    let spec = Spec {
+        units: crate::units::Units::In,
+        ..Spec::default()
+    };
+    let floor = legibility_floor(&analysis, &spec);
+    let below = spec
+        .scales()
+        .iter()
+        .copied()
+        .find(|s| *s + 1e-9 < floor)
+        .expect("a standard scale below the floor");
+    let base = plan(&analysis, &spec).unwrap();
+    let problem = |code: &str, severity: &str| Problem {
+        id: format!("p:{code}:test"),
+        code: code.into(),
+        severity: severity.into(),
+        subjects: vec!["sheet".into()],
+        ..Default::default()
+    };
+    let drawing = |sheet: usize, scale: f64, ink: usize, exhausted: bool| {
+        let mut p = base.clone();
+        let (name, w, h) = spec.pages()[sheet];
+        p.sheet.size = name.into();
+        p.sheet.page = [w, h];
+        p.sheet.scale = scale_name(scale);
+        p.sheet.scale_factor = scale;
+        p.problems = (0..ink)
+            .map(|_| problem("annotation_leader_crossing", "warning"))
+            .collect();
+        if exhausted {
+            p.problems
+                .push(problem("layout_recovery_exhausted", "warning"));
+        }
+        p
+    };
+    // The capped search shrank the smallest sheet below the floor; without the cap the next
+    // sheet holds the drawing at the floor, with more ink findings.
+    let capped = drawing(0, below, 1, true);
+    let ordinary = drawing(1, floor, 3, false);
+    let (c, o) = (
+        recovery_rank(&analysis, &spec, &capped),
+        recovery_rank(&analysis, &spec, &ordinary),
+    );
+    // The two are equally valid: only legibility and ink tell them apart.
+    assert_eq!((c.0, c.1, c.2), (o.0, o.1, o.2));
+    assert!(c.4 < o.4);
+    assert!(takes_uncapped(&analysis, &spec, &capped, &ordinary));
+    assert_eq!(ordinary.sheet.size, spec.pages()[1].0);
+    assert!(ordinary.sheet.scale_factor + 1e-9 >= floor);
+    // Both legible: the fewer ink findings keep the capped drawing, as before.
+    let legible_capped = drawing(0, floor, 1, true);
+    assert!(!takes_uncapped(
+        &analysis,
+        &spec,
+        &legible_capped,
+        &ordinary
+    ));
+    // Validity before legibility: a legible drawing with a hard finding does not replace it.
+    let mut invalid = ordinary.clone();
+    invalid
+        .problems
+        .push(problem("annotation_off_sheet", "warning"));
+    assert!(findings(&invalid).hard > findings(&capped).hard);
+    assert!(!takes_uncapped(&analysis, &spec, &capped, &invalid));
+    // An exhausted uncapped search is never taken.
+    let exhausted = drawing(1, floor, 0, true);
+    assert!(!takes_uncapped(&analysis, &spec, &capped, &exhausted));
+}
