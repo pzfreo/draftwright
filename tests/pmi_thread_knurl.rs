@@ -1604,3 +1604,114 @@ fn ap242_plain_shaft_requirement_is_refused_without_an_owner_and_printed_on_the_
         assert!(pdf::svg_text(&svg).join(" ").contains(label));
     }
 }
+
+/// `mouth_blind.step` (`tests/fixtures/parts`) with one semantic internal thread on its ⌀4 hole,
+/// whose cylinder is 2.5 deep below a 0.5 mouth chamfer: an AP242 `thread` on the cylinder and
+/// its 'thread manufacturing' attribute set, stating a tapping drill *depth* and a 2 minimum
+/// full thread, written by haecceity as an AP242 authoring tool writes them.
+fn chamfered_tap(depth: &str) -> (draftwright::haecceity::Part, Analysis) {
+    use draftwright::haecceity::{
+        geom::Surface,
+        p21::Document,
+        pmi::{self as hp, Decimal, LengthUnit},
+        step::read_part_definitions,
+    };
+    let raw = std::fs::read(root().join("tests/fixtures/parts/mouth_blind.step")).unwrap();
+    let (part, _) = analysed_bytes("mouth_blind.step", &raw);
+    let bore: Vec<_> = part
+        .faces
+        .iter()
+        .enumerate()
+        .filter(|(_, face)| matches!(&face.surface, Surface::Cylinder { radius, .. } if (radius - 2.0).abs() < 1e-6))
+        .map(|(f, _)| hp::Anchor::Face(hp::FaceIndex(f)))
+        .collect();
+    assert_eq!(bore.len(), 1);
+    let mm = |v: &str| hp::Length {
+        value: Decimal::parse(v).unwrap(),
+        unit: LengthUnit::Millimetre,
+    };
+    let measure = |v: &str| {
+        hp::AttributeValue::Measure(hp::Value::length(
+            Decimal::parse(v).unwrap(),
+            LengthUnit::Millimetre,
+        ))
+    };
+    let mut pmi = hp::PartPmi::default();
+    pmi.features.push(hp::Feature::Items(bore));
+    pmi.threads.push(hp::Thread {
+        feature: hp::FeatureId(0),
+        partial_area: Some(hp::FeatureId(0)),
+        side: hp::ThreadSide::Internal,
+        major_diameter: mm("4.5"),
+        minor_diameter: None,
+        pitch_diameter: None,
+        number_of_threads: hp::Ratio(Decimal::parse("1").unwrap()),
+        form: "M".into(),
+        fit_class: "6H".into(),
+        fit_class_2: None,
+        hand: hp::Hand::Right,
+        crest: None,
+        qualifier: Some("M4.5x0.5".into()),
+        nominal_size: Some(mm("4.5")),
+        runout: None,
+    });
+    pmi.attributes.push(hp::AttributeSet {
+        name: "thread manufacturing".into(),
+        on: Some(hp::NoteOwner::Feature(hp::FeatureId(0))),
+        items: vec![
+            ("pitch".into(), measure("0.5")),
+            ("tapping drill diameter".into(), measure("4")),
+            ("tapping drill depth".into(), measure(depth)),
+            ("minimum full thread".into(), measure("2")),
+        ],
+        description: None,
+        general_property: None,
+    });
+    let doc = Document::parse(raw.clone()).unwrap();
+    let parts = read_part_definitions(&raw).unwrap();
+    let (edit, _) = hp::write(
+        &doc,
+        &parts,
+        &[(hp::PartId(0), pmi)],
+        hp::write::Mode::Replace,
+        hp::write::PresentationPolicy::RemovePresentation,
+    )
+    .unwrap();
+    analysed_bytes("mouth_blind_tapped.step", &doc.apply(&edit).unwrap().bytes)
+}
+
+/// #579: a blind tap's drill depth is stated from the surface the hole opens on, as its callout
+/// prints it, so a mouth chamfer's entry is part of it: 2.5 of cylinder below a 0.5 chamfer is a
+/// drill 3 deep. A stated depth the hole does not have, the bare cylinder's 2.5 among them, is
+/// refused, never drawn.
+#[test]
+fn a_tap_drill_depth_through_a_mouth_chamfer_is_read_from_the_surface() {
+    let (_, a) = chamfered_tap("3");
+    let source = records(&a)
+        .iter()
+        .find(|r| r.kind == "internal_thread")
+        .unwrap()
+        .source_id
+        .clone();
+    let plan = model::plan(&a, &Spec::default()).unwrap();
+    assert_eq!(refused(&plan, &source), None);
+    let labels: Vec<&str> = claimed(&plan, &a, &source).iter().map(|c| c.1).collect();
+    assert_eq!(
+        labels,
+        ["M4.5 x 0.5-6H ↧ 2\n⌀4 ↧ 3 C0.5"],
+        "{:#?}",
+        plan.problems
+    );
+    // The bare cylinder (2.5), a depth inside the chamfer (2.75), one the hole does not reach
+    // (4) and one short of its cylinder (2) disagree with the hole.
+    for depth in ["2.5", "2.75", "4", "2"] {
+        let (_, a) = chamfered_tap(depth);
+        let plan = model::plan(&a, &Spec::default()).unwrap();
+        let why = refused(&plan, &source).unwrap_or_default();
+        assert!(
+            why.contains("manufacturing requirement text disagrees with source cylinder"),
+            "{depth}: {why}"
+        );
+        assert!(claimed(&plan, &a, &source).is_empty(), "{depth}");
+    }
+}
