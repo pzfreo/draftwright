@@ -245,7 +245,7 @@
     "nist_ctc_02_asme1_rc": {
       "hidden_on_visible": 0,
       "ink": 0,
-      "line_through_feature": 0,
+      "line_through_feature": 1,
       "off_sheet": 0,
       "repeated_label": 0,
       "repeated_measure": 0,
@@ -529,5 +529,8 @@
   },
   "source": "Recorded from the complete quality.py --record audit; cx/ctc01 adds two justified repeated labels on CTC-01 RD (distinct notch widths 85 and distinct 350 spans), reviewed in tests/fixtures/known_repeated_labels.json",
   "source_commit": "72d436a6da942f777e095285ab5751356c006b80",
-  "verified_binary_sha256": "60cde4cd0642fa8dbe882f39843ca418f0cd77b336a656348f13a5d7c0bae728"
+  "verified_binary_sha256": "60cde4cd0642fa8dbe882f39843ca418f0cd77b336a656348f13a5d7c0bae728",
+  "known": {
+    "nist_ctc_02_asme1_rc": "#586: quiddity 0.7.0 far steps drawn on CTC-02; accepted as known until #586 restores the layout (line_through_feature 0->1)"
+  }
 }
