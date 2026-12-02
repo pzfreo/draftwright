@@ -9,13 +9,14 @@ All notable changes to draftwright are recorded here, in the style of
 - Built on quiddity and haecceity 0.7.0 from crates.io (`=0.7.0`; was 0.6.0). quiddity
   0.7.0's types are non-exhaustive: a recognition value draftwright does not know is refused,
   skipped or reported, never guessed. Its faster mesher gives the same meshes. A through hole's
-  steps at its far end (quiddity's new `far_steps`) are drawn: the callout states each after the
-  opening's recesses, one step per line, its depth from the far surface, and the end away from
-  the viewer says `FAR SIDE` (`⌀8 THRU ⌴ ⌀20 ↧ 2 ⌴ ⌀11 ↧ 3.5 FAR SIDE ⌴ ⌀16 ↧ 1.5 FAR SIDE`).
-  The steps on the viewer's side are listed first, so seen from the far end its steps lead.
-  Before, a hole with different recesses at its two ends showed only one of them: NIST CTC-02's
-  ⌀52 holes now state their ⌀100 far counterbore and its ⌀40 holes their ⌀75 and ⌀115 far steps,
-  and its drawing moves from A2 to A1 at 1:5 to hold the longer callouts.
+  steps at its far end (quiddity's new `far_steps`) are drawn: one step per line, each far step
+  with its depth from the far surface, and the steps on the side away from the viewer say
+  `FAR SIDE` (`⌀8 THRU ⌴ ⌀20 ↧ 2 ⌴ ⌀11 ↧ 3.5 FAR SIDE ⌴ ⌀16 ↧ 1.5 FAR SIDE`). The steps on the
+  viewer's side are listed first, so seen from the far end its steps lead. This holds in inch
+  drawings and with a step's precision set. Before, a hole with different recesses at its two
+  ends showed only one of them: NIST CTC-02's ⌀52 holes now state their ⌀100 far counterbore
+  and its ⌀40 holes their ⌀75 and ⌀115 far steps. The longer callouts move CTC-02 from A2 to A0
+  at 1:5 (A1 for the corpus file's recovered plan) until #586 fits them on A2.
   A hole table row states them from its entry face; lint requires them
   (`far_steps.<i>.diameter`, `.depth`). The tests that compared native recognition and the
   principal profile scan with Python captures are removed with their captures (#578); what
