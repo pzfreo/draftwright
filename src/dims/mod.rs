@@ -1335,7 +1335,7 @@ fn restate(analysis: &Analysis, spec: &Spec, wants: &mut Vec<Want>, problems: &m
 pub(crate) fn undrafted(f: &crate::bridge::Feature) -> bool {
     UNDRAFTED
         .iter()
-        .any(|(subtype, ..)| *subtype == f.fingerprint.subtype)
+        .any(|(subtype, ..)| *subtype == f.geometry.subtype)
 }
 
 /// The capability tables drive both the undrafted exemption and its occurrence report. A
@@ -1360,7 +1360,7 @@ pub(crate) fn feature_dispositions(analysis: &Analysis) -> Vec<FeatureDispositio
     for f in &analysis.features {
         if let Some((_, disposition, reason)) = UNDRAFTED
             .iter()
-            .find(|(subtype, ..)| *subtype == f.fingerprint.subtype)
+            .find(|(subtype, ..)| *subtype == f.geometry.subtype)
         {
             add(f.id.clone(), *disposition, *reason);
         } else if !stated.contains(f.id.as_str())
@@ -6819,8 +6819,8 @@ mod tests {
                 serde_json::json!({
                     "id": format!("f:{kind}:{i}"), "kind": kind, "faces": faces,
                     "parameters": record,
-                    "fingerprint": { "version": "test", "family": "test", "subtype": "test",
-                                     "sizes": {}, "position": [0.0, 0.0, 0.0], "neighbourhood": [] },
+                    "geometry": { "subtype": "test",
+                                     "sizes": {}, "position": [0.0, 0.0, 0.0] },
                 })
             })
             .collect();

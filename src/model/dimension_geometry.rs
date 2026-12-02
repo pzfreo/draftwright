@@ -689,7 +689,7 @@ impl Analysis {
                 ));
             }
             if matches!(f.kind.as_str(), "slot" | "slot_pattern") {
-                return Ok(f.fingerprint.position);
+                return Ok(f.geometry.position);
             }
             // Trimmed cylindrical bounds need not be centred on the analytic feature axis.
             let axis_key = format!("axis:{key}");
@@ -714,13 +714,13 @@ impl Analysis {
                 }
                 return Ok(*p);
             }
-            if f.fingerprint.axis.is_some_and(|axis| axis[k].abs() > 1e-8) {
+            if f.geometry.axis.is_some_and(|axis| axis[k].abs() > 1e-8) {
                 return Err(format!(
                     "{key}'s axis does not define a station across {}; choose a perpendicular axis or planar face.",
                     ["x", "y", "z"][k]
                 ));
             }
-            return Ok(f.fingerprint.position);
+            return Ok(f.geometry.position);
         }
         match a.dimension_reference(key)? {
             Reference::Plane {

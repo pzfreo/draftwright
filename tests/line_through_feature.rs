@@ -73,7 +73,7 @@ fn right_pinned_plate_callouts_clear_other_holes_and_report_no_callout_problem()
     }
     let plan = model::plan_recovered(&a, &s).unwrap();
     let small = a.features.iter().find(|f| f.id == "f:hole:f12").unwrap();
-    let c = project(&plan, &a, "v:plan", small.fingerprint.position);
+    let c = project(&plan, &a, "v:plan", small.geometry.position);
     let scale = plan.views.iter().find(|v| v.id == "v:plan").unwrap().scale;
     assert!(!circle_crossing(shaft(&plan, ids[1]), c, 2.1 * scale));
     assert!(
@@ -320,7 +320,7 @@ fn mounting_plate_slot_dimensions_use_clear_local_witnesses_without_losing_locat
         })
         .unwrap();
     let view = plan.views.iter().find(|v| v.id == length.view).unwrap();
-    let centre = project(&plan, &a, &length.view, slot.fingerprint.position);
+    let centre = project(&plan, &a, &length.view, slot.geometry.position);
     assert!(
         length
             .placed

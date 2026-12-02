@@ -259,7 +259,7 @@ fn plan_unpinned(a: &Analysis, views: &mut [PlannedView]) {
             let (at, length) = match hole_span(h) {
                 Some(l) => (hole_axis(h, l), l),
                 None => (
-                    h.feature.fingerprint.position,
+                    h.feature.geometry.position,
                     (0..3).map(|k| (hi[k] - lo[k]) * h.direction[k].abs()).sum(),
                 ),
             };
@@ -436,7 +436,7 @@ fn plan_unpinned(a: &Analysis, views: &mut [PlannedView]) {
                 let depth = p.get("depth").and_then(|x| x.as_f64());
                 let length =
                     depth.unwrap_or_else(|| (0..3).map(|k| (hi[k] - lo[k]) * d[k].abs()).sum());
-                let centre = f.fingerprint.position;
+                let centre = f.geometry.position;
                 if removed(v.cut.as_ref(), centre, d, length, diameter) {
                     continue;
                 }
@@ -506,7 +506,7 @@ fn plan_unpinned(a: &Analysis, views: &mut [PlannedView]) {
                 f.parameters.get("height").and_then(|x| x.as_f64()),
             ) {
                 let d = holes::dir_to_part(&frame, d);
-                let at = f.fingerprint.position;
+                let at = f.geometry.position;
                 if removed(v.cut.as_ref(), at, d, length, diameter) {
                     continue;
                 }
@@ -1363,7 +1363,7 @@ mod tests {
             serde_json::json!({"axis":[0.,0.6,0.8], "location":[50.,50.,5.],
                 "diameter":20., "depth":10., "through":true}),
         );
-        a.features[0].fingerprint.position = [50., 50., 5.];
+        a.features[0].geometry.position = [50., 50., 5.];
         assert!(holes::read(&a)[0].1.is_ok());
         plan(&a, &mut views);
         let mut axes = 0;
@@ -1409,7 +1409,7 @@ mod tests {
                 "major_diameter":10., "across_flats":7.2, "depth":10., "through":true,
                 "flat_direction":[1.,0.,0.]}),
         );
-        a.features[0].fingerprint.position = [50., 50., 5.];
+        a.features[0].geometry.position = [50., 50., 5.];
         plan(&a, &mut views);
         let mut sides = 0;
         let mut ends = 0;
@@ -1420,7 +1420,7 @@ mod tests {
                 let (p, q) = (w.curves[0].start(), w.curves[0].end());
                 let length = (q[0] - p[0]).hypot(q[1] - p[1]);
                 assert!((length - (10. * v.scale + 2. * overrun(5. * v.scale))).abs() < 1e-6);
-                let centre = page(&a, v, a.features[0].fingerprint.position);
+                let centre = page(&a, v, a.features[0].geometry.position);
                 assert!(
                     ((p[0] + q[0]) / 2. - centre[0]).abs() < 1e-6
                         && ((p[1] + q[1]) / 2. - centre[1]).abs() < 1e-6
@@ -1442,7 +1442,7 @@ mod tests {
         a.features[0]
             .parameters
             .insert("location".into(), serde_json::json!([50., 50., 40.]));
-        a.features[0].fingerprint.position[2] = 20.;
+        a.features[0].geometry.position[2] = 20.;
         views[0].id = "v:section".into();
         views[0].cut = Some(crate::model::Cut {
             label: "test".into(),
@@ -1475,7 +1475,7 @@ mod tests {
                     recess: {"diameter":16., "depth":4.}}),
             );
             // Deliberately the bore's centroid alone: the axis must not be read from it.
-            a.features[0].fingerprint.position = [50., 50., 1.];
+            a.features[0].geometry.position = [50., 50., 1.];
             assert!(holes::read(&a)[0].1.is_ok());
             plan(&a, &mut views);
             let mut sides = 0;

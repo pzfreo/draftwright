@@ -384,8 +384,8 @@ mod tests {
             "features":[{"id":"f:turned_step:1","kind":"turned_step","faces":[0],
                 "parameters":{"axis":"z","diameter":15.,"lo":0.,"hi":24.,
                     "profile":{"axis":"z","axis_origin":[0.,0.,0.]}},
-                "fingerprint":{"version":"test","family":"turned_step","subtype":"turned_step",
-                    "sizes":{},"position":[0.,0.,12.],"neighbourhood":[]}}]
+                "geometry":{"subtype":"turned_step",
+                    "sizes":{},"position":[0.,0.,12.]}}]
         }))
         .unwrap();
         let mut p = crate::model::plan(&a, &Spec::default()).unwrap();

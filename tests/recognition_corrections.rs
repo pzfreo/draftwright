@@ -200,7 +200,7 @@ fn declare_a_missed_bore_from_faces_then_lint_its_actual_printed_value() {
     a.face_attachments[hole.faces[0]].bounds = None;
     let e = model::plan_recovered(&a, &s).unwrap_err();
     assert!(
-        e.message.contains("fingerprint")
+        e.message.contains("f:declared:pilot")
             && e.message.contains("reattach")
             && e.message.contains("remove"),
         "{}",
@@ -587,19 +587,20 @@ fn saved_face_anchors_resolve_after_reanalysis_and_in_a_revision_and_refuse_vani
 #[test]
 fn declaration_faces_can_be_reindexed_without_changing_the_authored_id() {
     let (old, new) = hole_removed();
-    let hole = old
+    // The boss (old face 10) is face 9 of the new part, whose face 7 is gone.
+    let boss = old
         .features
         .iter()
-        .find(|f| f.id == "f:hole:f8")
+        .find(|f| f.id == "f:boss:f10")
         .unwrap()
         .clone();
-    let faces = hole
+    let faces = boss
         .faces
         .iter()
         .map(|&i| format!("face:{i}"))
         .collect::<Vec<_>>();
-    // A bridge can use an oblique working frame even when the selected bore is principal
-    // in the part. Vector-axis readers must keep that case, just as ordinary holes do.
+    // A bridge can use an oblique working frame even when the selected boss is principal
+    // in the part. Vector-axis readers must keep that case, just as ordinary features do.
     let c = std::f64::consts::FRAC_1_SQRT_2;
     let undeclared = |mut a: Analysis| {
         a.features.clear();
@@ -610,7 +611,7 @@ fn declaration_faces_can_be_reindexed_without_changing_the_authored_id() {
     };
     let (old, new) = (undeclared(old), undeclared(new));
     let s = spec(
-        json!({"feature_declarations":[{"id":"f:declared:mount","kind":"hole","faces":faces}]}),
+        json!({"feature_declarations":[{"id":"f:declared:mount","kind":"boss","faces":faces}]}),
     );
     let first = corrections::effective(&old, &s).unwrap();
     let declared = |a: &Analysis| {
@@ -620,7 +621,7 @@ fn declaration_faces_can_be_reindexed_without_changing_the_authored_id() {
             .cloned()
             .unwrap()
     };
-    assert_eq!(declared(&first).fingerprint.axis, hole.fingerprint.axis);
+    assert_eq!(declared(&first).geometry.axis, boss.geometry.axis);
     let bound = corrections::bind(&old, s).unwrap();
     let again = corrections::effective(&new, &saved(&bound)).unwrap();
     let f = declared(&again);
@@ -628,7 +629,7 @@ fn declaration_faces_can_be_reindexed_without_changing_the_authored_id() {
         &Value::Object(f.parameters.clone()),
         &Value::Object(declared(&first).parameters)
     ));
-    assert_ne!(f.faces, hole.faces);
+    assert_ne!(f.faces, boss.faces);
 }
 
 #[test]
@@ -805,7 +806,7 @@ fn a_missed_boss_uses_its_named_negative_end_and_the_same_height_planner() {
     assert_eq!(f.parameters["axis"], json!([0., 0., -1.]));
     assert_eq!(f.parameters["location"], json!([0., 0., -7.]));
     assert_eq!(f.parameters["height"], json!(4.));
-    assert_eq!(f.fingerprint.axis, Some([0., 0., 1.]));
+    assert_eq!(f.geometry.axis, Some([0., 0., 1.]));
     let p = model::plan_recovered(&a, &s).unwrap();
     assert!(
         p.dimensions

@@ -192,7 +192,7 @@ fn read<'a>(f: &'a Feature, frame: &QFrame) -> Result<Slot<'a>, String> {
     // round in the part's, so a slot 55 mm from an edge reads 54.998 there. The box around its
     // faces (the fingerprint's position) is exact; it is taken when it agrees within that
     // rounding, and the record otherwise.
-    let c = f.fingerprint.position;
+    let c = f.geometry.position;
     let exact = |k: usize, recorded: f64| {
         if (c[k] - recorded).abs() <= 0.01 {
             c[k]
@@ -1044,7 +1044,7 @@ fn pattern<'a>(cx: &Context<'a>, p: &'a Feature) -> Result<Grouped<'a>, String> 
     };
     let n = slots.len();
     let mut out = Vec::new();
-    let (centre, why) = if p.fingerprint.subtype == "SlotGrid" {
+    let (centre, why) = if p.geometry.subtype == "SlotGrid" {
         // quiddity's lattice: columns along `angle` from the first axis of its plane basis
         // (`_plane_uv`: x → (y, z), y → (z, x), z → (x, y)), rows across them.
         let qd = AXES

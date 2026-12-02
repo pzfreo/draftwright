@@ -625,8 +625,8 @@ fn a_plate_face_behind_another_plates_end_is_required() {
     assert!(profile_angles::requirements(&a).is_empty());
     let plate = |id: &str, faces: [usize; 2]| {
         serde_json::from_value(json!({"id":id,"kind":"plate","faces":faces,"parameters":{},
-            "fingerprint":{"version":"draftwright-bridge/2","family":"plates",
-                "subtype":"Plate","sizes":{},"position":[0,0,0],"neighbourhood":[]}}))
+            "geometry":{
+                "subtype":"Plate","sizes":{},"position":[0,0,0]}}))
         .unwrap()
     };
     a.features = vec![plate("f:plate:1", [1, 2]), plate("f:plate:2", [13, 14])];

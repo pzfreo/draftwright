@@ -83,8 +83,8 @@ pub(crate) mod tests {
             "features": [{
                 "id": format!("f:{kind}:1"), "kind": kind, "faces": [0],
                 "parameters": record,
-                "fingerprint": { "version": "test", "family": "test", "subtype": "test",
-                                 "sizes": {}, "position": [0.0, 0.0, 0.0], "neighbourhood": [] },
+                "geometry": { "subtype": "test",
+                                 "sizes": {}, "position": [0.0, 0.0, 0.0] },
             }],
             "iso_bounds": [0.0, 0.0, 0.0, 0.0],
             "recognition": { "recogniser": "test",

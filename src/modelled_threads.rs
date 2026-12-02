@@ -972,7 +972,7 @@ mod tests {
     use serde_json::json;
     fn feature(d: f64, p: f64, internal: bool) -> Feature {
         serde_json::from_value(json!({"id":"f:modelled_thread:1","kind":"modelled_thread","faces":[0],
-            "fingerprint":{"version":"test","family":"modelled_threads","subtype":"ModelledThread","sizes":{},"axis":[0,0,1],"position":[0,0,4],"neighbourhood":[]},
+            "geometry":{"subtype":"ModelledThread","sizes":{},"axis":[0,0,1],"position":[0,0,4]},
             "parameters":{"axis":{"point":[0,0,0],"direction":[0,0,1]},"side":if internal {"internal"}else{"external"},"major_diameter":d,"minor_diameter":d-p,"pitch":p,"hand":"right","starts":1,"start":0,"end":8,"length":8}
         })).unwrap()
     }

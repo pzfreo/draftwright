@@ -185,9 +185,8 @@ mod tests {
                 json!({
                     "id": format!("f:blend:{}", i + 1), "kind": "blend", "faces": [i],
                     "parameters": r,
-                    "fingerprint": { "version": "test", "family": "blends", "subtype": "Blend",
-                                     "sizes": {}, "position": [0.0, 0.0, 0.0],
-                                     "neighbourhood": [] },
+                    "geometry": { "subtype": "Blend",
+                                     "sizes": {}, "position": [0.0, 0.0, 0.0] },
                 })
             })
             .collect();

@@ -122,9 +122,9 @@ mod tests {
                 json!({
                     "id": format!("f:chamfer:{}", i + 1), "kind": "chamfer", "faces": [i],
                     "parameters": r,
-                    "fingerprint": { "version": "test", "family": "chamfers",
+                    "geometry": {
                                      "subtype": "Chamfer", "sizes": {},
-                                     "position": [0.0, 0.0, 0.0], "neighbourhood": [] },
+                                     "position": [0.0, 0.0, 0.0] },
                 })
             })
             .collect();

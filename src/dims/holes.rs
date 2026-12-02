@@ -1922,13 +1922,10 @@ mod tests {
                     "spotface": null,
                     "csink": csink,
                 },
-                "fingerprint": {
-                    "version": "test",
-                    "family": "holes",
+                "geometry": {
                     "subtype": "HoleRecord",
                     "sizes": {},
-                    "position": [0.0, 0.0, 0.0],
-                    "neighbourhood": []
+                    "position": [0.0, 0.0, 0.0]
                 }
             }))
             .unwrap()

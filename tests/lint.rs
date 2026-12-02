@@ -160,13 +160,13 @@ fn join(
             let fits: Vec<&draftwright::bridge::Feature> = analysis
                 .features
                 .iter()
-                .filter(|f| f.kind == "hole" && parallel(f.fingerprint.axis))
+                .filter(|f| f.kind == "hole" && parallel(f.geometry.axis))
                 .filter(|f| {
                     let d = f.parameters.get("diameter").and_then(|v| v.as_f64());
                     d.is_some_and(|d| (d - diameter).abs() <= 1e-3)
                 })
                 .filter(|f| {
-                    let (across, along) = offsets(origin, f.fingerprint.position, axis);
+                    let (across, along) = offsets(origin, f.geometry.position, axis);
                     across <= 0.01 && along <= reaches(f)
                 })
                 .collect();
@@ -853,12 +853,12 @@ fn python_feature_subject(analysis: &Analysis, code: &str, message: &str) -> Vec
 fn describe_feature(analysis: &Analysis, id: &str) -> String {
     let f = analysis.features.iter().find(|f| f.id == id).unwrap();
     let sizes: Vec<String> = f
-        .fingerprint
+        .geometry
         .sizes
         .iter()
         .map(|(k, v)| format!("{k}={v}"))
         .collect();
-    let c = f.fingerprint.position;
+    let c = f.geometry.position;
     format!(
         "{} [{}] at ({:.3}, {:.3}, {:.3})",
         f.kind,

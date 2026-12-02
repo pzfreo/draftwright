@@ -581,8 +581,8 @@ mod station_identity_tests {
         first.kind = "slot".into();
         first.id = "f:slot:f3".into();
         first.faces = vec![3];
-        first.fingerprint.position = a.envelope[0];
-        first.fingerprint.position[0] += 10.;
+        first.geometry.position = a.envelope[0];
+        first.geometry.position[0] += 10.;
         let mut second = first.clone();
         second.id = "f:slot:f9".into();
         second.faces = vec![9];

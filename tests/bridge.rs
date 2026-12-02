@@ -60,8 +60,7 @@ fn holes_carry_their_faces_sizes_axis_position_and_pattern() {
     for (f, face) in a.features.iter().zip(6..) {
         assert_eq!(f.kind, "hole");
         assert_eq!(f.faces, [face]);
-        let p = &f.fingerprint;
-        assert_eq!(p.family, "holes");
+        let p = &f.geometry;
         assert_eq!(p.sizes["diameter"], 6.0);
         assert_eq!(p.sizes["depth"], 5.0);
         // quiddity's working frame is not the part's: its axis is x there, z here.
@@ -88,7 +87,7 @@ fn turned_features_are_in_the_parts_frame() {
     let summary: Vec<_> = a
         .features
         .iter()
-        .map(|f| (f.id.as_str(), f.faces.clone(), f.fingerprint.position[2]))
+        .map(|f| (f.id.as_str(), f.faces.clone(), f.geometry.position[2]))
         .collect();
     assert_eq!(
         summary,
@@ -102,10 +101,10 @@ fn turned_features_are_in_the_parts_frame() {
         ]
     );
     for f in &a.features {
-        assert_eq!(f.fingerprint.axis, Some([0.0, 0.0, 1.0]), "{}", f.id);
-        assert!(f.fingerprint.pattern.is_none());
+        assert_eq!(f.geometry.axis, Some([0.0, 0.0, 1.0]), "{}", f.id);
+        assert!(f.geometry.pattern.is_none());
     }
-    let step = &a.features[4].fingerprint.sizes;
+    let step = &a.features[4].geometry.sizes;
     assert_eq!((step["diameter"], step["axial_length"]), (30.0, 40.0));
     assert_eq!(analysed("prismatic").features.len(), 4);
 }
@@ -266,7 +265,7 @@ fn circular_face_patterns_count_and_pitch_their_instances() {
         .unwrap();
     assert_eq!(p.id, "f:circular_face_pattern:f6");
     assert_eq!(p.faces, [6, 7, 8, 9]);
-    let pattern = p.fingerprint.pattern.as_ref().unwrap();
+    let pattern = p.geometry.pattern.as_ref().unwrap();
     assert_eq!((pattern.count, pattern.pitch), (4, 20.0));
 }
 
@@ -305,36 +304,6 @@ fn the_command_line_takes_features() {
     let wrong = fixture("recognition/turned.json");
     let e = cli::failure(&["analyse", step, "--features", wrong.to_str().unwrap()], 2);
     assert!(e.contains("recognition"), "{e}");
-}
-
-/// The AAG neighbourhood: repeats of one feature in like surroundings share it (position tells
-/// them apart), and features in different surroundings do not.
-#[test]
-fn neighbourhoods_describe_how_a_feature_meets_the_part() {
-    let plate = analysed("plate");
-    let through = ["cylinder>out:plane:convex", "cylinder>out:plane:convex"];
-    for f in &plate.features {
-        assert_eq!(f.fingerprint.neighbourhood, through, "{}", f.id);
-    }
-    let turned = analysed("turned");
-    let of = |id: &str| {
-        &turned
-            .features
-            .iter()
-            .find(|f| f.id == id)
-            .unwrap()
-            .fingerprint
-            .neighbourhood
-    };
-    assert_eq!(
-        of("f:fillet:f1"),
-        &["torus>out:cylinder:smooth", "torus>out:plane:smooth"]
-    );
-    assert_eq!(
-        of("f:turned_step:f0"),
-        &["cylinder>out:torus:smooth", "cylinder>out:torus:smooth"]
-    );
-    assert_ne!(of("f:fillet:f1"), of("f:turned_step:f0"));
 }
 
 /// quiddity reports a rectangle of four as width and height, and an N×M lattice (RectGrid) as
@@ -402,17 +371,11 @@ fn slot_patterns_are_features_naming_their_member_slots() {
         serde_json::json!(["f:slot:f14", "f:slot:f10", "f:slot:f6"])
     );
     assert_eq!(p.parameters["pitch"], 25.0);
-    assert_eq!(
-        (
-            p.fingerprint.family.as_str(),
-            p.fingerprint.subtype.as_str()
-        ),
-        ("slot_patterns", "SlotArray")
-    );
-    // Each member's fingerprint carries the pattern's count and pitch, as a hole's in a hole
+    assert_eq!(p.geometry.subtype, "SlotArray");
+    // Each member's geometry carries the pattern's count and pitch, as a hole's in a hole
     // pattern does, and the pattern's own does too.
     for f in &features {
-        let pattern = f.fingerprint.pattern.as_ref().unwrap();
+        let pattern = f.geometry.pattern.as_ref().unwrap();
         assert_eq!((pattern.count, pattern.pitch), (3, 25.0), "{}", f.id);
         assert!(!f.parameters.contains_key("dependents"), "{}", f.id);
     }
@@ -421,13 +384,13 @@ fn slot_patterns_are_features_naming_their_member_slots() {
     let (_, features) = read_slots("slot_grid", &json).unwrap();
     let p = features.iter().find(|f| f.kind == "slot_pattern").unwrap();
     assert_eq!(p.id, "f:slot_pattern:f6");
-    assert_eq!(p.fingerprint.subtype, "SlotGrid");
+    assert_eq!(p.geometry.subtype, "SlotGrid");
     assert_eq!(p.parameters["slots"].as_array().unwrap().len(), 6);
     assert_eq!(
         (p.parameters["rows"].as_u64(), p.parameters["cols"].as_u64()),
         (Some(3), Some(2))
     );
-    let pattern = p.fingerprint.pattern.as_ref().unwrap();
+    let pattern = p.geometry.pattern.as_ref().unwrap();
     assert_eq!((pattern.count, pattern.pitch), (6, 30.0));
 }
 

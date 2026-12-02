@@ -1280,9 +1280,9 @@ pub(crate) mod tests {
         serde_json::from_value(json!({
             "id": "f:section_recess:1", "kind": "section_recess", "faces": [1, 2, 3],
             "parameters": record,
-            "fingerprint": { "version": "test", "family": "section_recesses",
+            "geometry": {
                              "subtype": "SectionRecess", "sizes": {},
-                             "position": [0.0, 0.0, 0.0], "neighbourhood": [] },
+                             "position": [0.0, 0.0, 0.0] },
         }))
         .unwrap()
     }

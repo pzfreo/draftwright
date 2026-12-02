@@ -182,9 +182,9 @@ mod tests {
                 json!({
                     "id": format!("f:{kind}:{}", i + 1), "kind": kind, "faces": faces,
                     "parameters": r,
-                    "fingerprint": { "version": "test", "family": "bosses",
+                    "geometry": {
                                      "subtype": "BossRecord", "sizes": {},
-                                     "position": [0.0, 0.0, 0.0], "neighbourhood": [] },
+                                     "position": [0.0, 0.0, 0.0] },
                 })
             })
             .collect();

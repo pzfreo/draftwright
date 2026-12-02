@@ -307,7 +307,7 @@ fn a_stale_anchor_is_set_aside_and_a_malformed_one_refused() {
 
     let mut t = plate();
     let malformed =
-        json!({"features": {"f:hole:f9": {"suppress": true, "anchor": {"faces": ["face:1"]}}}});
+        json!({"features": {"f:hole:f9": {"suppress": true, "anchor": {"faces": ["face:01"]}}}});
     let e = t.open_spec(&malformed.to_string()).unwrap_err();
     assert_eq!(e.path, None);
 }

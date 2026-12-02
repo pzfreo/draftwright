@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::bridge::{Feature, Fingerprint, HolePattern, Recognition, Record, holes};
+use crate::bridge::{Feature, Geometry, HolePattern, Recognition, Record, holes};
 use crate::model::{Analysis, FeatureSpec, Invalid, Plan, Spec};
 
 fn digest(bytes: &[u8]) -> String {
@@ -712,15 +712,12 @@ fn feature(
         kind: kind.name().into(),
         faces,
         parameters: p,
-        fingerprint: Fingerprint {
-            version: crate::bridge::FINGERPRINT_VERSION.into(),
-            family: kind.name().into(),
+        geometry: Geometry {
             subtype: "Authored".into(),
             sizes,
             axis: Some(unit(axis)),
             position: [0, 1, 2].map(|k| (lo[k] + hi[k]) * 0.5),
             pattern: None,
-            neighbourhood: Vec::new(),
         },
     })
 }
@@ -1463,7 +1460,7 @@ fn equivalent_scope(a: &Analysis, declared: &Feature, existing: &Feature, kind: 
     if existing.id.starts_with("f:declared:") || !same_family(kind, &existing.kind) {
         return false;
     }
-    let Some(k) = declared.fingerprint.axis.and_then(holes::principal) else {
+    let Some(k) = declared.geometry.axis.and_then(holes::principal) else {
         return false;
     };
     let mut lo = [f64::INFINITY; 3];
@@ -1715,8 +1712,8 @@ pub fn effective<'a>(a: &'a Analysis, s: &Spec) -> Result<Cow<'a, Analysis>, Inv
                     ),
                 ));
             }
-            if declared.fingerprint.pattern.is_none() {
-                declared.fingerprint.pattern = existing.fingerprint.pattern.clone();
+            if declared.geometry.pattern.is_none() {
+                declared.geometry.pattern = existing.geometry.pattern.clone();
             }
             declaration_aliases.insert(existing.id.clone(), d.id.clone());
         }

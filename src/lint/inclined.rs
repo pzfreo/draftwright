@@ -26,7 +26,7 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 
 fn axis(a: &Analysis, id: &str) -> Option<([f64; 3], [f64; 3])> {
     let f = a.features.iter().find(|f| f.id == id && f.kind == "hole")?;
-    if crate::bridge::holes::principal(f.fingerprint.axis?).is_some() {
+    if crate::bridge::holes::principal(f.geometry.axis?).is_some() {
         return None;
     }
     if crate::bridge::holes::Hole::read(f, &crate::bridge::holes::frame(a))
@@ -70,7 +70,7 @@ pub(crate) fn is_inclined(a: &Analysis, id: &str) -> bool {
 pub(super) fn has_inclined(a: &Analysis) -> bool {
     a.features.iter().any(|f| {
         f.kind == "hole"
-            && f.fingerprint
+            && f.geometry
                 .axis
                 .is_some_and(|d| crate::bridge::holes::principal(d).is_none())
     })

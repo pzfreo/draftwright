@@ -386,7 +386,7 @@ fn rigid_motion_preserves_intrinsic_native_feature_sizes() {
     let sizes = |a: &Analysis| {
         a.features
             .iter()
-            .map(|f| (f.kind.clone(), f.fingerprint.sizes.clone()))
+            .map(|f| (f.kind.clone(), f.geometry.sizes.clone()))
             .collect::<Vec<_>>()
     };
     // This fixture also has a closed rectangular cavity, formerly unconsumed.
@@ -407,8 +407,8 @@ fn rigid_motion_preserves_intrinsic_native_feature_sizes() {
             .is_empty()
     );
     assert_eq!(original.features[0].kind, "hole");
-    approx(original.features[0].fingerprint.sizes["diameter"], 8.0);
-    approx(original.features[0].fingerprint.sizes["depth"], 20.0);
+    approx(original.features[0].geometry.sizes["diameter"], 8.0);
+    approx(original.features[0].geometry.sizes["depth"], 20.0);
     assert_eq!(sizes(&original), sizes(&moved));
     for key in ["estimated_volume", "grid_pitch"] {
         approx(

@@ -1000,8 +1000,8 @@ fn every_recognised_feature_is_dimensioned_or_reported() {
             .features
             .iter()
             .filter(|f| !traced.contains(f.id.as_str()) && !in_traced_groove(f) && !grooved(f))
-            .filter(|f| !UNDRAFTED.contains(&f.fingerprint.subtype.as_str()))
-            .map(|f| format!("{} ({})", f.id, f.fingerprint.subtype))
+            .filter(|f| !UNDRAFTED.contains(&f.geometry.subtype.as_str()))
+            .map(|f| format!("{} ({})", f.id, f.geometry.subtype))
             .collect();
         assert!(untraced.is_empty(), "{name}: {untraced:?}");
     }

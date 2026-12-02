@@ -23,9 +23,9 @@
 //! families and the record types each carries ([`RECORDS`]), and its derived collections.
 //!
 //! A feature's ID is `f:<kind>:f<lowest face>`; local numeric suffixes distinguish a shared
-//! lowest face, ordered by full face lists. The former rank is retained in `legacy_id`. Its fingerprint follows quiddity-rust's `docs/correspondence.md` until quiddity
-//! issues its own: family and subtype, intrinsic sizes, axis, position in the part's frame, and
-//! pattern count and pitch (a hole's or slot's in its pattern, and a slot pattern's own).
+//! lowest face, ordered by full face lists. The former rank is retained in `legacy_id`. Its geometry is its subtype, intrinsic sizes,
+//! axis, position in the part's frame, and pattern count and pitch (a hole's or slot's in its
+//! pattern, and a slot pattern's own).
 
 use std::collections::BTreeMap;
 
@@ -43,7 +43,6 @@ pub(crate) mod refused_threads;
 pub(crate) mod voids;
 
 pub const RECOGNITION_FORMAT: &str = "draftwright.recognition/1";
-pub const FINGERPRINT_VERSION: &str = "draftwright-bridge/2";
 /// The one quiddity document format and version the bridge reads (`document.py`).
 pub const QUIDDITY_FORMAT: &str = "quiddity-recognition";
 pub const QUIDDITY_FORMAT_VERSION: u64 = 3;
@@ -224,16 +223,15 @@ pub struct Feature {
     /// slot pattern's `slots` are its members' feature IDs, in quiddity's order, in place of
     /// their records.
     pub parameters: Map<String, Value>,
-    pub fingerprint: Fingerprint,
+    pub geometry: Geometry,
 }
 
-/// A revision-stable signature of a feature in the part's frame. Lengths are mm, angles degrees,
-/// all rounded to 1e-6.
+/// What the drawing reads of a feature's shape, in the part's frame: its record type, intrinsic
+/// sizes, axis, position and pattern. Lengths are mm, angles degrees, all rounded to 1e-6. Its
+/// identity across revisions is quiddity's (`quiddity::Fingerprints`), not this.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Fingerprint {
-    pub version: String,
-    pub family: String,
+pub struct Geometry {
     pub subtype: String,
     /// Intrinsic sizes by name; a counterbore's diameter is `cbore.diameter`.
     pub sizes: BTreeMap<String, f64>,
@@ -244,11 +242,6 @@ pub struct Fingerprint {
     pub position: [f64; 3],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pattern: Option<Pattern>,
-    /// The feature's neighbourhood in the attributed adjacency graph (Joshi & Chang): for each of
-    /// its faces and each face that face meets, `type>in|out:type:convex|concave|smooth|unknown`
-    /// (`in` when the neighbour is the feature's own), sorted. Rigid motion leaves it unchanged, and
-    /// it survives a feature moving or resizing (quiddity-rust docs/correspondence.md).
-    pub neighbourhood: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -260,7 +253,7 @@ pub struct Pattern {
 }
 
 /// The record fields, and named dimensions, that are a feature's intrinsic sizes: the size names
-/// the corpus's records use. A size under another name is not in the fingerprint (it is still in
+/// the corpus's records use. A size under another name is not in the geometry (it is still in
 /// the parameters).
 const SIZES: [&str; 18] = [
     "across_flats",
@@ -460,16 +453,13 @@ pub fn read(part: &Part, sha256: &str, json: &str) -> Result<(Recognition, Vec<F
                 legacy_id: None,
                 id: String::new(),
                 kind: kind(&q.family),
-                fingerprint: Fingerprint {
-                    version: FINGERPRINT_VERSION.into(),
-                    family: q.family.clone(),
+                geometry: Geometry {
                     subtype: q.record_type.clone(),
                     sizes: sizes(&q.record),
                     axis: axis(&q.record, &frame)
                         .map_err(|e| format!("a {}'s axis {e}", q.record_type))?,
                     position: centre(part, &faces).map(round),
                     pattern,
-                    neighbourhood: neighbourhood(part, &faces),
                 },
                 faces,
                 parameters,
@@ -511,15 +501,12 @@ pub fn read(part: &Part, sha256: &str, json: &str) -> Result<(Recognition, Vec<F
                 legacy_id: None,
                 id: String::new(),
                 kind: "slot_pattern".into(),
-                fingerprint: Fingerprint {
-                    version: FINGERPRINT_VERSION.into(),
-                    family: "slot_patterns".into(),
+                geometry: Geometry {
                     subtype: subtype.into(),
                     sizes: sizes(&p.rest),
                     axis: None,
                     position: centre(part, &faces).map(round),
                     pattern: Some(slot_pattern(&members, &doc.features)?),
-                    neighbourhood: neighbourhood(part, &faces),
                 },
                 faces,
                 parameters: p.rest.clone(),
@@ -773,30 +760,6 @@ fn point(v: &Value) -> Option<[f64; 3]> {
 }
 
 /// The centre of the box around *faces*, in the part's frame.
-/// The feature's attributed-adjacency neighbourhood: each of its faces, each face that one
-/// meets, and how they meet, as sorted strings.
-fn neighbourhood(part: &Part, faces: &[usize]) -> Vec<String> {
-    use haecceity::brep::Arc;
-    let kind = |f: usize| format!("{:?}", part.faces[f].surface.kind()).to_lowercase();
-    let mut out: Vec<String> = faces
-        .iter()
-        .flat_map(|&f| {
-            part.neighbours(f).into_iter().map(move |g| {
-                let arc = match part.arc(f, g) {
-                    Some(Arc::Convex) => "convex",
-                    Some(Arc::Concave) => "concave",
-                    Some(Arc::Smooth) => "smooth",
-                    _ => "unknown",
-                };
-                let side = if faces.contains(&g) { "in" } else { "out" };
-                format!("{}>{side}:{}:{arc}", kind(f), kind(g))
-            })
-        })
-        .collect();
-    out.sort();
-    out
-}
-
 fn centre(part: &Part, faces: &[usize]) -> [f64; 3] {
     let mut b = Bounds::empty();
     for &f in faces {

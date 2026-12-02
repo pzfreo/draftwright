@@ -142,7 +142,7 @@ fn a_turned_band_is_dimensioned_by_its_step_not_again_as_a_boss() {
             // and its top on the axis (here taken through the origin; placement only).
             let size = |k: &str| f.parameters[k].as_f64().unwrap();
             let (lo, hi, diameter) = (size("lo"), size("hi"), size("diameter"));
-            let axis = f.fingerprint.axis.expect("a turned step's axis");
+            let axis = f.geometry.axis.expect("a turned step's axis");
             let location: Vec<f64> = axis.iter().map(|c| c * hi).collect();
             f.parameters = serde_json::json!({
                 "axis": axis, "diameter": diameter, "height": hi - lo, "location": location,
@@ -152,7 +152,6 @@ fn a_turned_band_is_dimensioned_by_its_step_not_again_as_a_boss() {
             .clone();
             f.id = format!("f:boss:band{}", n + 1);
             f.kind = "boss".into();
-            f.fingerprint.family = "boss".into();
             a.features.push(f);
         }
         let bands: Vec<&str> = a

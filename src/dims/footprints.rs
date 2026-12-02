@@ -434,7 +434,7 @@ impl Footprints {
             } else {
                 // The face-box centre is in the part's frame and does not assume which end
                 // a record's drilling direction starts at.
-                let c = h.feature.fingerprint.position;
+                let c = h.feature.geometry.position;
                 let depth = h.depth.unwrap_or_else(|| {
                     (0..3)
                         .map(|k| {
@@ -465,7 +465,7 @@ impl Footprints {
                     f.parameters.get("major_diameter").and_then(|v| v.as_f64()),
                 )
             {
-                let c = f.fingerprint.position;
+                let c = f.geometry.position;
                 let direction = dir_to_part(&qframe, axis);
                 let at = frame.page(to_part(&qframe, location));
                 let end = frame.page([0, 1, 2].map(|k| c[k] + direction[k]));
@@ -601,7 +601,7 @@ impl Footprints {
                             )
                         })
                         .find(|f| {
-                            let p = frame.page(f.fingerprint.position);
+                            let p = frame.page(f.geometry.position);
                             (p[0] - centre[0]).hypot(p[1] - centre[1]) < 0.1 * frame.scale()
                         })
                         .map_or_else(|| format!("v:{view}"), |f| f.id.clone());
@@ -907,8 +907,8 @@ mod tests {
             "envelope":[[-10.0,-10.0,-10.0],[10.0,10.0,10.0]],"iso_bounds":[0.0,0.0,0.0,0.0],
             "features":[{"id":"f:hole:1","kind":"hole","faces":[0],
                 "parameters":{"axis":[0.0,0.0,1.0],"location":[2.0,0.0,3.0],"diameter":4.0,"depth":6.0,"bottom":"flat"},
-                "fingerprint":{"version":"test","family":"holes","subtype":"HoleRecord","sizes":{},"axis":[0.0,0.0,1.0],
-                    "position":[2.0,0.0,0.0],"neighbourhood":[]}}]
+                "geometry":{"subtype":"HoleRecord","sizes":{},"axis":[0.0,0.0,1.0],
+                    "position":[2.0,0.0,0.0]}}]
         })).unwrap()
     }
 

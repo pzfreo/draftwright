@@ -127,8 +127,7 @@ pub(super) fn merge(part: &Part, frame: &[[f64; 3]; 4], features: &mut Vec<Featu
                 f.faces.extend(removed.faces);
                 f.faces.sort_unstable();
                 f.faces.dedup();
-                f.fingerprint.position = super::centre(part, &f.faces).map(super::round);
-                f.fingerprint.neighbourhood = super::neighbourhood(part, &f.faces);
+                f.geometry.position = super::centre(part, &f.faces).map(super::round);
             } else {
                 j += 1
             }

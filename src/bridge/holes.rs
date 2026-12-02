@@ -860,8 +860,8 @@ mod tests {
     fn feature(parameters: Value) -> Feature {
         serde_json::from_value(json!({
             "id": "f:hole:1", "kind": "hole", "faces": [0], "parameters": parameters,
-            "fingerprint": { "version": "test", "family": "holes", "subtype": "HoleRecord",
-                             "sizes": {}, "position": [0.0, 0.0, 0.0], "neighbourhood": [] },
+            "geometry": { "subtype": "HoleRecord",
+                             "sizes": {}, "position": [0.0, 0.0, 0.0] },
         }))
         .unwrap()
     }

@@ -78,7 +78,7 @@ fn read(analysis: &crate::model::Analysis, f: &Feature) -> Result<Read, String> 
     Ok(Read {
         width,
         length,
-        open: crate::lint::oriented_slots::open(f),
+        open: crate::lint::oriented_slots::open(analysis, f),
         axis,
         rim,
     })

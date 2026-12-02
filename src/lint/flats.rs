@@ -210,9 +210,8 @@ mod tests {
                 json!({
                     "id": format!("f:flat:{}", i + 1), "kind": "flat", "faces": [i],
                     "parameters": r,
-                    "fingerprint": { "version": "test", "family": "flats", "subtype": "Flat",
-                                     "sizes": {}, "position": [0.0, 0.0, 0.0],
-                                     "neighbourhood": [] },
+                    "geometry": { "subtype": "Flat",
+                                     "sizes": {}, "position": [0.0, 0.0, 0.0] },
                 })
             })
             .collect();

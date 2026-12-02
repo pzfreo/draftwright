@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use draftwright::bridge::{self, Feature, native};
+use draftwright::bridge::{Feature, native};
 use draftwright::haecceity::Part;
 use draftwright::model;
 use serde_json::{Map, Value};
@@ -77,9 +77,8 @@ fn plate_holes_and_grid_are_read_in_the_parts_frame() {
     assert_eq!(ids, ["f:hole:f6", "f:hole:f7", "f:hole:f8", "f:hole:f9"]);
     for (f, face) in n.holes.iter().zip(6..) {
         assert_eq!((f.kind.as_str(), &f.faces), ("hole", &vec![face]));
-        assert_eq!(f.fingerprint.version, bridge::FINGERPRINT_VERSION);
-        assert_eq!(f.fingerprint.axis, Some([0.0, 0.0, 1.0]));
-        let p = f.fingerprint.pattern.as_ref().unwrap();
+        assert_eq!(f.geometry.axis, Some([0.0, 0.0, 1.0]));
+        let p = f.geometry.pattern.as_ref().unwrap();
         assert_eq!((p.count, p.pitch), (4, 20.0));
     }
     assert_eq!(n.patterns.len(), 1);
@@ -176,10 +175,9 @@ fn turned_part_families_are_read_with_draftwrights_ids() {
         ]
     );
     for f in &n.features {
-        assert_eq!(f.fingerprint.version, bridge::FINGERPRINT_VERSION);
         // An axis letter and a vector both read as the part's z axis.
-        assert_eq!(f.fingerprint.axis, Some([0.0, 0.0, 1.0]), "{}", f.id);
-        assert_eq!(f.fingerprint.pattern, None);
+        assert_eq!(f.geometry.axis, Some([0.0, 0.0, 1.0]), "{}", f.id);
+        assert_eq!(f.geometry.pattern, None);
     }
     let step = n
         .features
@@ -194,7 +192,7 @@ fn turned_part_families_are_read_with_draftwrights_ids() {
         (Some(40.0), Some(70.0))
     );
     assert_eq!(
-        step.fingerprint.sizes,
+        step.geometry.sizes,
         BTreeMap::from([("diameter".into(), 16.0)])
     );
 }
@@ -385,9 +383,9 @@ fn oriented_slots_are_read_and_their_pattern_checked() {
     );
     assert!(n.features.iter().all(|f| f.kind != "oriented_slot_pattern"));
     for f in n.features.iter().filter(|f| f.kind == "oriented_slot") {
-        assert!(f.fingerprint.sizes.contains_key("width"), "{}", f.id);
-        assert!(f.fingerprint.sizes.contains_key("length"), "{}", f.id);
-        assert_eq!(f.fingerprint.pattern, None, "{}", f.id);
+        assert!(f.geometry.sizes.contains_key("width"), "{}", f.id);
+        assert!(f.geometry.sizes.contains_key("length"), "{}", f.id);
+        assert_eq!(f.geometry.pattern, None, "{}", f.id);
     }
     let pattern = doc
         .records
@@ -551,14 +549,14 @@ fn slot_patterns_name_their_member_slots() {
     assert_eq!((slots.len(), patterns.len()), (3, 1));
     let p = patterns[0];
     assert_eq!(p.id, "f:slot_pattern:f6");
-    assert_eq!(p.fingerprint.subtype, "SlotArray");
+    assert_eq!(p.geometry.subtype, "SlotArray");
     // quiddity 0.1.0 orders the members in the part's own frame, which runs the other way.
     assert_eq!(
         p.parameters["slots"],
         serde_json::json!(["f:slot:f14", "f:slot:f10", "f:slot:f6"])
     );
     for f in slots.iter().copied().chain([p]) {
-        let pattern = f.fingerprint.pattern.as_ref().unwrap();
+        let pattern = f.geometry.pattern.as_ref().unwrap();
         assert_eq!((pattern.count, pattern.pitch), (3, 25.0), "{}", f.id);
     }
     let mut faces: Vec<usize> = slots.iter().flat_map(|f| f.faces.clone()).collect();
@@ -913,14 +911,14 @@ fn modelled_threads_and_refusals_survive_recognition_and_analysis_json() {
         .unwrap();
     assert_eq!(thread.parameters, parameters.as_object().unwrap().clone());
     assert_eq!(thread.faces, [0, 1]);
-    assert_eq!(thread.fingerprint.axis, Some([0.0, 0.0, 1.0]));
+    assert_eq!(thread.geometry.axis, Some([0.0, 0.0, 1.0]));
     for (name, size) in [
         ("major_diameter", 20.0),
         ("minor_diameter", 19.0),
         ("pitch", 1.0),
         ("starts", 2.0),
     ] {
-        assert_eq!(thread.fingerprint.sizes[name], size);
+        assert_eq!(thread.geometry.sizes[name], size);
     }
     assert!(
         analysis

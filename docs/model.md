@@ -64,7 +64,7 @@ edited.
   "features": [
     { "id": "f:hole:f12", "kind": "hole", "faces": [12, 13],
       "parameters": { "diameter": 8.1, "depth": "through" },
-      "fingerprint": { "…": "quiddity's revision-stable signature, see Rebinding" } }
+      "geometry": { "…": "its subtype, sizes, axis, position and pattern" } }
   ],
   "levels": [28.288, 32.368]
 }

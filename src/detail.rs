@@ -273,11 +273,11 @@ fn feature_crop(a: &Analysis, f: &crate::bridge::Feature) -> MemberCrop {
     } else {
         let origin = crate::dims::feature_origin(a, &f.id)
             .unwrap_or_else(|| [0, 1, 2].map(|k| (bounds[0][k] + bounds[1][k]) / 2.0));
-        let axis = f.fingerprint.axis.and_then(holes::principal).unwrap_or(1);
+        let axis = f.geometry.axis.and_then(holes::principal).unwrap_or(1);
         source = ["side", "front", "plan"][axis];
         // Invariant: Excluding one axis from 0..3 leaves two choices.
         primary = (0..3).find(|k| *k != axis).unwrap();
-        let half = f.fingerprint.sizes.values().copied().fold(4.0, f64::max) * 0.75;
+        let half = f.geometry.sizes.values().copied().fold(4.0, f64::max) * 0.75;
         for k in 0..3 {
             if k != axis {
                 bounds[0][k] = (origin[k] - half).max(bounds[0][k]);

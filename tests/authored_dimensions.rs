@@ -1414,7 +1414,7 @@ fn an_engine_coordinate_uses_the_axis_instead_of_a_trimmed_face_fingerprint() {
     // The STEP's axis is x=-71, 49 from x=-120. A trimmed bore's
     // fingerprint centre need not lie on that analytic axis (CTC-02/FTC-08/FTC-09).
     let f = a.features.iter_mut().find(|f| f.id == "f:hole:f6").unwrap();
-    f.fingerprint.position[0] += 0.03;
+    f.geometry.position[0] += 0.03;
     for (text, missing) in [("49", false), ("999 ±49", true)] {
         let mark = draftwright::lint::Mark {
             precision: None,

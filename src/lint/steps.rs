@@ -421,9 +421,9 @@ mod tests {
             "features": [{
                 "id": "f:through_step:1", "kind": "through_step", "faces": [0, 1],
                 "parameters": record,
-                "fingerprint": { "version": "test", "family": "through_steps",
+                "geometry": {
                                  "subtype": "ThroughStep", "sizes": {},
-                                 "position": [0.0, 0.0, 0.0], "neighbourhood": [] },
+                                 "position": [0.0, 0.0, 0.0] },
             }],
             "iso_bounds": [0.0, 0.0, 0.0, 0.0],
             "recognition": { "recogniser": "test", "frame": frame },

@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 
 fn feature(kind: &str, i: usize, parameters: Value) -> Value {
     json!({"id":format!("f:{kind}:{i}"),"kind":kind,"faces":[i],"parameters":parameters,
-        "fingerprint":{"version":"test","family":kind,"subtype":"test","sizes":{},
-            "position":[0,0,0],"axis":[0,0,1],"neighbourhood":[]}})
+        "geometry":{"subtype":"test","sizes":{},
+            "position":[0,0,0],"axis":[0,0,1]}})
 }
 
 fn analysis(features: Vec<Value>) -> Analysis {
@@ -431,7 +431,7 @@ fn ownerless_occurrences_have_closed_policy_reasons() {
         .enumerate()
         .map(|(i, subtype)| {
             let mut f = feature("undrafted", i, json!({}));
-            f["fingerprint"]["subtype"] = json!(subtype);
+            f["geometry"]["subtype"] = json!(subtype);
             f
         })
         .collect();

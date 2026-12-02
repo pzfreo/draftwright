@@ -1,5 +1,5 @@
 //! Unified recess pattern links shared by native and Python readers.
-use super::{FINGERPRINT_VERSION, Feature, Fingerprint};
+use super::{Feature, Geometry};
 use haecceity::Part;
 use serde_json::{Map, Value};
 
@@ -118,15 +118,12 @@ pub fn append(
             legacy_id: None,
             id: String::new(),
             kind: "pocket_pattern".into(),
-            fingerprint: Fingerprint {
-                version: FINGERPRINT_VERSION.into(),
-                family: "section_recess_patterns".into(),
+            geometry: Geometry {
                 subtype: subtype.into(),
                 sizes: super::sizes(p),
                 axis: super::axis(p, frame)?,
                 position: super::centre(part, &faces).map(super::round),
                 pattern: None,
-                neighbourhood: super::neighbourhood(part, &faces),
             },
             faces,
             parameters,

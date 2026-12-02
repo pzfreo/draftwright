@@ -250,10 +250,10 @@ fn read_uncached(analysis: &Analysis) -> Demand {
     for f in &analysis.features {
         match f.kind.as_str() {
             "boss" | "polygonal_boss" | "polygonal_stock" => {
-                let axis = f.fingerprint.axis.and_then(holes::principal);
+                let axis = f.geometry.axis.and_then(holes::principal);
                 let tall = ["height", "length", "axial_length"]
                     .iter()
-                    .any(|k| f.fingerprint.sizes.contains_key(*k));
+                    .any(|k| f.geometry.sizes.contains_key(*k));
                 if axis == Some(2) && tall {
                     d.z_boss_heights += 1;
                     stock |= f.kind == "polygonal_stock";
@@ -262,7 +262,7 @@ fn read_uncached(analysis: &Analysis) -> Demand {
                     d.y_radial = true;
                 }
             }
-            "turned_step" if f.fingerprint.axis.and_then(holes::principal) == Some(1) => {
+            "turned_step" if f.geometry.axis.and_then(holes::principal) == Some(1) => {
                 d.y_radial = true;
             }
             _ => {}
