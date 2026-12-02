@@ -725,7 +725,7 @@ fn stroke_clearance(terms: &[String]) -> f64 {
         .flat_map(|t| t.split(|c: char| c.is_whitespace() || matches!(c, '(' | ')')))
         .any(|word| {
             // R5 is a radius nominal; only a class following a size qualifies it.
-            let fit = after_size && super::tolerance::fit(word).is_ok();
+            let fit = after_size && super::tolerance::iso286_class(word).is_ok();
             after_size = word
                 .trim_start_matches(['⌀', 'ø', 'Ø'])
                 .parse::<f64>()

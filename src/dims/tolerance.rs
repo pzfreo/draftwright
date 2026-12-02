@@ -38,35 +38,9 @@ use haecceity::presentation::tolerance::{GRADES, HOLE_CLASSES, SHAFT_CLASSES};
 /// The requirement notation of fits and bands: ISO 286 classes and their limit deviations, and
 /// a band or a class's stacked deviations as text. haecceity's shared presentation module owns
 /// it, so the sheet and Specify's STEP callouts state a requirement the same way (#258).
-pub(super) use haecceity::presentation::tolerance::{band, deviations, limits_term, with_limits};
-
-/// Reading a class is independent of our optional numerical-deviation table.
-pub(super) fn fit(code: &str) -> Result<(&str, u32), String> {
-    let n = code
-        .find(|c: char| c.is_ascii_digit())
-        .unwrap_or(code.len());
-    let (letters, grade) = code.split_at(n);
-    let classes = [
-        "A", "B", "C", "CD", "D", "E", "EF", "F", "FG", "G", "H", "JS", "J", "K", "M", "N", "P",
-        "R", "S", "T", "U", "V", "X", "Y", "Z", "ZA", "ZB", "ZC",
-    ];
-    let valid_case = letters.bytes().all(|c| c.is_ascii_uppercase())
-        || letters.bytes().all(|c| c.is_ascii_lowercase());
-    if valid_case
-        && classes
-            .iter()
-            .any(|class| class.eq_ignore_ascii_case(letters))
-        && (grade == "01"
-            || grade
-                .parse::<u32>()
-                .is_ok_and(|g| g <= 18 && grade == g.to_string()))
-    {
-        return Ok((letters, grade.parse().unwrap()));
-    }
-    Err(format!(
-        "{code:?} is not an ISO 286 fit class; use a class such as H7, N9 or js9."
-    ))
-}
+pub(super) use haecceity::presentation::tolerance::{
+    band, deviations, iso286_class, limits_term, with_limits,
+};
 
 fn fit_text(
     code: &str,
@@ -331,7 +305,7 @@ pub(crate) fn check(spec: &Spec) -> Result<(), Invalid> {
     }
     for (id, entry) in &spec.dimensions {
         if let Some(code) = &entry.fit {
-            fit(code).map_err(|why| Invalid {
+            iso286_class(code).map_err(|why| Invalid {
                 path: None,
                 also: Vec::new(),
                 message: why,
@@ -359,7 +333,7 @@ pub(crate) fn check(spec: &Spec) -> Result<(), Invalid> {
     }
     for (id, entry) in &spec.features {
         if let Some(code) = &entry.fit {
-            fit(code).map_err(|why| Invalid {
+            iso286_class(code).map_err(|why| Invalid {
                 path: None,
                 also: Vec::new(),
                 message: format!("The fit of {id:?} cannot be read: {why}."),
@@ -483,7 +457,7 @@ pub(super) fn apply(
             });
         }
         // Invariant: check validated this same immutable fit code before apply.
-        let (letters, grade) = fit(code).expect("checked");
+        let (letters, grade) = iso286_class(code).expect("checked");
         let hole = f.kind == "hole";
         if hole != letters.bytes().all(|c| c.is_ascii_uppercase()) {
             let other = if hole {
@@ -1014,8 +988,8 @@ mod tests {
 
     #[test]
     fn valid_fit_classes_print_independently_of_the_deviation_table() {
-        assert_eq!(fit("H7"), Ok(("H", 7)));
-        assert_eq!(fit("js6"), Ok(("js", 6)));
+        assert_eq!(iso286_class("H7"), Ok(("H", 7)));
+        assert_eq!(iso286_class("js6"), Ok(("js", 6)));
         for (code, letters, grade) in [
             ("H4", "H", 4),
             ("H12", "H", 12),
@@ -1023,7 +997,7 @@ mod tests {
             ("N7", "N", 7),
             ("x6", "x", 6),
         ] {
-            assert_eq!(fit(code), Ok((letters, grade)));
+            assert_eq!(iso286_class(code), Ok((letters, grade)));
             assert_eq!(deviations(code, 20.0), None);
             let mut problems = Vec::new();
             let mut spec = Spec::default();
@@ -1038,7 +1012,7 @@ mod tests {
             );
         }
         for bad in ["7", "H", "H 7", "Hh7", "I7", "H19"] {
-            assert!(fit(bad).is_err(), "{bad}");
+            assert!(iso286_class(bad).is_err(), "{bad}");
         }
     }
 

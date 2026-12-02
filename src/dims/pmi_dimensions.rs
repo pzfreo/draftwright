@@ -260,7 +260,7 @@ fn requirement(r: &Record, value: f64) -> Option<Req> {
 // neither (ISO 286's letters are case-significant).
 fn symbolic_fit(r: &Record) -> Option<([u8; 2], u8)> {
     let code = r.fit.as_deref()?;
-    let (letters, grade) = tolerance::fit(code).ok()?;
+    let (letters, grade) = tolerance::iso286_class(code).ok()?;
     let mut chars = [0; 2];
     if letters.len() > chars.len()
         || !(letters.bytes().all(|b| b.is_ascii_uppercase())
