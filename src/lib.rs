@@ -87,6 +87,7 @@ mod notches;
 mod oriented_chamfers;
 mod part_choice;
 mod planning;
+mod quiddity_interim;
 pub mod sheet_policy;
 mod view_gutters;
 

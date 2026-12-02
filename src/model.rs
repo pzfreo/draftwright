@@ -35,20 +35,14 @@ use crate::title_block::{self, TitleCell};
 /// horizontal face levels (`levels`), version 4 their supports and the step risers
 /// (`level_supports`, `risers`), version 5 the families the recogniser did not give
 /// (`unrecognised`), version 6 the principal boundary faces' loops lint's profile check reads
-/// (`principal_profiles`), version 7 the part's AP242 PMI (`pmi`), and version 8 the
-/// supporting faces of ladder evidence and optional legacy feature identities.
-pub const ANALYSIS_SCHEMA: &str = "draftwright.analysis/8";
-/// The analyses [`plan`] reads: this version, and versions 2 to 7 (it reads them with none of
-/// what they lack).
-pub const ANALYSIS_SCHEMAS: [&str; 7] = [
-    "draftwright.analysis/2",
-    "draftwright.analysis/3",
-    "draftwright.analysis/4",
-    "draftwright.analysis/5",
-    "draftwright.analysis/6",
-    "draftwright.analysis/7",
-    ANALYSIS_SCHEMA,
-];
+/// (`principal_profiles`), version 7 the part's AP242 PMI (`pmi`), version 8 the
+/// supporting faces of ladder evidence and optional legacy feature identities, and version 9
+/// each feature's `geometry` (the bridge fingerprint's shape, without its identity) and the
+/// part's quiddity `fingerprints`.
+pub const ANALYSIS_SCHEMA: &str = "draftwright.analysis/9";
+/// The analyses [`plan`] reads: this version only. An older one is refused, by its schema,
+/// before anything else in it is read.
+pub const ANALYSIS_SCHEMAS: [&str; 1] = [ANALYSIS_SCHEMA];
 /// Version 2 names a dimension by what it measures, `d:<feature>/<parameter>` (version 1 added
 /// the view that carries it, `@<view>`), and a PMI item by its record's semantic identity
 /// (version 1 by its Part 21 instance, `pmi:<category>:#<n>`); the carrying view is the entry's
@@ -112,7 +106,7 @@ fn single_part_keys(keys: &BTreeMap<String, usize>) -> bool {
 
 /// What the part is: regenerable from its STEP file, never edited.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, remote = "Self")]
 pub struct Analysis {
     pub schema: String,
     pub binding: Binding,
@@ -250,6 +244,29 @@ pub struct Analysis {
     /// dimensioned so moved, and the plan says so (`part_squared_to_axes`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub squared: Option<Squared>,
+}
+
+impl Serialize for Analysis {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Analysis::serialize(self, serializer)
+    }
+}
+
+/// An Analysis of another version is refused by its schema, before its fields are read, so an
+/// older file says what it is rather than which field this build no longer knows.
+impl<'de> Deserialize<'de> for Analysis {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        if let Some(schema) = value.get("schema").and_then(serde_json::Value::as_str)
+            && !ANALYSIS_SCHEMAS.contains(&schema)
+        {
+            return Err(serde::de::Error::custom(format!(
+                "The analysis is {schema}, which this draftwright does not read; analyse the STEP file again (it reads {}).",
+                ANALYSIS_SCHEMAS.join(", ")
+            )));
+        }
+        Analysis::deserialize(value).map_err(serde::de::Error::custom)
+    }
 }
 
 /// A part's own frame (quiddity's `infer_part_frame`) within this many degrees of the file's

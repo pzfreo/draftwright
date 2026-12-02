@@ -186,7 +186,7 @@ fn features_still_takes_python_quidditys_json_and_no_features_none() {
 }
 
 /// A native Analysis passed back as `--analysis` draws what analysing again draws; one of the
-/// previous schema is planned (read with none of what it lacks) but not drawn from.
+/// previous schema is refused, by its schema, for planning and for drawing.
 #[test]
 fn a_native_analysis_is_taken_back_and_an_older_one_refused_for_drawing() {
     let step = fixture("parts/two_grids.step");
@@ -210,11 +210,14 @@ fn a_native_analysis_is_taken_back_and_an_older_one_refused_for_drawing() {
     let file = scratch("two_grids.analysis4.json");
     std::fs::write(&file, old.to_string()).unwrap();
     let file = file.to_str().unwrap();
-    let (code, _) = run(&["plan", "--analysis", file]);
-    assert_eq!(code, Some(0));
+    let e = cli::failure(&["plan", "--analysis", file], 2);
+    assert!(
+        e.contains("draftwright.analysis/4") && e.contains("analyse the STEP file again"),
+        "{e}"
+    );
     let e = cli::failure(&["review", step, "--analysis", file], 2);
     assert!(
-        e.contains(&format!("\n  choose from: {ANALYSIS_SCHEMA}\n")),
+        e.contains("draftwright.analysis/4") && e.contains("analyse the STEP file again"),
         "{e}"
     );
 }

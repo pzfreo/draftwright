@@ -1081,7 +1081,7 @@ mod tests {
     #[test]
     fn inclined_views_without_dimension_ink_score_zero() {
         let a: Analysis = serde_json::from_value(serde_json::json!({
-            "schema":"draftwright.analysis/8",
+            "schema":"draftwright.analysis/9",
             "binding":{"source_sha256":"","part":"","face_count":0,"loader":""},
             "envelope":[[-10.,-10.,-10.],[10.,10.,10.]],
             "iso_bounds":[0.,0.,0.,0.]

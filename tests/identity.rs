@@ -769,10 +769,11 @@ fn an_ambiguous_version_1_key_is_refused_with_its_candidates() {
 }
 
 #[test]
-fn rank_entries_with_analysis7_require_reanalysis_without_promoting_the_saved_spec() {
+fn rank_entries_without_legacy_identities_require_reanalysis_without_promoting_the_saved_spec() {
+    // An Analysis recording no former rank IDs (`legacy_id`) cannot migrate a rank entry.
     let old: Analysis =
         serde_json::from_str(include_str!("fixtures/identity/m10020.analysis7.json")).unwrap();
-    assert_eq!(old.schema, "draftwright.analysis/7");
+    assert!(old.features.iter().all(|f| f.legacy_id.is_none()));
     for schema in ["draftwright.spec/1", "draftwright.spec/2"] {
         let saved: Spec = serde_json::from_value(json!({"schema":schema,
             "dimensions":{"d:f:section_recess:1/pocket_width.length":{"tolerance":"±0.1"}}}))

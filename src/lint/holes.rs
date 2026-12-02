@@ -1323,7 +1323,7 @@ mod tests {
     /// down z from its opening at *top*, *depth* deep.
     fn threaded(internal: bool, start: f64, end: f64, x: f64, top: f64, depth: f64) -> Analysis {
         serde_json::from_value(json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": { "source_sha256": "", "part": "test", "face_count": 2, "loader": "test" },
             "envelope": [[-20.0, -20.0, -20.0], [20.0, 20.0, 20.0]],
             "iso_bounds": [-20.0, -20.0, 20.0, 20.0],
@@ -1398,7 +1398,7 @@ mod tests {
             })
             .collect();
         serde_json::from_value(json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": { "source_sha256": "", "part": "test", "face_count": records.len(),
                          "loader": "test" },
             "envelope": [[0.0, 0.0, 0.0], [100.0, 100.0, 10.0]],

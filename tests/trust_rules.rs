@@ -148,17 +148,26 @@ fn a_document_of_an_unknown_version_is_refused() {
     assert!(model::plan(&analysis, &Spec::default()).is_ok());
 
     let mut future = analysis.clone();
-    future.schema = "draftwright.analysis/9".into();
+    future.schema = "draftwright.analysis/10".into();
     let e = model::plan(&future, &Spec::default()).unwrap_err();
-    assert!(e.message.contains("draftwright.analysis/9"), "{e}");
+    assert!(e.message.contains("draftwright.analysis/10"), "{e}");
     assert!(
         e.choices.contains(&model::ANALYSIS_SCHEMA.to_string()),
         "{e}"
     );
-    // Version 2 is read (with no levels).
+    // An older version is refused too, and a file of one by its schema before its fields.
     let mut older = analysis.clone();
-    older.schema = "draftwright.analysis/2".into();
-    assert!(model::plan(&older, &Spec::default()).is_ok());
+    older.schema = "draftwright.analysis/8".into();
+    assert!(model::plan(&older, &Spec::default()).is_err());
+    let mut file = serde_json::to_value(&analysis).unwrap();
+    file["schema"] = json!("draftwright.analysis/7");
+    file["features"][0]["fingerprint"] = json!({});
+    let e = serde_json::from_value::<model::Analysis>(file).unwrap_err();
+    assert!(
+        e.to_string().contains("draftwright.analysis/7")
+            && e.to_string().contains("analyse the STEP file again"),
+        "{e}"
+    );
 
     let e = serde_json::from_value::<Spec>(json!({ "schema": "draftwright.spec/5" })).unwrap_err();
     assert!(e.to_string().contains("draftwright.spec/5"), "{e}");

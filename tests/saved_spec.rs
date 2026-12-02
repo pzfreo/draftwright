@@ -574,7 +574,7 @@ fn spec2_ladder_ids_migrate_and_unmapped_keys_are_preserved() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/recognition/steps/stepped_block.step");
     let (part, analysis) = model::analyse_native(&path).unwrap();
-    assert_eq!(analysis.schema, "draftwright.analysis/8");
+    assert_eq!(analysis.schema, "draftwright.analysis/9");
     assert_eq!(analysis.level_supports[0].faces, [6]);
     assert_eq!(analysis.risers[0].faces, [7]);
     let mut s = Session::new(part, analysis, model::Spec::default()).unwrap();

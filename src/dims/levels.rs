@@ -52,25 +52,21 @@ const NEAR: f64 = 0.5;
 /// quiddity: what [`crate::model::Analysis`] records for the ladder. A level is kept as quiddity's
 /// `step_level_records` keeps it: strictly inside its solid's height by the end margin.
 pub(crate) fn evidence(part: &haecceity::Part) -> (Vec<LevelSupport>, Vec<Riser>) {
-    use quiddity::features::levels::{
-        FaceLevelOptions, RiserOptions, face_levels_with_faces, recognise_risers,
-        step_level_end_margin,
-    };
+    use crate::quiddity_interim::{face_levels_with_faces, recognise_risers};
+    use quiddity::features::levels::step_level_end_margin;
     let scope = |faces: &[usize]| {
         let s = faces
             .first()
             .and_then(|f| part.solids.iter().position(|s| s.faces.contains(f)));
         s.map_or_else(|| part.bounds(), |s| part.solid_bounds(s))
     };
-    let mut options = FaceLevelOptions::default();
-    options.min_area_frac = 0.01;
-    let supports = face_levels_with_faces(part, &options)
+    let supports = face_levels_with_faces(part, 0.01)
         .into_iter()
         .filter_map(|(level, faces)| {
             let b = scope(&faces);
             let margin = step_level_end_margin(b.max[2] - b.min[2]);
             let inside = b.min[2] + margin < level.z && level.z < b.max[2] - margin;
-            let (x, y) = (level.x_span?, level.y_span?);
+            let (x, y) = (level.x_span, level.y_span);
             inside.then_some(LevelSupport {
                 faces,
                 z: level.z,
@@ -79,17 +75,15 @@ pub(crate) fn evidence(part: &haecceity::Part) -> (Vec<LevelSupport>, Vec<Riser>
             })
         })
         .collect();
-    // quiddity 0.7.0-rc.9 keeps the faces each riser was read from private
-    // (`features::levels::risers_with_faces`), so a riser names none.
-    let risers = recognise_risers(part, &RiserOptions::default())
+    let risers = recognise_risers(part)
         .into_iter()
         .map(|r| Riser {
-            faces: Vec::new(),
+            faces: r.faces,
             vertical: r.vertical,
             axis: r.axis.to_string(),
-            positions: r.positions.iter().map(|p| **p).collect(),
+            positions: r.positions,
             other_axis: r.other_axis.to_string(),
-            other_positions: r.other_positions.iter().map(|p| **p).collect(),
+            other_positions: r.other_positions,
             z_lo: r.z_lo,
             z_hi: r.z_hi,
             lo_at_envelope: r.lo_at_envelope,
@@ -855,18 +849,6 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
                 order: 1,
             },
             turning: None,
-        });
-    }
-    // An Analysis of version 3 has levels but no risers: the shoulders cannot be found.
-    if a.schema == "draftwright.analysis/3" && !a.levels.is_empty() {
-        problems.push(Problem {
-            id: "p:dimensions_not_ported:step_level".into(),
-            code: "dimensions_not_ported".into(),
-            severity: "info".into(),
-            message: "The analysis (draftwright.analysis/3) records no step risers, so no step position is dimensioned and a through step along x or y is dimensioned as one; analyse the STEP file again.".into(),
-            subjects: Vec::new(),
-            refs: vec![FEATURE.into()],
-            ..Default::default()
         });
     }
     (out, problems)

@@ -765,7 +765,7 @@ mod tests {
             .collect();
         // quiddity's frame for string_post: its x is the part's -z.
         serde_json::from_value(json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": { "source_sha256": "", "part": "test", "face_count": 4, "loader": "test" },
             "envelope": [[-3.75, -3.75, 0.0], [3.75, 3.75, 14.8]],
             "features": features,

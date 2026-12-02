@@ -437,7 +437,7 @@ mod tests {
             })
             .collect();
         serde_json::from_value(json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": { "source_sha256": "", "part": "test", "face_count": 4, "loader": "test" },
             "envelope": envelope,
             "features": features,

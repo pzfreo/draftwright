@@ -2357,7 +2357,7 @@ mod tests {
     #[test]
     fn a_rounded_record_uses_only_its_identified_physical_supports() {
         let a: Analysis = serde_json::from_value(serde_json::json!({
-            "schema":"draftwright.analysis/2","binding":{"source_sha256":"","part":"test","face_count":2,"loader":"test"},
+            "schema":"draftwright.analysis/9","binding":{"source_sha256":"","part":"test","face_count":2,"loader":"test"},
             "envelope":[[0.,0.,0.],[20.,20.,10.]],"levels":[4.],"features":[],"iso_bounds":[0.,0.,0.,0.],
             "face_attachments":[{"surface":"plane","axis":2,"bounds":[0.,0.,0.,20.,20.,0.]},
                 {"surface":"plane","axis":2,"bounds":[0.,0.,4.,20.,20.,4.]}]
@@ -2399,7 +2399,7 @@ mod tests {
             })
         };
         let a: Analysis = serde_json::from_value(serde_json::json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": { "source_sha256": "", "part": "test", "face_count": 9, "loader": "test" },
             "envelope": [[0.0, 0.0, 0.0], [800.0, 450.0, 50.0]],
             "features": [
@@ -2457,7 +2457,7 @@ mod tests {
             }
         }
         let a: Analysis = serde_json::from_value(serde_json::json!({
-            "schema":"draftwright.analysis/2","binding":{"source_sha256":"","part":"test","face_count":6,"loader":"test"},
+            "schema":"draftwright.analysis/9","binding":{"source_sha256":"","part":"test","face_count":6,"loader":"test"},
             "envelope":[[0.,0.,0.],[100.,60.,10.]],"iso_bounds":[0.,0.,0.,0.],
             "features":[feature("hole","hole",5.)],"face_attachments":planes
         })).unwrap();
@@ -2548,7 +2548,7 @@ mod tests {
             })
         };
         let a: Analysis = serde_json::from_value(serde_json::json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": {"source_sha256": "", "part": "test", "face_count": 0, "loader": "test"},
             "envelope": [[0., 0., 0.], [100., 60., 20.]],
             "features": [feature("hole", "hole", [40., 22., 5.]),

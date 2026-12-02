@@ -22,7 +22,7 @@ fn plate(axis: &str, lo: f64, hi: f64) -> Feature {
     )
 }
 fn part(features: Vec<Feature>) -> Analysis {
-    serde_json::from_value(json!({"schema":"draftwright.analysis/7","binding":{"source_sha256":"","part":"test","face_count":2,"loader":"test"},"envelope":[[0,0,0],[20,20,20]],"iso_bounds":[0,0,0,0],"features":features})).unwrap()
+    serde_json::from_value(json!({"schema":"draftwright.analysis/9","binding":{"source_sha256":"","part":"test","face_count":2,"loader":"test"},"envelope":[[0,0,0],[20,20,20]],"iso_bounds":[0,0,0,0],"features":features})).unwrap()
 }
 fn mark(feature: &str, parameter: &str, text: &str) -> Mark {
     Mark {

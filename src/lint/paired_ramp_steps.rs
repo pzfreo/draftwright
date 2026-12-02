@@ -77,7 +77,7 @@ pub(crate) mod tests {
 
     pub(crate) fn part(kind: &str, record: Value) -> Analysis {
         serde_json::from_value(json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": { "source_sha256": "", "part": "test", "face_count": 2, "loader": "test" },
             "envelope": [[0.0, 0.0, 0.0], [100.0, 100.0, 10.0]],
             "features": [{

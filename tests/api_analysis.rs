@@ -203,7 +203,7 @@ fn an_analysis_of_another_version_is_refused() {
         assert!(e.choices.contains(&ANALYSIS_SCHEMA.to_string()), "{e:?}");
     }
     // Drawing combines the Analysis with a fresh reading of the part, so it takes only the
-    // version this build writes (plan alone also reads version 2, as `model::plan` does).
+    // version this build writes, as `model::plan` does.
     analysis.schema = "draftwright.analysis/2".into();
     let e = api::review_analysed(&step, &analysis, &Spec::default()).unwrap_err();
     assert_eq!(e.choices, [ANALYSIS_SCHEMA]);
