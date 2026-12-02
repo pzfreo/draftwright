@@ -6,7 +6,8 @@
 //! - risers with the faces each was read from, replacing `features::levels::risers_with_faces`
 //!   until quiddity#423 makes it public;
 //! - the planar outer profile, replacing `features::outer_profile::planar_outer_profile` until
-//!   quiddity#423 makes it public.
+//!   quiddity#423 makes it public;
+//! - haecceity's drawn faces (`hlr::drawn_faces`), until haecceity makes it public (ask pending).
 use std::cmp::Ordering;
 
 use haecceity::Part;
@@ -14,6 +15,24 @@ use haecceity::geom::{Bounds, COORD_FLOOR, Curve, Surface, V3, cross, sub};
 use haecceity::py;
 use haecceity::sampling::edge_interval;
 use serde::Serialize;
+
+// Kept until haecceity makes hlr::drawn_faces public (ask pending).
+/// The faces of the part that are drawn: every solid's, or every face of a part with no solid,
+/// as haecceity's hidden-line removal draws them. Surface models read beside a solid (a CATIA
+/// fill bounded by sketch curves, say) are construction geometry, not the part (#215).
+pub(crate) fn drawn_faces(part: &Part) -> Vec<usize> {
+    let mut faces: Vec<usize> = part
+        .solids
+        .iter()
+        .flat_map(|s| s.faces.iter().copied())
+        .collect();
+    if faces.is_empty() {
+        faces = (0..part.faces.len()).collect();
+    }
+    faces.sort_unstable();
+    faces.dedup();
+    faces
+}
 
 // --- policy.rs ---
 

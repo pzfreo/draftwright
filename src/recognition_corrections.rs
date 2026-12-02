@@ -543,13 +543,16 @@ pub fn bind(a: &Analysis, s: Spec) -> Result<Spec, Invalid> {
             )?);
         }
     }
-    // Saved names of another file's faces are written as this part's, beside its fingerprints.
+    // Saved names of another file's faces are written as this part's, beside its fingerprints:
+    // each anchor the Spec saved (not one just made, which is this part's already), or a refusal.
     if !matches!(known, Faces::Same(_)) {
-        for f in out.features.values_mut() {
-            if let Some(anchor) = &mut f.anchor
-                && let Ok(faces) = resolve_faces(&known, &anchor.faces, "anchor")
-            {
-                *anchor = anchors(&faces)?;
+        for (id, f) in &s.features {
+            if let Some(saved) = &f.anchor {
+                let path = format!("features/{id}");
+                let faces =
+                    resolve_faces(&known, &saved.faces, &path).map_err(|e| e.at("features", id))?;
+                // Invariant: out was cloned from s, and only anchors were added since.
+                out.features.get_mut(id).expect("a saved entry").anchor = Some(anchors(&faces)?);
             }
         }
         for d in &mut out.feature_declarations {

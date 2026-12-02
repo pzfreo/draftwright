@@ -534,7 +534,7 @@ mod tests {
     #[test]
     fn migration_refuses_nonfinite_optional_numbers_instead_of_erasing_them() {
         let a: Analysis = serde_json::from_str(include_str!(
-            "../tests/fixtures/identity/m10020.analysis7.json"
+            "../tests/fixtures/identity/m10020.analysis.json"
         ))
         .unwrap();
         for schema in [

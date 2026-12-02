@@ -573,7 +573,7 @@ mod station_identity_tests {
     #[test]
     fn coincident_station_witness_and_digest_survive_reference_renaming() {
         let mut a: Analysis = serde_json::from_str(include_str!(
-            "../../tests/fixtures/identity/m10020.analysis7.json"
+            "../../tests/fixtures/identity/m10020.analysis.json"
         ))
         .unwrap();
         a.recognition = None;

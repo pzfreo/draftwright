@@ -1068,3 +1068,55 @@ fn removing_a_group_field_restores_defaults_while_another_correction_remains() {
     );
     assert!(restored.spec.features["f:hole:f9"].suppress);
 }
+
+/// Faces are named `face:<n>`; a name of the former content-hash form is the Spec's error,
+/// refused with the form it must take.
+#[test]
+fn a_content_hash_face_name_is_refused_with_the_face_index_form() {
+    let old = format!("face:sha256:{}", "0".repeat(64));
+    for s in [
+        json!({"features":{"f:hole:f6":{"suppress":true,"anchor":{"faces":[&old]}}}}),
+        json!({"feature_declarations":[{"id":"f:declared:pilot","kind":"hole","faces":[&old]}]}),
+    ] {
+        let e = corrections::check(&spec(s)).unwrap_err();
+        assert!(e.message.contains("face:<index>"), "{}", e.message);
+    }
+}
+
+/// A symmetric part saved turned onto itself fills the same space with its faces numbered
+/// otherwise, so which saved face is which is a choice quiddity reports, not a fact: a
+/// correction anchored on such a face is refused, never moved to a guessed face.
+#[test]
+fn a_face_of_a_symmetric_part_turned_onto_itself_is_refused_not_guessed() {
+    let (part, a) = plate();
+    let id = a
+        .features
+        .iter()
+        .find(|f| f.kind == "hole")
+        .unwrap()
+        .id
+        .clone();
+    let p = model::plan_recovered(&a, &spec(json!({"features":{&id:{"suppress":true}}}))).unwrap();
+    let b = part.bounds();
+    let turn = [
+        [-1., 0., 0., b.min[0] + b.max[0]],
+        [0., -1., 0., b.min[1] + b.max[1]],
+        [0., 0., 1., 0.],
+    ];
+    let turned = part.transformed(&turn).unwrap();
+    let mut again = a.clone();
+    again.binding.source_sha256 = "the part saved turned onto itself".into();
+    again.fingerprints = Some(quiddity::fingerprints_with(&turned, &Default::default()));
+    let c = quiddity::correspond(
+        a.fingerprints.as_ref().unwrap(),
+        again.fingerprints.as_ref().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(c.verdict, quiddity::correspondence::Verdict::Symmetric);
+    let e = model::plan_recovered(&again, &saved(&p.spec)).unwrap_err();
+    assert!(
+        e.message.contains("ambiguous") && e.message.contains("reattach"),
+        "{}",
+        e.message
+    );
+}

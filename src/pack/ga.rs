@@ -271,7 +271,7 @@ fn sites(
     settings: &GaSpec,
 ) -> Vec<Vec<Site>> {
     let owner = owners(file, rows);
-    let faces = crate::drawn::drawn_faces(part);
+    let faces = crate::quiddity_interim::drawn_faces(part);
     let caster = RayCaster::for_faces(part, faces.clone());
     let mut instance_bounds: BTreeMap<usize, [[f64; 3]; 2]> = BTreeMap::new();
     for &face in &faces {
@@ -393,7 +393,7 @@ fn sites(
     // those missing groups on exact source edges, retaining arrow attachments.
     let missing: Vec<_> = result.iter().map(Vec::is_empty).collect();
     if missing.iter().any(|b| *b) {
-        for face in crate::drawn::drawn_faces(part) {
+        for face in crate::quiddity_interim::drawn_faces(part) {
             let Some(source) = part.face_source(face) else {
                 continue;
             };

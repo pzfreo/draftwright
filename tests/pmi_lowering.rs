@@ -1186,7 +1186,7 @@ fn the_same_part_gives_the_same_plan_and_bytes(stem: &str) {
 }
 
 #[test]
-fn a_part_without_pmi_and_an_older_analysis_have_none() {
+fn a_part_without_pmi_and_an_analysis_without_pmi_have_none() {
     let (_, a) = model::analyse(&root().join("tests/fixtures/parts/plate.step")).unwrap();
     assert!(a.pmi.is_none());
     assert!(!serde_json::to_string(&a).unwrap().contains("\"pmi\""));
