@@ -1626,10 +1626,7 @@ fn chamfered_tap(depth: &str) -> (draftwright::haecceity::Part, Analysis) {
         .map(|(f, _)| hp::Anchor::Face(hp::FaceIndex(f)))
         .collect();
     assert_eq!(bore.len(), 1);
-    let mm = |v: &str| hp::Length {
-        value: Decimal::parse(v).unwrap(),
-        unit: LengthUnit::Millimetre,
-    };
+    let mm = |v: &str| hp::Length::new(Decimal::parse(v).unwrap(), LengthUnit::Millimetre);
     let measure = |v: &str| {
         hp::AttributeValue::Measure(hp::Value::length(
             Decimal::parse(v).unwrap(),
@@ -1638,35 +1635,29 @@ fn chamfered_tap(depth: &str) -> (draftwright::haecceity::Part, Analysis) {
     };
     let mut pmi = hp::PartPmi::default();
     pmi.features.push(hp::Feature::Items(bore));
-    pmi.threads.push(hp::Thread {
-        feature: hp::FeatureId(0),
-        partial_area: Some(hp::FeatureId(0)),
-        side: hp::ThreadSide::Internal,
-        major_diameter: mm("4.5"),
-        minor_diameter: None,
-        pitch_diameter: None,
-        number_of_threads: hp::Ratio(Decimal::parse("1").unwrap()),
-        form: "M".into(),
-        fit_class: "6H".into(),
-        fit_class_2: None,
-        hand: hp::Hand::Right,
-        crest: None,
-        qualifier: Some("M4.5x0.5".into()),
-        nominal_size: Some(mm("4.5")),
-        runout: None,
-    });
-    pmi.attributes.push(hp::AttributeSet {
-        name: "thread manufacturing".into(),
-        on: Some(hp::NoteOwner::Feature(hp::FeatureId(0))),
-        items: vec![
-            ("pitch".into(), measure("0.5")),
-            ("tapping drill diameter".into(), measure("4")),
-            ("tapping drill depth".into(), measure(depth)),
-            ("minimum full thread".into(), measure("2")),
-        ],
-        description: None,
-        general_property: None,
-    });
+    let mut thread = hp::Thread::new(
+        hp::FeatureId(0),
+        hp::ThreadSide::Internal,
+        mm("4.5"),
+        hp::Ratio(Decimal::parse("1").unwrap()),
+        "M".into(),
+        "6H".into(),
+        hp::Hand::Right,
+    );
+    thread.partial_area = Some(hp::FeatureId(0));
+    thread.qualifier = Some("M4.5x0.5".into());
+    thread.nominal_size = Some(mm("4.5"));
+    pmi.threads.push(thread);
+    let mut attribute = hp::AttributeSet::default();
+    attribute.name = "thread manufacturing".into();
+    attribute.on = Some(hp::NoteOwner::Feature(hp::FeatureId(0)));
+    attribute.items = vec![
+        ("pitch".into(), measure("0.5")),
+        ("tapping drill diameter".into(), measure("4")),
+        ("tapping drill depth".into(), measure(depth)),
+        ("minimum full thread".into(), measure("2")),
+    ];
+    pmi.attributes.push(attribute);
     let doc = Document::parse(raw.clone()).unwrap();
     let parts = read_part_definitions(&raw).unwrap();
     let (edit, _) = hp::write(
