@@ -133,7 +133,7 @@ impl Hole<'_> {
     /// outward as the near ones are: innermost first, each with its role `far_steps.{i}`, *i*
     /// quiddity's index (outermost first), and its depth from the far surface
     /// ([`holes::Hole::far_steps`]). Each is its own `⌴ ⌀d ↧ depth` segment followed by
-    /// `FAR SIDE` (ASME Y14.5's far-side note, in the place this grammar gives it).
+    /// `FAR SIDE`, in the place this grammar gives a far-end recess's note.
     fn far_recesses(&self) -> Vec<(String, holes::Recess)> {
         self.far_steps
             .iter()

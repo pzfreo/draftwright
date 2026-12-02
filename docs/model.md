@@ -1618,7 +1618,8 @@ basis, placed, reference?, determined_by?}`:
   bore outward, each its own `⌴ ⌀d ↧ depth` line, with the depth from the far surface (its own
   span plus those of the far steps outside it, and a far mouth chamfer cut into the outermost
   one), as quiddity's planner states `far_steps.<i>.depth`. Each line on the end away from the
-  viewer says `FAR SIDE` (ASME Y14.5's far-side note): seen from the opening,
+  viewer says `FAR SIDE`, the note a single far-end recess already takes (a drafting note, not a
+  symbol ISO 129-1 or ASME Y14.5 defines): seen from the opening,
   `⌀8 THRU ⌴ ⌀20 ↧ 2 ⌴ ⌀11 ↧ 3.5 FAR SIDE ⌴ ⌀16 ↧ 1.5 FAR SIDE`, one step per line; seen from
   the far end the opening's lines say it instead. Their requirements are `far_steps.<i>.diameter`
   and `.depth` (*i* quiddity's index, outermost first), which lint checks, and their diameters
