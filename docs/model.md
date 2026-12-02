@@ -1621,7 +1621,9 @@ basis, placed, reference?, determined_by?}`:
   viewer says `FAR SIDE`, the note a single far-end recess already takes (a drafting note, not a
   symbol ISO 129-1 or ASME Y14.5 defines): seen from the opening,
   `⌀8 THRU ⌴ ⌀20 ↧ 2 ⌴ ⌀11 ↧ 3.5 FAR SIDE ⌴ ⌀16 ↧ 1.5 FAR SIDE`, one step per line; seen from
-  the far end the opening's lines say it instead. Their requirements are `far_steps.<i>.diameter`
+  the far end the far steps are the viewer's and come first, and the opening's lines follow and
+  say it instead (`⌀8 THRU ⌴ ⌀11 ↧ 3.5 ⌴ ⌀16 ↧ 1.5 ⌴ ⌀20 ↧ 2 FAR SIDE`): the steps on the
+  viewer's side always precede those that say `FAR SIDE`. Their requirements are `far_steps.<i>.diameter`
   and `.depth` (*i* quiddity's index, outermost first), which lint checks, and their diameters
   are in lint's diameter inventory. Holes alike but for their far steps are not counted together.
   Each mouth chamfer stays classified against the recess rather than the view (a flip changes

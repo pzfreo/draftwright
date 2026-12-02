@@ -1006,6 +1006,11 @@ fn recess_lines(d: &draftwright::dims::PlannedDimension) -> Vec<(f64, bool)> {
         .collect()
 }
 
+/// Whether every recess line on the viewer's side precedes every line saying `FAR SIDE`.
+fn near_side_first(lines: &[(f64, bool)]) -> bool {
+    lines.windows(2).all(|w| !(w[0].1 && !w[1].1))
+}
+
 /// The measurement of *parameter* on *d*, within 1e-6 of *value*.
 fn measures(d: &draftwright::dims::PlannedDimension, parameter: &str, value: f64) -> bool {
     d.measurements
@@ -1028,8 +1033,9 @@ fn different_opposite_recess_does_not_hide_far_side() {
         .find(|d| d.kind == "callout" && d.id.starts_with("d:f:hole:"))
         .expect("hole callout");
     assert_eq!(d.view, "v:plan");
-    // ⌀14 × 4 from the bottom, which the plan view does not look at; ⌀10 × 2 from the top.
-    assert_eq!(recess_lines(d), [(14.0, true), (10.0, false)]);
+    // ⌀10 × 2 from the top, which the plan view looks at, first; ⌀14 × 4 from the bottom after.
+    assert_eq!(recess_lines(d), [(10.0, false), (14.0, true)]);
+    assert!(near_side_first(&recess_lines(d)));
     assert!(measures(d, "counterbore.depth", 4.0) && measures(d, "far_steps.0.depth", 2.0));
 
     let mut opposite_views = plan.views.clone();
@@ -1045,6 +1051,7 @@ fn different_opposite_recess_does_not_hide_far_side() {
         .find(|d| d.kind == "callout" && d.id.starts_with("d:f:hole:"))
         .unwrap();
     assert_eq!(recess_lines(opp), [(14.0, false), (10.0, true)]);
+    assert!(near_side_first(&recess_lines(opp)));
 
     let drawing = model::render(&part, &a, &plan, &bundled_font()).unwrap();
     let hole_issues: Vec<_> = draftwright::lint::lint(&a, &drawing)
@@ -1112,13 +1119,22 @@ fn different_opposite_recess_does_not_hide_far_side() {
             }
             let lines = recess_lines(d);
             assert_eq!(lines.len(), 1 + far.len(), "{}: {lines:?}", f.id);
-            let near_far = lines[0].1;
+            let opening = lines
+                .iter()
+                .find(|l| (l.0 - cbore).abs() < 1e-6)
+                .unwrap_or_else(|| panic!("{}: no counterbore line: {lines:?}", f.id))
+                .1;
             assert!(
-                lines[1..].iter().all(|l| l.1 != near_far),
+                lines
+                    .iter()
+                    .filter(|l| (l.0 - cbore).abs() >= 1e-6)
+                    .all(|l| l.1 != opening),
                 "{}: one end says FAR SIDE: {lines:?}",
                 f.id
             );
-            sides.push((d.view.clone(), near_far));
+            // The steps on the viewer's side are listed first, whichever end they are at.
+            assert!(near_side_first(&lines), "{}: {lines:?}", f.id);
+            sides.push((d.view.clone(), opening));
         }
         // Each mirrored pair, seen in one view from opposite openings, says FAR SIDE at
         // opposite ends: the ⌀52 pair in the side view and the ⌀40 pair in the front view.
@@ -1164,6 +1180,7 @@ fn far_steps_are_stated_from_the_far_surface() {
         );
     }
     assert_eq!(recess_lines(d), [(20.0, false), (11.0, true), (16.0, true)]);
+    assert!(near_side_first(&recess_lines(d)));
 
     let mut below = plan.views.clone();
     below
@@ -1176,10 +1193,12 @@ fn far_steps_are_stated_from_the_far_surface() {
         .iter()
         .find(|d| d.kind == "callout" && d.id.starts_with("d:f:hole:"))
         .unwrap();
+    // Seen from below, the far end's steps are the viewer's and come first, innermost first.
     assert_eq!(
         recess_lines(seen),
-        [(20.0, true), (11.0, false), (16.0, false)]
+        [(11.0, false), (16.0, false), (20.0, true)]
     );
+    assert!(near_side_first(&recess_lines(seen)));
 
     // A hole table's row reads from the opening its entry cell names: the far steps say it.
     let spec: Spec = serde_json::from_value(json!({"hole_table": "always"})).unwrap();
