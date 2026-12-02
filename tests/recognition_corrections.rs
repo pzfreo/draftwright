@@ -7,7 +7,7 @@ use std::path::Path;
 
 use draftwright::items::Op;
 use draftwright::model::{self, Analysis, Spec};
-use draftwright::recognition_corrections::{self as corrections, face_fingerprint};
+use draftwright::recognition_corrections as corrections;
 use draftwright::{Session, api, haecceity::Part, lint};
 use serde_json::{Value, json};
 
@@ -142,11 +142,7 @@ fn declare_a_missed_bore_from_faces_then_lint_its_actual_printed_value() {
         .find(|f| f.kind == "hole")
         .unwrap()
         .clone();
-    let faces: Vec<_> = hole
-        .faces
-        .iter()
-        .map(|&i| face_fingerprint(&a, i).unwrap())
-        .collect();
+    let faces: Vec<_> = hole.faces.iter().map(|&i| format!("face:{i}")).collect();
     a.features.retain(|f| f.id != hole.id);
     a.recognition.as_mut().unwrap().patterns.clear();
     let s = spec(
@@ -393,7 +389,7 @@ fn declarations_use_rectangular_wall_geometry_and_refuse_unproved_kind_changes()
         .iter()
         .enumerate()
         .filter(|(i, f)| f.surface.as_deref() == Some("plane") && !a.stock_faces.contains(i))
-        .map(|(i, _)| face_fingerprint(&a, i).unwrap())
+        .map(|(i, _)| format!("face:{i}"))
         .collect();
     let s = spec(
         json!({"feature_declarations":[{"id":"f:declared:recess","kind":"pocket","faces":faces}]}),
@@ -446,7 +442,7 @@ fn session_preview_apply_history_and_declaration_ops_share_validation() {
     let options = session.options("face:0").unwrap();
     assert_eq!(
         options.settable["feature_declarations"]["fields"][0],
-        json!(face_fingerprint(session.analysis(), 0).unwrap())
+        json!("face:0")
     );
     assert!(serde_json::to_vec(&options).unwrap().len() < 1024);
     assert!(session.options("face:99999").is_err());
@@ -481,7 +477,7 @@ fn session_preview_apply_history_and_declaration_ops_share_validation() {
         .unwrap()
         .faces
         .iter()
-        .map(|&i| face_fingerprint(session.analysis(), i).unwrap())
+        .map(|&i| format!("face:{i}"))
         .collect::<Vec<_>>();
     session
         .apply(
@@ -502,8 +498,35 @@ fn session_preview_apply_history_and_declaration_ops_share_validation() {
     );
 }
 
+/// The two revisions of `tests/fixtures/revisions/hole_removed`: the old part's hole `f:hole:f8`
+/// (the ⌀8 at 85, 15) is the new part's `f:hole:f7`, and the old `f:hole:f7` is removed.
+fn hole_removed() -> (Analysis, Analysis) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/revisions");
+    let read = |name: &str| model::analyse_native(&dir.join(name)).unwrap().1;
+    (
+        read("hole_removed.old.step.gz"),
+        read("hole_removed.new.step.gz"),
+    )
+}
+
+/// Numbers within 1e-9; everything else equal.
+fn close(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => {
+            (x.as_f64().unwrap() - y.as_f64().unwrap()).abs() <= 1e-9
+        }
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| close(x, y))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| close(v, w)))
+        }
+        _ => a == b,
+    }
+}
+
 #[test]
-fn exact_saved_face_anchors_resolve_after_reanalysis_and_refuse_vanished_faces() {
+fn saved_face_anchors_resolve_after_reanalysis_and_in_a_revision_and_refuse_vanished_faces() {
     let (_, a) = plate();
     let id = a
         .features
@@ -528,11 +551,34 @@ fn exact_saved_face_anchors_resolve_after_reanalysis_and_refuse_vanished_faces()
             .flat_map(|d| &d.measurements)
             .all(|m| m.feature != id)
     );
-    let face = again.features.iter().find(|f| f.id == id).unwrap().faces[0];
-    again.face_attachments[face].bounds = None;
-    let e = model::plan_recovered(&again, &p.spec).unwrap_err();
+
+    let (old, new) = hole_removed();
+    let kept = model::plan_recovered(
+        &old,
+        &spec(json!({"features":{"f:hole:f8":{"suppress":true}}})),
+    )
+    .unwrap();
+    let replay = model::plan_recovered(&new, &saved(&kept.spec)).unwrap();
+    assert_eq!(replay.recognition_corrections[0].id, "f:hole:f7");
+    assert_eq!(
+        replay.spec.binding.as_ref().unwrap().source_sha256,
+        new.binding.source_sha256
+    );
     assert!(
-        e.message.contains("fingerprint") && e.message.contains("reattach"),
+        replay
+            .dimensions
+            .iter()
+            .flat_map(|d| &d.measurements)
+            .all(|m| m.feature != "f:hole:f7")
+    );
+    let gone = model::plan_recovered(
+        &old,
+        &spec(json!({"features":{"f:hole:f7":{"suppress":true}}})),
+    )
+    .unwrap();
+    let e = model::plan_recovered(&new, &saved(&gone.spec)).unwrap_err();
+    assert!(
+        e.message.contains("no counterpart") && e.message.contains("reattach"),
         "{}",
         e.message
     );
@@ -540,53 +586,48 @@ fn exact_saved_face_anchors_resolve_after_reanalysis_and_refuse_vanished_faces()
 
 #[test]
 fn declaration_faces_can_be_reindexed_without_changing_the_authored_id() {
-    let (_, mut a) = plate();
-    let hole = a
+    let (old, new) = hole_removed();
+    let hole = old
         .features
         .iter()
-        .find(|f| f.kind == "hole")
+        .find(|f| f.id == "f:hole:f8")
         .unwrap()
         .clone();
     let faces = hole
         .faces
         .iter()
-        .map(|&i| face_fingerprint(&a, i).unwrap())
+        .map(|&i| format!("face:{i}"))
         .collect::<Vec<_>>();
-    a.features.clear();
-    a.recognition.as_mut().unwrap().patterns.clear();
-    let s = spec(
-        json!({"feature_declarations":[{"id":"f:declared:mount","kind":"hole","faces":faces}]}),
-    );
     // A bridge can use an oblique working frame even when the selected bore is principal
     // in the part. Vector-axis readers must keep that case, just as ordinary holes do.
     let c = std::f64::consts::FRAC_1_SQRT_2;
-    a.recognition.as_mut().unwrap().frame = [[0.; 3], [1., 0., 0.], [0., c, c], [0., -c, c]];
-    let first = corrections::effective(&a, &s).unwrap();
-    assert_eq!(
-        first
-            .features
+    let undeclared = |mut a: Analysis| {
+        a.features.clear();
+        let r = a.recognition.as_mut().unwrap();
+        r.patterns.clear();
+        r.frame = [[0.; 3], [1., 0., 0.], [0., c, c], [0., -c, c]];
+        a
+    };
+    let (old, new) = (undeclared(old), undeclared(new));
+    let s = spec(
+        json!({"feature_declarations":[{"id":"f:declared:mount","kind":"hole","faces":faces}]}),
+    );
+    let first = corrections::effective(&old, &s).unwrap();
+    let declared = |a: &Analysis| {
+        a.features
             .iter()
             .find(|f| f.id == "f:declared:mount")
+            .cloned()
             .unwrap()
-            .fingerprint
-            .axis,
-        hole.fingerprint.axis
-    );
-    let expected = first
-        .features
-        .iter()
-        .find(|f| f.id == "f:declared:mount")
-        .unwrap()
-        .parameters
-        .clone();
-    a.face_attachments.reverse();
-    let again = corrections::effective(&a, &saved(&s)).unwrap();
-    let f = again
-        .features
-        .iter()
-        .find(|f| f.id == "f:declared:mount")
-        .unwrap();
-    assert_eq!(f.parameters, expected);
+    };
+    assert_eq!(declared(&first).fingerprint.axis, hole.fingerprint.axis);
+    let bound = corrections::bind(&old, s).unwrap();
+    let again = corrections::effective(&new, &saved(&bound)).unwrap();
+    let f = declared(&again);
+    assert!(close(
+        &Value::Object(f.parameters.clone()),
+        &Value::Object(declared(&first).parameters)
+    ));
     assert_ne!(f.faces, hole.faces);
 }
 
@@ -684,7 +725,8 @@ fn published_mcp_schema_and_common_model_accept_corrections_and_refuse_bad_shape
     assert!(
         draftwright::mcp::validate(&input, &json!({"part_ref":"part","part_ref\n":"bad"})).is_err()
     );
-    let s = json!({"feature_declarations":[{"id":"f:declared:bore","kind":"hole","faces":["face:sha256:0000000000000000000000000000000000000000000000000000000000000000"]}]});
+    let s =
+        json!({"feature_declarations":[{"id":"f:declared:bore","kind":"hole","faces":["face:0"]}]});
     assert!(draftwright::mcp::validate(&input, &json!({"part_ref":"part","spec":s})).is_ok());
     for bad in [
         json!({"id":"f:declared:x","kind":"hole","faces":"face:bad"}),
@@ -718,7 +760,7 @@ fn a_missed_boss_uses_its_named_negative_end_and_the_same_height_planner() {
                 || f.bounds
                     .is_some_and(|b| (b[2] + 7.).abs() < 1e-5 && (b[5] + 7.).abs() < 1e-5)
         })
-        .map(|(i, _)| face_fingerprint(&a, i).unwrap())
+        .map(|(i, _)| format!("face:{i}"))
         .collect();
     assert_eq!(faces.len(), 2);
     let recognised = a.clone();
@@ -854,11 +896,7 @@ fn saved_declared_identity_survives_the_recogniser_learning_the_feature() {
         .find(|f| f.kind == "hole")
         .unwrap()
         .clone();
-    let faces: Vec<_> = hole
-        .faces
-        .iter()
-        .map(|&i| face_fingerprint(&native, i).unwrap())
-        .collect();
+    let faces: Vec<_> = hole.faces.iter().map(|&i| format!("face:{i}")).collect();
     let mut missed = native.clone();
     missed.features.retain(|f| f.id != hole.id);
     missed.recognition.as_mut().unwrap().patterns.clear();
@@ -941,7 +979,7 @@ fn omitting_a_void_or_pocket_cap_cannot_turn_it_into_an_open_recess() {
                         || (kind == "pocket"
                             && f.support.first().is_some_and(|z| (*z + 3.).abs() < 1e-5)))
             })
-            .map(|(i, _)| face_fingerprint(&a, i).unwrap())
+            .map(|(i, _)| format!("face:{i}"))
             .collect();
         assert_eq!(faces.len(), if kind == "pocket" { 5 } else { 4 });
         let s = spec(
@@ -978,7 +1016,7 @@ fn a_local_planar_pocket_mouth_below_a_higher_boss_is_proved_by_the_edge_graph()
                         && b[5] <= 6. + 1e-5
                 })
         })
-        .map(|(i, _)| face_fingerprint(&a, i).unwrap())
+        .map(|(i, _)| format!("face:{i}"))
         .collect();
     assert_eq!(faces.len(), 5);
     let s = spec(

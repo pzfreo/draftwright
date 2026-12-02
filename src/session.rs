@@ -1667,8 +1667,6 @@ impl Session {
             let count = self.analysis.face_attachments.len();
             let index = face.parse::<usize>().ok().filter(|&i| i < count)
                 .ok_or_else(|| Error::invalid(format!("{id:?} is not a face in this Analysis; use face:<index> with 0 <= index < {count}, or re-analyse if face evidence is absent.")))?;
-            let fingerprint =
-                crate::recognition_corrections::face_fingerprint(&self.analysis, index)?;
             return Ok(Options {
                 id: id.into(),
                 operations: vec!["add".into()],
@@ -1681,7 +1679,7 @@ impl Session {
                 scales: vec![],
                 settable: scoped_fields(BTreeMap::from([(
                     "feature_declarations".into(),
-                    serde_json::json!({"fields":[fingerprint],"forms":["add {id: f:declared:<name>, kind: hole|boss|turned_step|slot|pocket, faces: [fingerprint,…]}"]}),
+                    serde_json::json!({"fields":[format!("face:{index}")],"forms":["add {id: f:declared:<name>, kind: hole|boss|turned_step|slot|pocket, faces: [face:<index>,…]}"]}),
                 )])),
             });
         }

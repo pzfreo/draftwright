@@ -18,12 +18,12 @@ An authored group is:
 `arrangement` also accepts `grid` and `bolt_circle`. A missed feature is:
 
 ```json
-{"feature_declarations":[{"id":"f:declared:pilot","kind":"hole","faces":["face:sha256:<64 hex digits>"]}]}
+{"feature_declarations":[{"id":"f:declared:pilot","kind":"hole","faces":["face:12"]}]}
 ```
 
-Replace the placeholder with an actual face fingerprint, available through
-`recognition_corrections::face_fingerprint` or the bounded `item_options` query
-`face:<index>`. The index is a discovery address; only the fingerprint is saved.
+Name the part's faces by index, `face:<index>`, as the bounded `item_options` query
+`face:<index>` gives them. The bound Spec stores the part's quiddity fingerprints beside the
+names, so they are read as their counterparts on another file.
 The generated `renders/*-after.spec.json` files below are complete, bound examples.
 Session preview/apply/history and stateless/MCP operations share the common editor;
 declarations support `add` and whole-list `set`, and feature fields support `set`/`remove`.

@@ -150,6 +150,10 @@ pub struct Analysis {
     /// Where the features came from; absent when none were recognised.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recognition: Option<Recognition>,
+    /// quiddity's fingerprints of the part's recognition: what a Spec's face names are matched
+    /// through when it is opened on another file ([`Spec::fingerprints`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprints: Option<quiddity::Fingerprints>,
     #[serde(default)]
     pub features: Vec<Feature>,
     /// Exact trimmed-surface attachment points for recognised blends, in the part frame.
@@ -404,6 +408,11 @@ pub struct Spec {
     pub part: Option<PartChoice>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub binding: Option<Binding>,
+    /// quiddity's fingerprints of the file the Spec's face names (`face:<n>` in feature anchors
+    /// and declarations) are faces of; on another file each name is read as its counterpart
+    /// there, through quiddity's correspondence.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fingerprints: Option<quiddity::Fingerprints>,
     /// Exact retained placements written by incremental planning. Remove to re-layout.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine_pins: Option<Box<crate::incremental::EnginePins>>,
@@ -454,7 +463,7 @@ pub struct Spec {
     /// Per feature, by its ID (`f:<kind>:f<face>`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub features: BTreeMap<String, FeatureSpec>,
-    /// Features authored from stable face fingerprints; sizes are read from Analysis evidence.
+    /// Features authored on named faces; sizes are read from Analysis evidence.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub feature_declarations: Vec<crate::recognition_corrections::Declaration>,
     /// Datums and feature control frames on faces, by the side of the part's box the face is
@@ -487,6 +496,11 @@ struct SpecFields {
     pub part: Option<PartChoice>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub binding: Option<Binding>,
+    /// quiddity's fingerprints of the file the Spec's face names (`face:<n>` in feature anchors
+    /// and declarations) are faces of; on another file each name is read as its counterpart
+    /// there, through quiddity's correspondence.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fingerprints: Option<quiddity::Fingerprints>,
     /// Exact retained placements written by incremental planning. Remove to re-layout.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine_pins: Option<Box<crate::incremental::EnginePins>>,
@@ -537,7 +551,7 @@ struct SpecFields {
     /// Per feature, by its ID (`f:<kind>:f<face>`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub features: BTreeMap<String, FeatureSpec>,
-    /// Features authored from stable face fingerprints; sizes are read from Analysis evidence.
+    /// Features authored on named faces; sizes are read from Analysis evidence.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub feature_declarations: Vec<crate::recognition_corrections::Declaration>,
     /// Datums and feature control frames on faces, by the side of the part's box the face is
@@ -565,6 +579,7 @@ impl Default for SpecFields {
             schema: s.schema,
             part: s.part,
             binding: s.binding,
+            fingerprints: s.fingerprints,
             engine_pins: s.engine_pins,
             sheet: s.sheet,
             balloons: s.balloons,
@@ -638,6 +653,7 @@ impl<'de> Deserialize<'de> for Spec {
             },
             part: s.part,
             binding: s.binding,
+            fingerprints: s.fingerprints,
             engine_pins: s.engine_pins,
             sheet: s.sheet,
             balloons: s.balloons,
@@ -754,7 +770,7 @@ pub struct FeatureSpec {
     /// Shared thread and knurl callout presentation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub callouts: Option<crate::callouts::Settings>,
-    /// Stable defining-face fingerprints, filled when a correction is saved.
+    /// The defining faces, by name (`face:<n>`), filled when a correction is saved.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub anchor: Option<crate::recognition_corrections::Anchor>,
     /// Author's geometric interpretation; uses the ordinary feature planners.
@@ -810,6 +826,7 @@ impl Default for Spec {
             schema: SPEC_SCHEMA.into(),
             part: None,
             binding: None,
+            fingerprints: None,
             engine_pins: None,
             sheet: SheetSpec::default(),
             balloons: Default::default(),
@@ -2153,6 +2170,7 @@ pub(crate) fn analyse_pack_assembly(
         stock_faces: Vec::new(),
         face_accounting: None,
         recognition: None,
+        fingerprints: None,
         features: Vec::new(),
         blend_sites: BTreeMap::new(),
         radius_arcs: BTreeMap::new(),
@@ -2279,6 +2297,7 @@ fn analyse_read_part(
             })
             .collect(),
         recognition: None,
+        fingerprints: None,
         features: Vec::new(),
         blend_sites: BTreeMap::new(),
         radius_arcs: BTreeMap::new(),
@@ -2440,7 +2459,9 @@ pub fn recognise_native(part: &Part, analysis: &mut Analysis) -> Result<(), Stri
         part,
         analysis,
         &quiddity::recognition::document(&recognition, part.faces.len()),
-    )
+    )?;
+    analysis.fingerprints = Some(recognition.fingerprints);
+    Ok(())
 }
 
 /// Takes *analysis*'s features from *doc*, Rust quiddity's recognition document for *part*
@@ -7532,7 +7553,7 @@ fn plan_with_presentation(
                 unknown.join(", ")
             );
         }
-        message += "If a missed feature matches a supported type, declare it in the Spec's feature_declarations using its face fingerprints. Otherwise, add the required dimensions and review it manually.";
+        message += "If a missed feature matches a supported type, declare it in the Spec's feature_declarations on its faces (face:<n>). Otherwise, add the required dimensions and review it manually.";
         let mut refs: Vec<String> = analysis
             .unrecognised
             .iter()

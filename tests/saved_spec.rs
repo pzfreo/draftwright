@@ -280,7 +280,7 @@ fn sorted(mut v: Vec<SetAside>) -> Vec<SetAside> {
 #[test]
 fn a_stale_anchor_is_set_aside_and_a_malformed_one_refused() {
     let mut s = plate();
-    let gone = format!("face:sha256:{}", "0".repeat(64));
+    let gone = "face:99999";
     let saved = json!({
         "features": {"f:hole:f9": {"suppress": true, "anchor": {"faces": [gone]}}},
         "views": {"iso": {"omit": true}},

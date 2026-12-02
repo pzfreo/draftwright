@@ -1065,7 +1065,7 @@ fn no_hole_is_built_on_faces_a_thread_refusal_names() {
     assert!(refused[0].message.contains("inconsistent diameters"));
 
     // Declaring the feature on those faces, as the warning asks, settles it.
-    let face = draftwright::recognition_corrections::face_fingerprint(&analysis, 6).unwrap();
+    let face = "face:6";
     let spec: model::Spec = serde_json::from_value(serde_json::json!({
         "schema": model::Spec::default().schema,
         "feature_declarations": [{"id": "f:declared:thread", "kind": "hole", "faces": [face]}],

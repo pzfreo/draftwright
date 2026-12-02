@@ -42,6 +42,17 @@
         }
       ]
     },
+    "fingerprints": {
+      "description": "quiddity's fingerprints of the file whose faces the face names (face:<n>) in feature anchors and declarations are; written by the engine with them.",
+      "anyOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "sheet": {
       "$ref": "#/$defs/sheet"
     },
@@ -1961,6 +1972,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/binding"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fingerprints": {
+          "description": "quiddity's fingerprints of the file whose faces the face names (face:<n>) in feature anchors and declarations are; written by the engine with them.",
+          "anyOf": [
+            {
+              "type": "object"
             },
             {
               "type": "null"

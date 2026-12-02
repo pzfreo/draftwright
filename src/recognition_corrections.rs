@@ -93,7 +93,7 @@ fn invalid(path: &str, reason: impl std::fmt::Display) -> Invalid {
         path: None,
         also: Vec::new(),
         message: format!(
-            "{path}: {reason}; re-analyse and reattach to the current feature/face fingerprints, or {remedy}."
+            "{path}: {reason}; re-analyse and reattach to the current features and faces, or {remedy}."
         ),
         choices: Vec::new(),
     }
@@ -112,19 +112,19 @@ fn unique(values: &[String]) -> bool {
     values.iter().collect::<BTreeSet<_>>().len() == values.len()
 }
 fn face_list(path: &str, faces: &[String]) -> Result<(), Invalid> {
-    if faces.is_empty()
-        || !unique(faces)
-        || faces.iter().any(|f| {
-            !f.strip_prefix("face:sha256:")
-                .is_some_and(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
-        })
-    {
+    if faces.is_empty() || !unique(faces) || faces.iter().any(|f| face_index(f).is_none()) {
         return Err(invalid(
             path,
-            "faces must be a nonempty, unique list of face:sha256:<64 hex digits> fingerprints",
+            "faces must be a nonempty, unique list of face:<index> names",
         ));
     }
     Ok(())
+}
+/// The index a face name `face:<n>` gives, written without leading zeros.
+fn face_index(name: &str) -> Option<usize> {
+    let n = name.strip_prefix("face:")?;
+    let i = n.parse::<usize>().ok()?;
+    (i.to_string() == n).then_some(i)
 }
 /// Shape validation, also used by stateless edits before there is a part.
 pub fn check(s: &Spec) -> Result<(), Invalid> {
@@ -220,58 +220,104 @@ pub fn check(s: &Spec) -> Result<(), Invalid> {
     Ok(())
 }
 
-/// A named face's signature from existing, view-independent evidence. No B-rep rescan.
-/// Bounds, surface and support are rounded to 1e-6 mm; index and sampling order are absent.
-pub fn face_fingerprint(a: &Analysis, face: usize) -> Result<String, Invalid> {
-    let f = a.face_attachments.get(face).ok_or_else(|| {
-        invalid(
-            "face",
-            "this Analysis lacks face attachments; analyse again",
-        )
-    })?;
-    let b = f
-        .bounds
-        .ok_or_else(|| invalid("face", "the face has no finite bounds"))?;
-    let round = |v: f64| (v * 1e6).round() / 1e6 + 0.0;
-    let data = json!([
-        f.surface,
-        f.axis,
-        f.support.iter().copied().map(round).collect::<Vec<_>>(),
-        b.map(round),
-        f.normal.map(|n| n.map(round))
-    ]);
-    Ok(format!(
-        "face:sha256:{}",
-        // Invariant: Document fields and map keys have JSON representations; serialization performs no external I/O.
-        digest(&serde_json::to_vec(&data).expect("face signature"))
-    ))
+/// How a Spec's face names (`face:<n>`, in anchors and declarations) read on this part. A name
+/// is a face of the file whose quiddity fingerprints the Spec stores (`fingerprints`), or of
+/// this part when it stores none; another file's faces are matched to this part's through
+/// quiddity's correspondence.
+enum Faces {
+    /// The names are this part's faces.
+    Same(usize),
+    /// Each saved face's counterpart here, and the faces whose counterpart another equally
+    /// good alignment of a symmetric part would change (a guess, so none is taken).
+    Mapped {
+        map: Vec<Option<usize>>,
+        ambiguous: BTreeSet<usize>,
+    },
+    /// The names cannot be read here, and why.
+    Unread(String),
 }
-fn anchors(a: &Analysis, faces: &[usize]) -> Result<Anchor, Invalid> {
-    let mut faces = faces
-        .iter()
-        .map(|&f| face_fingerprint(a, f))
-        .collect::<Result<Vec<_>, _>>()?;
-    faces.sort();
+fn names_faces(s: &Spec) -> bool {
+    !s.feature_declarations.is_empty() || s.features.values().any(|f| f.anchor.is_some())
+}
+fn faces_of(a: &Analysis, s: &Spec) -> Faces {
+    let count = a.binding.face_count;
+    let same_file = s
+        .binding
+        .as_ref()
+        .is_some_and(|b| b.source_sha256 == a.binding.source_sha256);
+    let Some(saved) = &s.fingerprints else {
+        return if s.binding.is_none() || same_file || !names_faces(s) {
+            Faces::Same(count)
+        } else {
+            Faces::Unread(
+                "the Spec's face names are from another file and it stores no fingerprints to match them by"
+                    .into(),
+            )
+        };
+    };
+    if same_file {
+        return Faces::Same(count);
+    }
+    let Some(current) = &a.fingerprints else {
+        return Faces::Unread(
+            "this Analysis has no quiddity fingerprints to match the saved faces to; analyse again"
+                .into(),
+        );
+    };
+    if saved == current {
+        return Faces::Same(count);
+    }
+    match quiddity::correspond(saved, current) {
+        Ok(c) => {
+            let map = c.face_map();
+            let ambiguous = if c.verdict == quiddity::correspondence::Verdict::Unchanged {
+                BTreeSet::new()
+            } else {
+                (0..map.len())
+                    .filter(|&i| {
+                        c.alternatives
+                            .iter()
+                            .any(|alt| alt.get(i).copied().flatten() != map[i])
+                    })
+                    .collect()
+            };
+            Faces::Mapped { map, ambiguous }
+        }
+        Err(e) => Faces::Unread(format!("quiddity cannot match the saved faces: {e}")),
+    }
+}
+impl Faces {
+    fn resolve(&self, name: &str) -> Result<usize, String> {
+        // Invariant: face_list checked every name before it is resolved.
+        let i = face_index(name).expect("a checked face name");
+        match self {
+            Self::Same(count) if i < *count => Ok(i),
+            Self::Same(_) => Err(format!("this part has no face {name}")),
+            Self::Mapped { map, ambiguous } => match map.get(i).copied().flatten() {
+                Some(j) if !ambiguous.contains(&i) => Ok(j),
+                Some(_) => Err(format!(
+                    "saved face {name} has more than one counterpart in this part (ambiguous)"
+                )),
+                None => Err(format!(
+                    "saved face {name} has no counterpart in this part (missing or ambiguous)"
+                )),
+            },
+            Self::Unread(why) => Err(why.clone()),
+        }
+    }
+}
+fn anchors(faces: &[usize]) -> Result<Anchor, Invalid> {
+    let mut faces: Vec<usize> = faces.to_vec();
+    faces.sort_unstable();
+    let faces: Vec<String> = faces.iter().map(|f| format!("face:{f}")).collect();
     face_list("anchor", &faces)?;
     Ok(Anchor { faces })
 }
-fn resolve_faces(a: &Analysis, faces: &[String], path: &str) -> Result<Vec<usize>, Invalid> {
+fn resolve_faces(known: &Faces, faces: &[String], path: &str) -> Result<Vec<usize>, Invalid> {
     face_list(path, faces)?;
     let mut out = Vec::new();
     for name in faces {
-        let matches: Vec<_> = (0..a.face_attachments.len())
-            .filter(|&i| face_fingerprint(a, i).is_ok_and(|f| &f == name))
-            .collect();
-        if matches.len() != 1 {
-            return Err(invalid(
-                path,
-                format!(
-                    "face fingerprint {name} resolves to {} faces (missing or ambiguous)",
-                    matches.len()
-                ),
-            ));
-        }
-        out.push(matches[0]);
+        out.push(known.resolve(name).map_err(|why| invalid(path, why))?);
     }
     out.sort_unstable();
     Ok(out)
@@ -293,13 +339,13 @@ fn target_faces(a: &Analysis, id: &str) -> Option<Vec<usize>> {
             serde_json::from_value(marker(a)?.parameters.get("targets")?.get(id)?.clone()).ok()
         })
 }
-fn resolved_id(a: &Analysis, s: &Spec, id: &str) -> Result<String, Invalid> {
+fn resolved_id(a: &Analysis, s: &Spec, known: &Faces, id: &str) -> Result<String, Invalid> {
     let path = format!("features/{id}");
     if let Some(anchor) = s.features.get(id).and_then(|f| f.anchor.as_ref()) {
         // A malformed anchor is the Spec's error; faces the part no longer has (or no longer
         // tells apart) are a stale entry, named by its path.
         face_list(&path, &anchor.faces)?;
-        let faces = resolve_faces(a, &anchor.faces, &path).map_err(|e| e.at("features", id))?;
+        let faces = resolve_faces(known, &anchor.faces, &path).map_err(|e| e.at("features", id))?;
         let mut candidates: Vec<_> = a
             .features
             .iter()
@@ -429,10 +475,11 @@ pub(crate) fn group_holds(a: &Analysis, s: &Spec, id: &str) -> bool {
     if p.members.iter().any(|m| m.starts_with("f:declared:")) {
         return true;
     }
+    let known = faces_of(a, s);
     let Ok(members) = p
         .members
         .iter()
-        .map(|m| resolved_id(a, s, m))
+        .map(|m| resolved_id(a, s, &known, m))
         .collect::<Result<Vec<_>, _>>()
     else {
         return true;
@@ -471,10 +518,11 @@ pub fn bind(a: &Analysis, s: Spec) -> Result<Spec, Invalid> {
     );
     // Every feature the part does not have is refused at once (the first, and the rest as
     // `also`), so a saved Spec's stale entries are found by one plan.
+    let known = faces_of(a, &s);
     let mut refused = Vec::new();
     let mut resolved_ids = Vec::new();
     for id in ids {
-        match resolved_id(a, &s, &id) {
+        match resolved_id(a, &s, &known, &id) {
             Ok(resolved) => resolved_ids.push((id, resolved)),
             Err(e) => refused.push(refused_entry(&s, &id, e)),
         }
@@ -490,10 +538,23 @@ pub fn bind(a: &Analysis, s: Spec) -> Result<Spec, Invalid> {
         let entry = out.features.entry(id).or_default();
         if entry.anchor.is_none() {
             entry.anchor = Some(anchors(
-                a,
                 // Invariant: resolved_id refuses unless the id resolves to an existing feature or pattern.
                 &target_faces(a, &resolved).expect("resolved target"),
             )?);
+        }
+    }
+    // Saved names of another file's faces are written as this part's, beside its fingerprints.
+    if !matches!(known, Faces::Same(_)) {
+        for f in out.features.values_mut() {
+            if let Some(anchor) = &mut f.anchor
+                && let Ok(faces) = resolve_faces(&known, &anchor.faces, "anchor")
+            {
+                *anchor = anchors(&faces)?;
+            }
+        }
+        for d in &mut out.feature_declarations {
+            let path = format!("feature_declarations/{}", d.id);
+            d.faces = anchors(&resolve_faces(&known, &d.faces, &path)?)?.faces;
         }
     }
     if out
@@ -533,6 +594,12 @@ pub fn bind(a: &Analysis, s: Spec) -> Result<Spec, Invalid> {
                 "this correction Spec also contains unanchored revision-specific edits; reattach those edits before applying to another revision",
             ));
         }
+        out.binding = Some(a.binding.clone());
+    }
+    if names_faces(&out)
+        && let Some(current) = &a.fingerprints
+    {
+        out.fingerprints = Some(current.clone());
         out.binding = Some(a.binding.clone());
     }
     if !renamed.is_empty() {
@@ -1481,13 +1548,14 @@ pub fn effective<'a>(a: &'a Analysis, s: &Spec) -> Result<Cow<'a, Analysis>, Inv
             "apply changed corrections to the original Analysis",
         ));
     }
+    let known = faces_of(a, s);
     let mut out = a.clone();
     let mut targets = Map::new();
     // Resolve all original identities before any mutation. This also makes action order irrelevant.
     let mut resolved = BTreeMap::new();
     for (id, f) in &s.features {
         if authored(f) && f.pattern.is_none() {
-            let actual = resolved_id(a, s, id)?;
+            let actual = resolved_id(a, s, &known, id)?;
             // Invariant: resolved_id refuses absent features and patterns before target_faces is called.
             targets.insert(id.clone(), json!(target_faces(a, &actual).unwrap()));
             resolved.insert(id.clone(), actual);
@@ -1495,7 +1563,8 @@ pub fn effective<'a>(a: &'a Analysis, s: &Spec) -> Result<Cow<'a, Analysis>, Inv
         if let Some(p) = &f.pattern {
             for m in &p.members {
                 if !m.starts_with("f:declared:") {
-                    let actual = resolved_id(a, s, m).map_err(|e| refused_entry(s, m, e))?;
+                    let actual =
+                        resolved_id(a, s, &known, m).map_err(|e| refused_entry(s, m, e))?;
                     // Invariant: resolved_id refuses absent features and patterns before target_faces is called.
                     targets.insert(m.clone(), json!(target_faces(a, &actual).unwrap()));
                     resolved.insert(m.clone(), actual);
@@ -1623,7 +1692,7 @@ pub fn effective<'a>(a: &'a Analysis, s: &Spec) -> Result<Cow<'a, Analysis>, Inv
         if out.features.iter().any(|f| f.id == d.id) {
             return Err(invalid(&d.id, "declaration id already exists"));
         }
-        let faces = resolve_faces(a, &d.faces, &format!("feature_declarations/{}", d.id))?;
+        let faces = resolve_faces(&known, &d.faces, &format!("feature_declarations/{}", d.id))?;
         let mut declared = derive(a, &d.id, d.kind, faces)?;
         let overlaps: Vec<_> = out
             .features
