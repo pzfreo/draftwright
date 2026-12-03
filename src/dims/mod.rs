@@ -84,6 +84,9 @@ pub mod gdt;
 mod grooves;
 pub(crate) mod hole_marks;
 mod holes;
+// Built only by its tests until a drawing uses quiddity's plan (quiddity#462).
+#[cfg(test)]
+mod quiddity_plan;
 pub(crate) mod size_datums;
 pub(crate) use holes::{grid_lattice, opening_relative, toward_viewer};
 pub(crate) mod inspection;
