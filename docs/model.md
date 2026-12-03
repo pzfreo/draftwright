@@ -86,7 +86,10 @@ edited.
   (absent when the document does not carry the family at all). Empty, and left out, for Python
   quiddity's JSON, which the bridge reads in full; for Rust quiddity's recognition
   (`model::analyse_native`, the command line's default) the families its document has that
-  `bridge::native` does not read. Unified recesses and
+  `bridge::native` does not read, and the records it leaves out because another of their family
+  has the same faces and nothing tells them apart, with any hole pattern of a left-out hole
+  (#589). `left_out` lists the faces of each such group (absent when there are none; #593), and
+  the warning names them. Unified recesses and
   their patterns are represented by recognition/3. `plan` reports unread families as one
   `features_not_recognised` warning naming the affected geometry and suggesting
   `feature_declarations` for supported missed features. Unknown occurrence counts are stated

@@ -499,6 +499,7 @@ fn recognition_warning_describes_the_part_and_retains_developer_provenance() {
     a.unrecognised = vec![model::Unrecognised {
         family: "freeform_surfaces".into(),
         records: Some(2),
+        left_out: Vec::new(),
     }];
     let plan = model::plan(&a, &Spec::default()).unwrap();
     let p = plan

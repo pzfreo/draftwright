@@ -375,6 +375,11 @@ pub struct Unrecognised {
     /// document does not carry the family at all, so whether the part has any is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub records: Option<usize>,
+    /// The faces of each group of its records left out because they are on the same faces and
+    /// nothing tells them apart (#589, #593); those records are counted in `records`. Absent
+    /// when none is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<Vec<usize>>,
 }
 
 /// A horizontal face level's support: its height and the extents of its faces, mm.
@@ -2512,9 +2517,15 @@ pub fn recognise_document(
     }) {
         *counts.entry(r.family.as_str()).or_default() += 1;
     }
-    // Records left out because another of their family has the same faces (#589).
-    for family in &read.unread {
+    // Records left out because another of their family has the same faces (#589), and the
+    // faces of each such group (#593).
+    let mut left_out = BTreeMap::<&str, Vec<Vec<usize>>>::new();
+    for (family, faces) in &read.unread {
         *counts.entry(family.as_str()).or_default() += 1;
+        let groups = left_out.entry(family.as_str()).or_default();
+        if !groups.contains(faces) {
+            groups.push(faces.clone());
+        }
     }
     let mut unrecognised: Vec<Unrecognised> = NOT_IN_NATIVE_DOCUMENT
         .iter()
@@ -2522,11 +2533,13 @@ pub fn recognise_document(
         .map(|f| Unrecognised {
             family: f.to_string(),
             records: None,
+            left_out: Vec::new(),
         })
         .collect();
     unrecognised.extend(counts.into_iter().map(|(f, n)| Unrecognised {
         family: f.to_string(),
         records: Some(n),
+        left_out: left_out.remove(f).unwrap_or_default(),
     }));
     analysis.unrecognised = unrecognised;
     analysis.face_accounting = doc
@@ -7587,6 +7600,36 @@ fn plan_with_presentation(
             message = format!(
                 "Unrecognised features on this part: {}. {consequence} not dimensioned, sectioned or checked. ",
                 known.join(", ")
+            );
+        }
+        // Records left out because they share their faces and nothing tells them apart (#593).
+        let left_out: Vec<String> = analysis
+            .unrecognised
+            .iter()
+            .filter(|u| !u.left_out.is_empty())
+            .map(|u| {
+                let groups: Vec<String> = u
+                    .left_out
+                    .iter()
+                    .map(|faces| {
+                        faces
+                            .iter()
+                            .map(|f| format!("face:{f}"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                    .collect();
+                format!(
+                    "{} on {}",
+                    u.family.replace('_', " "),
+                    groups.join(" and on ")
+                )
+            })
+            .collect();
+        if !left_out.is_empty() {
+            message += &format!(
+                "Left out because two of a kind share their faces and nothing tells them apart, with any pattern one of them belongs to: {}. ",
+                left_out.join("; ")
             );
         }
         if !unknown.is_empty() {

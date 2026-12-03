@@ -749,10 +749,11 @@ pub struct Native {
     pub features: Vec<Feature>,
     pub evidence: Vec<super::Record>,
     pub refusals: Vec<super::Record>,
-    /// The family of each record left out because another of its family has the same faces and
-    /// nothing else tells them apart (#589): neither has an ID of its own, so both are left out
-    /// and counted as unrecognised rather than refusing the part.
-    pub unread: Vec<String>,
+    /// The family and faces of each record left out because another of its family has the same
+    /// faces and nothing else tells them apart (#589): neither has an ID of its own, so both are
+    /// left out and reported as unrecognised, with their faces (#593), rather than refusing the
+    /// part.
+    pub unread: Vec<(String, Vec<usize>)>,
 }
 
 /// Runs Rust quiddity's recognition on *part* and reads the families of [`READ`].
@@ -919,10 +920,13 @@ pub fn read(part: &Part, doc: &RecognitionDocument) -> Result<Native, String> {
                     .collect::<Result<Vec<Map<String, Value>>, String>>()?,
                 _ => return Err(format!("{} has no member holes", r.id)),
             };
-            Ok(QHolePattern {
-                holes: members,
-                rest,
-            })
+            Ok((
+                QHolePattern {
+                    holes: members,
+                    rest,
+                },
+                r.faces.clone(),
+            ))
         })
         .collect::<Result<Vec<_>, String>>()?;
 
@@ -945,9 +949,9 @@ pub fn read(part: &Part, doc: &RecognitionDocument) -> Result<Native, String> {
     let (holes, refused): (Vec<_>, Vec<_>) = holes
         .into_iter()
         .partition(|r| !r.faces.iter().any(|f| threaded.contains(f)));
-    let qs: Vec<QHolePattern> = qs
+    let qs: Vec<(QHolePattern, Vec<usize>)> = qs
         .into_iter()
-        .filter(|q| {
+        .filter(|(q, _)| {
             !q.holes
                 .iter()
                 .any(|h| refused.iter().any(|r| at(&r.parameters) == at(h)))
@@ -959,17 +963,23 @@ pub fn read(part: &Part, doc: &RecognitionDocument) -> Result<Native, String> {
     let mut holes = holes;
     holes.sort_by(|a, b| a.faces.cmp(&b.faces));
     let twins = take_twins(&mut holes, |r| r.faces.clone(), |_| false);
-    let mut unread: Vec<String> = twins.iter().map(|r| r.family.clone()).collect();
-    let keys: Vec<Vec<String>> = qs.iter().map(|q| members_key(q, at)).collect();
-    let (qs, left): (Vec<_>, Vec<_>) = qs.into_iter().zip(&keys).partition(|(q, key)| {
+    let mut unread: Vec<(String, Vec<usize>)> = twins
+        .iter()
+        .map(|r| (r.family.clone(), r.faces.clone()))
+        .collect();
+    let keys: Vec<Vec<String>> = qs.iter().map(|(q, _)| members_key(q, at)).collect();
+    let (qs, left): (Vec<_>, Vec<_>) = qs.into_iter().zip(&keys).partition(|((q, _), key)| {
         keys.iter().filter(|k| k == key).count() == 1
             && !q
                 .holes
                 .iter()
                 .any(|h| twins.iter().any(|r| at(&r.parameters) == at(h)))
     });
-    let qs: Vec<QHolePattern> = qs.into_iter().map(|(q, _)| q).collect();
-    unread.extend(left.iter().map(|_| "hole_patterns".to_string()));
+    let qs: Vec<QHolePattern> = qs.into_iter().map(|((q, _), _)| q).collect();
+    unread.extend(
+        left.into_iter()
+            .map(|((_, faces), _)| ("hole_patterns".to_string(), faces)),
+    );
 
     let mut features = Vec::new();
     for r in holes {
@@ -1024,7 +1034,7 @@ pub fn read(part: &Part, doc: &RecognitionDocument) -> Result<Native, String> {
                     .all(|w| cmp_extent(w[0], w[1]) != std::cmp::Ordering::Equal)
         },
     );
-    unread.extend(twins.into_iter().map(|(family, _)| family));
+    unread.extend(twins.into_iter().map(|(family, f)| (family, f.faces)));
     let mut others: Vec<Feature> = others.into_iter().map(|(_, f)| f).collect();
     let mut n = 0;
     for i in 0..others.len() {
