@@ -279,7 +279,17 @@ fn carrier_box(plan: &Plan, id: &str, obs: &[Obstacle]) -> Option<Box2> {
                     .position(|r| r.first() == Some(&t.rows[i].tag))?;
                 let p = block.placed.as_ref()?;
                 let y = p.cells[3] - row as f64 * crate::tables::ROW;
-                return Some([p.cells[0], y - crate::tables::ROW, p.cells[2], y]);
+                // A far-step row's continuation line is part of the row (#586).
+                let lines = 1 + block.rows[row + 1..]
+                    .iter()
+                    .take_while(|r| crate::hole_table::continues(r))
+                    .count();
+                return Some([
+                    p.cells[0],
+                    y - lines as f64 * crate::tables::ROW,
+                    p.cells[2],
+                    y,
+                ]);
             }
         }
     }
@@ -925,6 +935,63 @@ pub(crate) fn place(analysis: &Analysis, plan: &mut Plan, r: &Record, c: &mut Ch
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_far_step_rows_carrier_box_covers_its_continuation_line() {
+        let (_, a) = crate::model::analyse_native_bytes(
+            "datum.step",
+            include_bytes!("../../tests/fixtures/parts/editor_pmi.step"),
+        )
+        .unwrap();
+        let mut plan = crate::model::plan_recovered(&a, &crate::model::Spec::default()).unwrap();
+        let row = |tag: &str, size: &str| crate::hole_table::HoleRow {
+            tag: tag.into(),
+            tag_id: None,
+            feature: format!("f:{tag}"),
+            cells: [tag, size, "1", "2", "3 / +Z"].map(String::from).to_vec(),
+            measurements: Vec::new(),
+        };
+        let rows = vec![
+            row("A1", "⌀6 THRU ⌴ ⌀10 ↧ 4 ⌴ ⌀8 ↧ 2 FAR SIDE"),
+            row("A2", "⌀6 THRU"),
+        ];
+        let mut lines = vec![vec![String::new(); 5], vec!["TAG".to_string(); 5]];
+        lines.extend(
+            rows.iter()
+                .flat_map(|r| crate::hole_table::row_lines(&r.cells)),
+        );
+        let placed = crate::tables::lay(&lines, &[10.0; 5], [100.0, 50.0]);
+        plan.hole_tables.push(crate::hole_table::HoleTable {
+            sheet: 1,
+            id: "t".into(),
+            view: Some("v:plan".into()),
+            origin: None,
+            pcd: None,
+            covered: Vec::new(),
+            rows,
+            row_order_before: Vec::new(),
+            default: true,
+            basis: String::new(),
+            state: crate::items::State::Shown,
+            blocks: vec![crate::tables::PlannedTable {
+                sheet: 1,
+                id: "t".into(),
+                rows: lines,
+                row_claims: Vec::new(),
+                default: true,
+                basis: String::new(),
+                state: crate::items::State::Shown,
+                placed: Some(placed),
+            }],
+        });
+        let row = crate::tables::ROW;
+        let top = 50.0 + 5.0 * row;
+        // A1 prints on two lines below the two header rows; A2 on one below them.
+        let a1 = carrier_box(&plan, "t/A1", &[]).unwrap();
+        assert_eq!([a1[1], a1[3]], [top - 4.0 * row, top - 2.0 * row]);
+        let a2 = carrier_box(&plan, "t/A2", &[]).unwrap();
+        assert_eq!([a2[1], a2[3]], [top - 5.0 * row, top - 4.0 * row]);
+    }
     #[test]
     fn a_number_ring_fits_the_enclosed_lane_beside_a_datum() {
         let (_, a) = crate::model::analyse_native_bytes(

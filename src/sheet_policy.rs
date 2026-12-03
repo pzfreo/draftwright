@@ -1405,10 +1405,12 @@ fn select_scales_full(
     // which can cost the drawing its paper or scale (#586). Where a single-sheet repack onto
     // smaller paper found the views' blocks too wide for their rows, select again with them
     // charged for that width. The narrowed drawing is kept only where its narrower blocks
-    // decide the sheet: they win smaller paper or a larger scale, or fit the views on paper
-    // where the wide blocks did not. A drawing whose sheet no width decides is unchanged.
+    // decide the sheet: they win smaller paper or a larger scale. A drawing whose sheet no
+    // width decides is unchanged.
+    let page = |size: &str| spec.pages().iter().position(|q| q.0 == size);
+    let smaller = |size: &str| page(size) < page(&selected.sheet.size);
     if crate::planning::narrowing()
-        || rows.values().all(|n| n[1] == 0)
+        || !rows.iter().any(|(size, n)| n[1] > 0 && smaller(size))
         || !automatic(spec)
         || !widened_blocks(&selected)
         || spec
@@ -1418,23 +1420,21 @@ fn select_scales_full(
     {
         return Ok(selected);
     }
-    let (narrowed, narrow_rows) = crate::planning::watch_rows(|| {
-        crate::planning::narrow_blocks(|| {
-            select_scales_widths(analysis, spec, maximise, &mut ForcedTrials::default())
-        })
+    let narrowed = crate::planning::narrow_blocks(|| {
+        select_scales_widths(analysis, spec, maximise, &mut ForcedTrials::default())
     });
-    let page = |p: &Plan| spec.pages().iter().position(|q| q.0 == p.sheet.size);
-    let rank = |p: &Plan| (page(p), std::cmp::Reverse(p.sheet.scale_factor.to_bits()));
-    let fits = narrow_rows
-        .iter()
-        .any(|(size, n)| n[0] > rows.get(size).map_or(0, |w| w[0]));
+    let rank = |p: &Plan| {
+        (
+            page(&p.sheet.size),
+            std::cmp::Reverse(p.sheet.scale_factor.to_bits()),
+        )
+    };
     match narrowed {
         Ok(narrowed)
             if narrowed.sheets.len() <= selected.sheets.len()
                 && model::findings(&narrowed).hard <= model::findings(&selected).hard
                 && no_new_problems(&narrowed, &selected)
-                && (rank(&narrowed) < rank(&selected)
-                    || (fits && rank(&narrowed) == rank(&selected))) =>
+                && rank(&narrowed) < rank(&selected) =>
         {
             Ok(narrowed)
         }
