@@ -749,6 +749,10 @@ pub struct Native {
     pub features: Vec<Feature>,
     pub evidence: Vec<super::Record>,
     pub refusals: Vec<super::Record>,
+    /// The family of each record left out because another of its family has the same faces and
+    /// nothing else tells them apart (#589): neither has an ID of its own, so both are left out
+    /// and counted as unrecognised rather than refusing the part.
+    pub unread: Vec<String>,
 }
 
 /// Runs Rust quiddity's recognition on *part* and reads the families of [`READ`].
@@ -949,6 +953,23 @@ pub fn read(part: &Part, doc: &RecognitionDocument) -> Result<Native, String> {
                 .any(|h| refused.iter().any(|r| at(&r.parameters) == at(h)))
         })
         .collect();
+    // Two holes on the same faces have no ID apart: both are left out and counted as
+    // unrecognised (#589), with any pattern either belongs to, rather than refusing the part.
+    // So are two patterns of the same holes, which have the same faces.
+    let mut holes = holes;
+    holes.sort_by(|a, b| a.faces.cmp(&b.faces));
+    let twins = take_twins(&mut holes, |r| r.faces.clone(), |_| false);
+    let mut unread: Vec<String> = twins.iter().map(|r| r.family.clone()).collect();
+    let keys: Vec<Vec<String>> = qs.iter().map(|q| members_key(q, at)).collect();
+    let (qs, left): (Vec<_>, Vec<_>) = qs.into_iter().zip(&keys).partition(|(q, key)| {
+        keys.iter().filter(|k| k == key).count() == 1
+            && !q
+                .holes
+                .iter()
+                .any(|h| twins.iter().any(|r| at(&r.parameters) == at(h)))
+    });
+    let qs: Vec<QHolePattern> = qs.into_iter().map(|(q, _)| q).collect();
+    unread.extend(left.iter().map(|_| "hole_patterns".to_string()));
 
     let mut features = Vec::new();
     for r in holes {
@@ -974,12 +995,6 @@ pub fn read(part: &Part, doc: &RecognitionDocument) -> Result<Native, String> {
         });
     }
     features.sort_by(|a, b| a.faces.cmp(&b.faces));
-    if let Some(w) = features.windows(2).find(|w| w[0].faces == w[1].faces) {
-        return Err(format!(
-            "quiddity reports two holes on faces {:?}; they cannot be told apart",
-            w[0].faces
-        ));
-    }
     for (n, f) in features.iter_mut().enumerate() {
         f.id = format!("f:hole:{}", n + 1);
     }
@@ -987,18 +1002,30 @@ pub fn read(part: &Part, doc: &RecognitionDocument) -> Result<Native, String> {
 
     let mut others = others
         .into_iter()
-        .map(|r| feature(part, &qs, r))
+        .map(|r| feature(part, &qs, r).map(|f| (r.family.clone(), f)))
         .collect::<Result<Vec<_>, String>>()?;
-    others.sort_by(|a, b| (&a.kind, &a.faces).cmp(&(&b.kind, &b.faces)));
-    if let Some(w) = others
-        .windows(2)
-        .find(|w| w[0].kind == w[1].kind && w[0].faces == w[1].faces)
-    {
-        return Err(format!(
-            "quiddity reports two {}s on faces {:?}; they cannot be told apart",
-            w[0].kind, w[0].faces
-        ));
-    }
+    // Two of one kind on the same faces are told apart by their extents along the axis, where
+    // both have one (a hub face carrying a turned step above and below a rim, #589), lowest
+    // first; their IDs follow that order. Two that nothing tells apart have no ID apart: both
+    // are left out and counted as unrecognised, rather than refusing the part.
+    others.sort_by(|(_, a), (_, b)| {
+        (&a.kind, &a.faces)
+            .cmp(&(&b.kind, &b.faces))
+            .then_with(|| cmp_extent(extent(a), extent(b)))
+    });
+    let twins = take_twins(
+        &mut others,
+        |(_, f)| (f.kind.clone(), f.faces.clone()),
+        |run| {
+            let extents: Vec<_> = run.iter().map(|(_, f)| extent(f)).collect();
+            extents.iter().all(Option::is_some)
+                && extents
+                    .windows(2)
+                    .all(|w| cmp_extent(w[0], w[1]) != std::cmp::Ordering::Equal)
+        },
+    );
+    unread.extend(twins.into_iter().map(|(family, _)| family));
+    let mut others: Vec<Feature> = others.into_iter().map(|(_, f)| f).collect();
     let mut n = 0;
     for i in 0..others.len() {
         n = if i > 0 && others[i - 1].kind == others[i].kind {
@@ -1038,7 +1065,62 @@ pub fn read(part: &Part, doc: &RecognitionDocument) -> Result<Native, String> {
         features: others,
         evidence,
         refusals,
+        unread,
     })
+}
+
+/// A record's extent along its axis, `lo` to `hi`, when it states one.
+fn extent(f: &Feature) -> Option<(f64, f64)> {
+    let get = |k: &str| f.parameters.get(k).and_then(Value::as_f64);
+    Some((get("lo")?, get("hi")?))
+}
+
+/// Orders extents by `lo`, then `hi`; none before any.
+fn cmp_extent(a: Option<(f64, f64)>, b: Option<(f64, f64)>) -> std::cmp::Ordering {
+    match (a, b) {
+        (Some(a), Some(b)) => a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)),
+        (a, b) => a.is_some().cmp(&b.is_some()),
+    }
+}
+
+/// Removes from *items*, sorted so that items of one *key* are adjacent, each run of two or
+/// more of one key that *apart* does not tell apart, and returns them in order.
+fn take_twins<T, K: PartialEq>(
+    items: &mut Vec<T>,
+    key: impl Fn(&T) -> K,
+    apart: impl Fn(&[T]) -> bool,
+) -> Vec<T> {
+    let mut kept = Vec::new();
+    let mut twins = Vec::new();
+    let mut rest = std::mem::take(items).into_iter().peekable();
+    while let Some(first) = rest.next() {
+        let k = key(&first);
+        let mut run = vec![first];
+        while let Some(next) = rest.next_if(|next| key(next) == k) {
+            run.push(next);
+        }
+        if run.len() > 1 && !apart(&run) {
+            twins.extend(run);
+        } else {
+            kept.extend(run);
+        }
+    }
+    *items = kept;
+    twins
+}
+
+/// A hole pattern's members, each by its location and diameter, sorted.
+fn members_key(
+    q: &QHolePattern,
+    at: impl Fn(&Map<String, Value>) -> (Option<Value>, Option<Value>),
+) -> Vec<String> {
+    let mut key: Vec<String> = q
+        .holes
+        .iter()
+        .map(|h| serde_json::to_string(&at(h)).expect("JSON values serialise"))
+        .collect();
+    key.sort();
+    key
 }
 
 /// A feature of one of the families after holes and hole patterns in [`READ`], without its ID:

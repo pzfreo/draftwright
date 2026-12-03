@@ -2512,6 +2512,10 @@ pub fn recognise_document(
     }) {
         *counts.entry(r.family.as_str()).or_default() += 1;
     }
+    // Records left out because another of their family has the same faces (#589).
+    for family in &read.unread {
+        *counts.entry(family.as_str()).or_default() += 1;
+    }
     let mut unrecognised: Vec<Unrecognised> = NOT_IN_NATIVE_DOCUMENT
         .iter()
         .filter(|f| !native::READ.contains(f) && !counts.contains_key(*f))

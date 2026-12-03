@@ -6,6 +6,16 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- A part whose one face carries two features of one kind no longer refuses the whole drawing
+  (#589). Two turned steps on the same face, as on a handwheel's hub above and below its rim, are
+  told apart by their extents along the axis: both are drawn, with IDs in that order
+  (`f:turned_step:f<n>_0` below, `_1` above). Two features of one kind on the same faces that
+  nothing tells apart (and two holes, or two hole patterns of the same holes) are left out and
+  reported as unrecognised (`features_not_recognised`, by family and count), with any pattern
+  a left-out hole belongs to. A Spec entry naming a left-out feature is refused as unknown, with
+  the current IDs to choose from; carried to a revision, an entry on one of two steps on the
+  same face is held as ambiguous for a decision, not guessed.
+
 - Draftwright's copies of what quiddity and haecceity 0.7.0 own are deleted where they publish
   the function. A face in a saved feature anchor or declaration is named `face:<n>`, and a Spec
   that names faces stores the quiddity fingerprints of its file (`fingerprints`); opened on

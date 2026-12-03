@@ -137,11 +137,6 @@ fn the_reader_refuses_what_it_does_not_know() {
     let e = refused(&|d| d.records[0].faces = vec![10]);
     assert!(e.contains("names face 10"), "{e}");
     let e = refused(&|d| {
-        let faces = d.records[1].faces.clone();
-        d.records[0].faces = faces;
-    });
-    assert!(e.contains("cannot be told apart"), "{e}");
-    let e = refused(&|d| {
         let last = d.records.len() - 1;
         d.records[last].parameters.remove("holes");
     });
@@ -229,11 +224,17 @@ fn the_reader_refuses_a_record_without_what_draftwright_reads() {
             .insert("axis".into(), "w".into());
     });
     assert!(e.contains("'s axis is \"w\", not Axis"), "{e}");
-    let e = refused(&|d| {
-        let faces = d.records[fillet + 1].faces.clone();
-        d.records[fillet].faces = faces;
-    });
-    assert!(e.contains("two fillets on faces [2]"), "{e}");
+    // Two fillets on the same faces are not refused (#589): they are left out and counted.
+    let mut d = doc.clone();
+    let faces = d.records[fillet + 1].faces.clone();
+    d.records[fillet].faces = faces.clone();
+    let n = native::read(&part, &d).unwrap();
+    assert!(
+        !n.features
+            .iter()
+            .any(|f| f.kind == "fillet" && f.faces == faces)
+    );
+    assert_eq!(n.unread, ["fillets", "fillets"]);
     let e = refused(&|d| d.records[fillet].faces.clear());
     assert!(e.contains("has no ascending faces"), "{e}");
 }
@@ -1220,4 +1221,173 @@ fn threaded_connector_109s_framed_records_are_read_in_file_coordinates() {
             serde_json::json!([0.0, 0.0, 0.0])
         );
     }
+}
+
+/// The (first) set of faces that carries more than one feature of *kind*, and those features.
+fn sharing<'a>(features: &'a [Feature], kind: &str) -> Vec<&'a Feature> {
+    let of_kind: Vec<&Feature> = features.iter().filter(|f| f.kind == kind).collect();
+    of_kind
+        .iter()
+        .find(|f| of_kind.iter().filter(|g| g.faces == f.faces).count() > 1)
+        .map(|f| {
+            of_kind
+                .iter()
+                .copied()
+                .filter(|g| g.faces == f.faces)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A hub whose one outside face carries a turned step below a rim and another above it
+/// (`hub_rim_steps.step`, built the way a handwheel is, #589). Before #589 the whole part was
+/// refused ("quiddity reports two turned_steps on faces [..]; they cannot be told apart"). The
+/// two are told apart by their extents along the axis: both are read, with IDs in that order,
+/// and both are drawn.
+#[test]
+fn two_turned_steps_on_one_face_are_told_apart_by_their_extents() {
+    let (part, doc) = document("hub_rim_steps");
+    let n = native::read(&part, &doc).unwrap();
+    assert!(n.unread.is_empty(), "{:?}", n.unread);
+    let steps = sharing(&n.features, "turned_step");
+    assert_eq!(steps.len(), 2, "{:?}", n.features);
+    let lo = |f: &Feature| f.parameters["lo"].as_f64().unwrap();
+    let hi = |f: &Feature| f.parameters["hi"].as_f64().unwrap();
+    // Below the rim, then above it: the IDs follow the extents.
+    assert!(hi(steps[0]) <= lo(steps[1]) + 1e-6, "{steps:?}");
+    let anchor = steps[0].id.trim_end_matches("_0");
+    assert_eq!(steps[0].id, format!("{anchor}_0"));
+    assert_eq!(steps[1].id, format!("{anchor}_1"));
+    for f in &steps {
+        assert!(
+            (f.parameters["diameter"].as_f64().unwrap() - 30.0).abs() < 1e-6,
+            "{f:?}"
+        );
+    }
+    // The same IDs from the same file, whatever order quiddity lists the records in.
+    let mut reversed = doc.clone();
+    reversed.records.reverse();
+    let again = native::read(&part, &reversed).unwrap();
+    let ids = |n: &native::Native| {
+        let mut ids: Vec<_> = sharing(&n.features, "turned_step")
+            .iter()
+            .map(|f| (f.id.clone(), lo(f)))
+            .collect();
+        ids.sort_by(|a, b| a.0.cmp(&b.0));
+        ids
+    };
+    assert_eq!(ids(&again), ids(&n));
+
+    // The drawing states both: each step's diameter, and each step's length, given or covered.
+    let (_, mut a) = model::analyse(&fixture("parts/hub_rim_steps.step")).unwrap();
+    model::recognise_document(&part, &mut a, &doc).unwrap();
+    let plan = model::plan(&a, &model::Spec::default()).unwrap();
+    for f in &steps {
+        for parameter in ["step.diameter", "step.length"] {
+            let stated = plan.dimensions.iter().any(|d| {
+                d.measurements
+                    .iter()
+                    .any(|m| m.feature == f.id && m.parameter == parameter)
+            });
+            let covered = plan
+                .omitted
+                .iter()
+                .any(|o| o.id == format!("d:{}/{parameter}", f.id));
+            assert!(stated || covered, "{} {parameter}", f.id);
+        }
+    }
+    // Nothing of the steps is left out (the spokes' circular pattern is another matter).
+    assert!(
+        !plan
+            .problems
+            .iter()
+            .any(|p| p.code == "features_not_recognised" && p.message.contains("turned step")),
+        "{:?}",
+        plan.problems
+    );
+}
+
+/// Two turned steps on the same faces that their extents do not tell apart have no ID apart:
+/// both are left out and counted as unrecognised, and the plan says so, rather than refusing
+/// the part (#589).
+#[test]
+fn turned_steps_nothing_tells_apart_are_left_out_and_counted() {
+    let (part, mut doc) = document("hub_rim_steps");
+    let n = native::read(&part, &doc).unwrap();
+    let faces = sharing(&n.features, "turned_step")[0].faces.clone();
+    let twins: Vec<usize> = (0..doc.records.len())
+        .filter(|&i| doc.records[i].family == "turned_steps" && doc.records[i].faces == faces)
+        .collect();
+    assert_eq!(twins.len(), 2);
+    let first = doc.records[twins[0]].parameters.clone();
+    for k in ["lo", "hi"] {
+        doc.records[twins[1]]
+            .parameters
+            .insert(k.into(), first[k].clone());
+    }
+    let n = native::read(&part, &doc).unwrap();
+    assert!(sharing(&n.features, "turned_step").is_empty());
+    assert!(!n.features.iter().any(|f| f.faces == faces));
+    assert_eq!(n.unread, ["turned_steps", "turned_steps"]);
+
+    let (_, mut a) = model::analyse(&fixture("parts/hub_rim_steps.step")).unwrap();
+    model::recognise_document(&part, &mut a, &doc).unwrap();
+    let plan = model::plan(&a, &model::Spec::default()).unwrap();
+    let p = plan
+        .problems
+        .iter()
+        .find(|p| p.code == "features_not_recognised")
+        .expect("the left-out steps are reported");
+    assert!(p.message.contains("2 turned steps"), "{}", p.message);
+}
+
+/// Two holes on the same faces have no ID apart: both are left out, with the pattern they belong
+/// to, and counted as unrecognised, rather than refusing the part (#589).
+#[test]
+fn holes_on_the_same_faces_are_left_out_with_their_pattern_and_counted() {
+    let (part, mut doc) = document("plate");
+    let n = native::read(&part, &doc).unwrap();
+    assert_eq!((n.holes.len(), n.patterns.len()), (4, 1));
+    let holes: Vec<usize> = (0..doc.records.len())
+        .filter(|&i| doc.records[i].family == "holes")
+        .collect();
+    let faces = doc.records[holes[1]].faces.clone();
+    doc.records[holes[0]].faces = faces.clone();
+    let n = native::read(&part, &doc).unwrap();
+    assert_eq!(n.holes.len(), 2, "{:?}", n.holes);
+    assert!(!n.holes.iter().any(|f| f.faces == faces));
+    assert!(n.patterns.is_empty(), "{:?}", n.patterns);
+    assert_eq!(n.unread, ["holes", "holes", "hole_patterns"]);
+
+    let (_, mut a) = model::analyse(&fixture("parts/plate.step")).unwrap();
+    model::recognise_document(&part, &mut a, &doc).unwrap();
+    let plan = model::plan(&a, &model::Spec::default()).unwrap();
+    let p = plan
+        .problems
+        .iter()
+        .find(|p| p.code == "features_not_recognised")
+        .expect("the left-out holes are reported");
+    assert!(
+        p.message.contains("2 holes") && p.message.contains("1 hole pattern"),
+        "{}",
+        p.message
+    );
+}
+
+/// Two hole patterns of the same holes have the same faces, so no ID apart: both are left out
+/// and counted, and their holes are read singly (#589).
+#[test]
+fn hole_patterns_of_the_same_holes_are_left_out_and_counted() {
+    let (part, mut doc) = document("plate");
+    let pattern = doc
+        .records
+        .iter()
+        .find(|r| r.family == "hole_patterns")
+        .unwrap()
+        .clone();
+    doc.records.push(pattern);
+    let n = native::read(&part, &doc).unwrap();
+    assert_eq!(n.holes.len(), 4);
+    assert!(n.patterns.is_empty(), "{:?}", n.patterns);
+    assert_eq!(n.unread, ["hole_patterns", "hole_patterns"]);
 }
