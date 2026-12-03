@@ -6344,6 +6344,6 @@
     "string_post": "031db84450bbe22a9465056ced4b88cda5b05478"
   },
   "known": {
-    "nist_ctc_02_asme1_rc/d:f:fillet:f215/fillet.radius": "#586: quiddity 0.7.0 far steps drawn on CTC-02; accepted as known until #586 restores the layout (label_outline false->true)"
+    "nist_ctc_02_asme1_rc/d:f:fillet:f215/fillet.radius": "#586: CTC-02 is back on A2 with far steps drawn; this leader's label still touches the outline (label_outline false->true)"
   }
 }
