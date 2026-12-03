@@ -2242,25 +2242,27 @@ fn plan_search(
                     .collect::<Vec<_>>()
             })
             .collect();
-        // The view's block across the sheet's row: its outline and its dimensions' ink. A
-        // feature control frame standing past it widens the block (#586).
-        let block = (shape == Shape::Frame && intent.is_none()).then(|| {
-            let o = frame.outline();
-            dims.iter()
-                .filter(|d| d.view == own && d.kind != "ink")
-                .filter_map(|d| d.placed.as_ref())
-                .flat_map(|p| {
-                    let b = p.label_box;
-                    p.lines
-                        .iter()
-                        .chain(&p.arrows)
-                        .flatten()
-                        .map(|q| q[0])
-                        .chain([b[0], b[2]])
-                        .collect::<Vec<_>>()
-                })
-                .fold([o[0], o[2]], |b, x| [b[0].min(x), b[1].max(x)])
-        });
+        // The view's block across the sheet's row: its outline and its dimensions' ink. Where
+        // the block's width decides the sheet ([`crate::planning::narrowing`]), a feature
+        // control frame standing past it widens the block (#586).
+        let block = (crate::planning::narrowing() && shape == Shape::Frame && intent.is_none())
+            .then(|| {
+                let o = frame.outline();
+                dims.iter()
+                    .filter(|d| d.view == own && d.kind != "ink")
+                    .filter_map(|d| d.placed.as_ref())
+                    .flat_map(|p| {
+                        let b = p.label_box;
+                        p.lines
+                            .iter()
+                            .chain(&p.arrows)
+                            .flatten()
+                            .map(|q| q[0])
+                            .chain([b[0], b[2]])
+                            .collect::<Vec<_>>()
+                    })
+                    .fold([o[0], o[2]], |b, x| [b[0].min(x), b[1].max(x)])
+            });
         let widens = |c: &Candidate| {
             block.is_some_and(|[lo, hi]| {
                 c.label_box[0] < lo - 1e-6

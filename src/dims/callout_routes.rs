@@ -1361,45 +1361,47 @@ fn finish_with(
                     40
                 };
                 // A feature control frame repaired beside its view widens the view's block
-                // (#586). Its routes within the block come first; a widening route is a
-                // last resort, tried only when none within repairs the frame.
-                let (within, wide): (Vec<_>, Vec<_>) =
-                    if glyph.as_ref().is_some_and(|g| g.kind == "control_frame") {
-                        let o = frames
-                            .get(view.id.trim_start_matches("v:"))
-                            .map(placement::Frame::outline);
-                        let block = all
-                            .iter()
-                            .enumerate()
-                            .filter(|(j, q)| *j != i && *j < dimension_count && q.view == view.id)
-                            .filter_map(|(_, q)| q.placed.as_ref())
-                            .flat_map(|p| {
-                                let b = p.label_box;
-                                p.lines
-                                    .iter()
-                                    .chain(&p.arrows)
-                                    .flatten()
-                                    .map(|q| q[0])
-                                    .chain([b[0], b[2]])
-                                    .collect::<Vec<_>>()
-                            })
-                            .fold(o.map(|o| [o[0], o[2]]), |b, x| {
-                                b.map(|b| [b[0].min(x), b[1].max(x)])
-                            });
-                        candidates.into_iter().partition(|next| {
-                            block.is_none_or(|[lo, hi]| {
-                                next.label_box[0] >= lo - 1e-6
-                                    && next.label_box[2] <= hi + 1e-6
-                                    && next
-                                        .lines
-                                        .iter()
-                                        .flatten()
-                                        .all(|p| p[0] >= lo - 1e-6 && p[0] <= hi + 1e-6)
-                            })
+                // (#586). Where that width decides the sheet ([`crate::planning::narrowing`]),
+                // its routes within the block come first; a widening route is a last resort,
+                // tried only when none within repairs the frame.
+                let (within, wide): (Vec<_>, Vec<_>) = if crate::planning::narrowing()
+                    && glyph.as_ref().is_some_and(|g| g.kind == "control_frame")
+                {
+                    let o = frames
+                        .get(view.id.trim_start_matches("v:"))
+                        .map(placement::Frame::outline);
+                    let block = all
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, q)| *j != i && *j < dimension_count && q.view == view.id)
+                        .filter_map(|(_, q)| q.placed.as_ref())
+                        .flat_map(|p| {
+                            let b = p.label_box;
+                            p.lines
+                                .iter()
+                                .chain(&p.arrows)
+                                .flatten()
+                                .map(|q| q[0])
+                                .chain([b[0], b[2]])
+                                .collect::<Vec<_>>()
                         })
-                    } else {
-                        (candidates, Vec::new())
-                    };
+                        .fold(o.map(|o| [o[0], o[2]]), |b, x| {
+                            b.map(|b| [b[0].min(x), b[1].max(x)])
+                        });
+                    candidates.into_iter().partition(|next| {
+                        block.is_none_or(|[lo, hi]| {
+                            next.label_box[0] >= lo - 1e-6
+                                && next.label_box[2] <= hi + 1e-6
+                                && next
+                                    .lines
+                                    .iter()
+                                    .flatten()
+                                    .all(|p| p[0] >= lo - 1e-6 && p[0] <= hi + 1e-6)
+                        })
+                    })
+                } else {
+                    (candidates, Vec::new())
+                };
                 let first_wide = within.len().min(limit);
                 for (n, mut next) in within
                     .into_iter()

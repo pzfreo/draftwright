@@ -3526,13 +3526,14 @@ fn clear_linear_ordered(
         let max_lane = (((paper[2] - paper[0]).max(paper[3] - paper[1]) / super::lane_pitch())
             .ceil() as usize)
             .max(16);
-        // A step-height ladder keeps its side unless that side is blocked (#586): its own
+        // Where the view's block width decides the sheet ([`crate::planning::narrowing`]), a
+        // step-height ladder keeps its side unless that side is blocked (#586): its own
         // strip's lanes come first, and the strip across the view, which widens the view's
         // block, only when none of them is clear.
-        let ladder = items[i]
-            .measurements
-            .iter()
-            .any(|m| m.feature == "step_level" && m.parameter.starts_with("step_height.length"));
+        let ladder = crate::planning::narrowing()
+            && items[i].measurements.iter().any(|m| {
+                m.feature == "step_level" && m.parameter.starts_with("step_height.length")
+            });
         let away = |target: Side| ladder && target != side;
         let choices: Vec<_> = if ladder
             || recess_context
