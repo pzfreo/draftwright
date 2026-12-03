@@ -1790,7 +1790,7 @@ pub(crate) fn reflow_tall_tables(analysis: &Analysis, source: &Plan, size: &str)
         .iter()
         .chain(&source.hole_table)
         .any(|t| {
-            crate::tables::ROW * (t.rows.len() + if t.view.is_some() { 2 } else { 1 }) as f64
+            crate::tables::ROW * crate::hole_table::line_count(t, source.sheet.units) as f64
                 > drawable
         })
         || source

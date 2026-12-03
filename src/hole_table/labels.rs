@@ -101,11 +101,24 @@ fn tag_box(b: &Balloon) -> Rect {
 /// Rewrite cells in their existing slots, without calling the table layouter.
 fn cells(t: &mut HoleTable) {
     let headers = if t.view.is_some() { 2 } else { 1 };
-    let mut rows = t.rows.iter();
+    // The printed lines, a far-step row as two ([`super::row_lines`]), fill the blocks' filled
+    // slots in order; padding slots stay blank.
+    let lines: Vec<Vec<String>> = if t.view.is_some() {
+        t.rows
+            .iter()
+            .flat_map(|r| super::row_lines(&r.cells))
+            .collect()
+    } else {
+        t.rows.iter().map(|r| r.cells.clone()).collect()
+    };
+    let mut rows = lines.iter();
     for b in &mut t.blocks {
         for (r, cell) in b.rows.iter_mut().enumerate().skip(headers) {
+            if t.view.is_some() && cell.iter().all(String::is_empty) {
+                continue;
+            }
             if let Some(row) = rows.next() {
-                cell.clone_from(&row.cells);
+                cell.clone_from(row);
                 if let Some(p) = &mut b.placed {
                     for (c, text) in cell.iter().enumerate() {
                         if text.trim().is_empty() {
