@@ -12,7 +12,10 @@ All notable changes to draftwright are recorded here, in the style of
   (`f:turned_step:f<n>_0` below, `_1` above). Two features of one kind on the same faces that
   nothing tells apart (and two holes, or two hole patterns of the same holes) are left out and
   reported as unrecognised (`features_not_recognised`, by family and count), with any pattern
-  a left-out hole belongs to. A Spec entry naming a left-out feature is refused as unknown, with
+  a left-out hole belongs to. The warning names the faces of each left-out group ("Left out
+  because two or more of a kind share their faces …: turned steps on face:20"), and the Analysis records
+  them under `unrecognised[].left_out` (#593); for a part that leaves nothing out, the Analysis
+  and the warning are unchanged. A Spec entry naming a left-out feature is refused as unknown, with
   the current IDs to choose from; carried to a revision, an entry on one of two steps on the
   same face is held as ambiguous for a decision, not guessed.
 

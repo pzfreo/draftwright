@@ -234,7 +234,9 @@ fn the_reader_refuses_a_record_without_what_draftwright_reads() {
             .iter()
             .any(|f| f.kind == "fillet" && f.faces == faces)
     );
-    assert_eq!(n.unread, ["fillets", "fillets"]);
+    let families: Vec<&str> = n.unread.iter().map(|u| u.0.as_str()).collect();
+    assert_eq!(families, ["fillets", "fillets"]);
+    assert!(n.unread.iter().all(|u| u.1 == faces));
     let e = refused(&|d| d.records[fillet].faces.clear());
     assert!(e.contains("has no ascending faces"), "{e}");
 }
@@ -1328,7 +1330,9 @@ fn turned_steps_nothing_tells_apart_are_left_out_and_counted() {
     let n = native::read(&part, &doc).unwrap();
     assert!(sharing(&n.features, "turned_step").is_empty());
     assert!(!n.features.iter().any(|f| f.faces == faces));
-    assert_eq!(n.unread, ["turned_steps", "turned_steps"]);
+    let family =
+        |n: &native::Native| -> Vec<String> { n.unread.iter().map(|u| u.0.clone()).collect() };
+    assert_eq!(family(&n), ["turned_steps", "turned_steps"]);
 
     let (_, mut a) = model::analyse(&fixture("parts/hub_rim_steps.step")).unwrap();
     model::recognise_document(&part, &mut a, &doc).unwrap();
@@ -1339,6 +1343,20 @@ fn turned_steps_nothing_tells_apart_are_left_out_and_counted() {
         .find(|p| p.code == "features_not_recognised")
         .expect("the left-out steps are reported");
     assert!(p.message.contains("2 turned steps"), "{}", p.message);
+    // Which: the Analysis keeps the left-out group's faces, and the warning names them (#593).
+    let u = a
+        .unrecognised
+        .iter()
+        .find(|u| u.family == "turned_steps")
+        .unwrap();
+    assert_eq!(u.left_out, std::slice::from_ref(&faces));
+    let named: Vec<String> = faces.iter().map(|f| format!("face:{f}")).collect();
+    assert!(
+        p.message
+            .contains(&format!("turned steps on {}", named.join(", "))),
+        "{}",
+        p.message
+    );
 }
 
 /// Two holes on the same faces have no ID apart: both are left out, with the pattern they belong
@@ -1357,7 +1375,9 @@ fn holes_on_the_same_faces_are_left_out_with_their_pattern_and_counted() {
     assert_eq!(n.holes.len(), 2, "{:?}", n.holes);
     assert!(!n.holes.iter().any(|f| f.faces == faces));
     assert!(n.patterns.is_empty(), "{:?}", n.patterns);
-    assert_eq!(n.unread, ["holes", "holes", "hole_patterns"]);
+    let families: Vec<&str> = n.unread.iter().map(|u| u.0.as_str()).collect();
+    assert_eq!(families, ["holes", "holes", "hole_patterns"]);
+    assert_eq!(n.unread[0].1, faces);
 
     let (_, mut a) = model::analyse(&fixture("parts/plate.step")).unwrap();
     model::recognise_document(&part, &mut a, &doc).unwrap();
@@ -1369,6 +1389,29 @@ fn holes_on_the_same_faces_are_left_out_with_their_pattern_and_counted() {
         .expect("the left-out holes are reported");
     assert!(
         p.message.contains("2 holes") && p.message.contains("1 hole pattern"),
+        "{}",
+        p.message
+    );
+    // Which: the two holes' faces, and the pattern's (its members' faces), are named (#593).
+    let holes = a.unrecognised.iter().find(|u| u.family == "holes").unwrap();
+    assert_eq!(holes.left_out, std::slice::from_ref(&faces));
+    let pattern = a
+        .unrecognised
+        .iter()
+        .find(|u| u.family == "hole_patterns")
+        .unwrap();
+    assert_eq!(pattern.left_out.len(), 1);
+    let named = |faces: &[usize]| {
+        faces
+            .iter()
+            .map(|f| format!("face:{f}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    assert!(
+        p.message.contains(&format!("holes on {}", named(&faces)))
+            && p.message
+                .contains(&format!("hole patterns on {}", named(&pattern.left_out[0]))),
         "{}",
         p.message
     );
@@ -1389,5 +1432,30 @@ fn hole_patterns_of_the_same_holes_are_left_out_and_counted() {
     let n = native::read(&part, &doc).unwrap();
     assert_eq!(n.holes.len(), 4);
     assert!(n.patterns.is_empty(), "{:?}", n.patterns);
-    assert_eq!(n.unread, ["hole_patterns", "hole_patterns"]);
+    let families: Vec<&str> = n.unread.iter().map(|u| u.0.as_str()).collect();
+    assert_eq!(families, ["hole_patterns", "hole_patterns"]);
+    // Both name the same faces, their members', and the Analysis keeps them as one group.
+    assert_eq!(n.unread[0].1, n.unread[1].1);
+    let (_, mut a) = model::analyse(&fixture("parts/plate.step")).unwrap();
+    model::recognise_document(&part, &mut a, &doc).unwrap();
+    let u = a
+        .unrecognised
+        .iter()
+        .find(|u| u.family == "hole_patterns")
+        .unwrap();
+    assert_eq!(u.records, Some(2));
+    assert_eq!(u.left_out.len(), 1, "{:?}", u.left_out);
+    let plan = model::plan(&a, &model::Spec::default()).unwrap();
+    let p = plan
+        .problems
+        .iter()
+        .find(|p| p.code == "features_not_recognised")
+        .expect("the left-out patterns are reported");
+    let named: Vec<String> = u.left_out[0].iter().map(|f| format!("face:{f}")).collect();
+    assert!(
+        p.message
+            .contains(&format!("hole patterns on {}", named.join(", "))),
+        "{}",
+        p.message
+    );
 }
