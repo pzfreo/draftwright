@@ -73,32 +73,37 @@ fn reported<'a>(plan: &'a Plan, code: &str) -> Vec<&'a draftwright::dims::gdt::P
 fn ctc02_gdt_stays_in_bands_on_sheet_and_clear_of_other_views() {
     let a = analysed("nist_ctc_02_asme1_ap242-e2");
     let plan = cache::default_plan(&a, true);
-    // On A0 until #586 brings CTC-02 back to A2 with its far steps drawn (the far-step callouts
-    // widen the front and side blocks past A2's row).
-    assert_eq!(
-        plan.sheet.size, "A0",
-        "#586: CTC-02 on A0 with far steps drawn"
-    );
+    // #586: back on A2 with its far steps drawn. The narrowed blocks fit A2's row, and the side
+    // schedule's far steps wrap onto a second line, so the side table keeps its pre-far-step
+    // width beside the side view.
+    assert_eq!(plan.sheet.size, "A2", "a tall table must not force A0");
     assert_eq!(plan.sheet.scale, "1:5");
     assert!(plan.sheets.is_empty());
     for (id, count) in [("hole_schedule_plan", 61), ("hole_schedule_side", 22)] {
         let table = plan.hole_tables.iter().find(|t| t.id == id).unwrap();
         assert_eq!(table.rows.len(), count);
         if id == "hole_schedule_plan" {
-            // On A2 the tall table wraps into side-by-side blocks; on A0 (until #586 brings
-            // CTC-02 back to A2 with its far steps drawn) all 61 rows fit in one block.
-            assert_eq!(table.blocks.len(), 1, "#586: one block on A0");
+            assert!(table.blocks.len() >= 2);
         }
         let headers = &table.blocks[0].rows[..2];
-        let mut read = Vec::new();
+        let mut read: Vec<Vec<String>> = Vec::new();
         for block in &table.blocks {
             assert_eq!(&block.rows[..2], headers);
-            read.extend(
-                block.rows[2..]
-                    .iter()
-                    .filter(|r| r.iter().any(|c| !c.is_empty()))
-                    .cloned(),
-            );
+            for r in block.rows[2..]
+                .iter()
+                .filter(|r| r.iter().any(|c| !c.is_empty()))
+            {
+                // A far-step row's second line (#586): only its size cell, which continues the
+                // row above it.
+                if r[0].is_empty() {
+                    assert!(r.iter().enumerate().all(|(c, t)| (c == 1) != t.is_empty()));
+                    assert!(r[1].ends_with("FAR SIDE"), "{r:?}");
+                    let above = read.last_mut().expect("a row above its continuation");
+                    above[1] = format!("{} {}", above[1], r[1]);
+                } else {
+                    read.push(r.clone());
+                }
+            }
         }
         assert_eq!(
             read,

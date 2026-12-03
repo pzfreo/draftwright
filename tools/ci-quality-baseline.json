@@ -531,6 +531,6 @@
   "source_commit": "72d436a6da942f777e095285ab5751356c006b80",
   "verified_binary_sha256": "60cde4cd0642fa8dbe882f39843ca418f0cd77b336a656348f13a5d7c0bae728",
   "known": {
-    "nist_ctc_02_asme1_rc": "#586: quiddity 0.7.0 far steps drawn on CTC-02; accepted as known until #586 restores the layout (line_through_feature 0->1)"
+    "nist_ctc_02_asme1_rc": "#586: CTC-02 is back on A2 with far steps drawn; one line through a feature remains (line_through_feature 0->1)"
   }
 }

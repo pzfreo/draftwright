@@ -6,6 +6,13 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- A hole-table row whose hole has far-side steps breaks onto a second line before the first far
+  step ("⌀52 THRU ⌴ ⌀115 ↧ 23.49", then "⌴ ⌀100 ↧ 8 FAR SIDE"); the text itself is unchanged, and
+  a table split into side-by-side blocks keeps each row with its second line (#586). Where a
+  narrower view would fit smaller paper or a larger scale, GD&T frames and step-height ladders
+  keep to their own strips above and below the view rather than widening it; other drawings
+  are unchanged. NIST CTC-02 is back on A2 at 1:5 with its far steps drawn.
+
 - A part whose one face carries two features of one kind no longer refuses the whole drawing
   (#589). Two turned steps on the same face, as on a handwheel's hub above and below its rim, are
   told apart by their extents along the axis: both are drawn, with IDs in that order

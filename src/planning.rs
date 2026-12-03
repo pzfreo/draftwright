@@ -31,6 +31,58 @@ thread_local! {
     static DEFER_NOMINALS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static LANE_TRIAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static AUTOMATIC_AUXILIARIES: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    static NARROW_BLOCKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static ROW_FITS: RefCell<BTreeMap<String, [usize; 2]>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// *run*'s result, and for each paper single-sheet table reflows tried, how many of their
+/// trials fitted all the views on it and how many found a principal view's block too wide or
+/// tall for its place beside its peers ([`note_rows`]).
+pub(crate) fn watch_rows<T>(run: impl FnOnce() -> T) -> (T, BTreeMap<String, [usize; 2]>) {
+    struct Restore(BTreeMap<String, [usize; 2]>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let outer = std::mem::take(&mut self.0);
+            ROW_FITS.with(|r| {
+                let mut r = r.borrow_mut();
+                for (size, [fit, over]) in outer {
+                    let n = r.entry(size).or_default();
+                    n[0] += fit;
+                    n[1] += over;
+                }
+            });
+        }
+    }
+    let restore = Restore(ROW_FITS.with(|r| r.take()));
+    let value = run();
+    let seen = ROW_FITS.with(|r| r.borrow().clone());
+    drop(restore);
+    (value, seen)
+}
+
+/// A single-sheet repack on *size* fitted all the views (`true`), or found a principal view's
+/// block too wide or tall for its place beside its peers (`false`) ([`crate::sheets`]).
+pub(crate) fn note_rows(size: &str, fit: bool) {
+    ROW_FITS.with(|r| r.borrow_mut().entry(size.to_string()).or_default()[usize::from(!fit)] += 1);
+}
+
+/// Planning in which a view's block width decides the sheet (#586): the paper selection found
+/// that narrower view blocks may let the drawing onto smaller paper or a larger scale, so GD&T
+/// frames and step-height ladders are charged for standing beside their views
+/// ([`crate::sheet_policy`]'s narrowed selection). Every planning memo is keyed by it.
+pub(crate) fn narrow_blocks<T>(run: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            NARROW_BLOCKS.set(self.0);
+        }
+    }
+    let _restore = Restore(NARROW_BLOCKS.replace(true));
+    run()
+}
+
+pub(crate) fn narrowing() -> bool {
+    NARROW_BLOCKS.get()
 }
 
 pub(crate) fn automatic_auxiliaries() -> bool {
@@ -444,6 +496,9 @@ fn spaced(mut key: Vec<u8>, reference_matters: bool) -> Vec<u8> {
     if is_lane_ladder() {
         key.extend_from_slice(b"\xfflane-ladder");
     }
+    if narrowing() {
+        key.extend_from_slice(b"\xffnarrow-blocks");
+    }
     key
 }
 
@@ -493,6 +548,7 @@ fn result_digest(key: &[u8; 32], reference_matters: bool) -> [u8; 32] {
         && automatic_auxiliaries()
         && gutter == crate::layout::FRAME_GUTTER
         && !is_lane_ladder()
+        && !narrowing()
         && crate::engine_pins::digest().is_none()
         && retained_digest(reference_matters).is_none()
     {
@@ -518,6 +574,9 @@ fn result_digest(key: &[u8; 32], reference_matters: bool) -> [u8; 32] {
     if is_lane_ladder() {
         hasher.update(b"lane-ladder");
     }
+    if narrowing() {
+        hasher.update(b"narrow-blocks");
+    }
     if !automatic_auxiliaries() {
         hasher.update(b"without-automatic-auxiliaries");
     }
@@ -541,6 +600,7 @@ pub(crate) fn policy_key(
     bool,
     bool,
     bool,
+    bool,
 ) {
     (
         lookup::<bool>(analysis, "canonical-circular-recipes", &[]).unwrap_or(false),
@@ -554,6 +614,7 @@ pub(crate) fn policy_key(
         is_lane_ladder(),
         crate::incremental::active(),
         automatic_auxiliaries(),
+        narrowing(),
     )
 }
 

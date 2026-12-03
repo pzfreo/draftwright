@@ -1790,7 +1790,7 @@ pub(crate) fn reflow_tall_tables(analysis: &Analysis, source: &Plan, size: &str)
         .iter()
         .chain(&source.hole_table)
         .any(|t| {
-            crate::tables::ROW * (t.rows.len() + if t.view.is_some() { 2 } else { 1 }) as f64
+            crate::tables::ROW * crate::hole_table::line_count(t, source.sheet.units) as f64
                 > drawable
         })
         || source
@@ -2340,6 +2340,9 @@ fn separate_views_inner(
                                 return Some((n + 1, [bounds[0] + d[0], bounds[1] + d[1]]));
                             }
                         }
+                        if reflow {
+                            crate::planning::note_rows(size, false);
+                        }
                         return None;
                     }
                     let at = [bounds[0] + delta[0], bounds[1] + delta[1]];
@@ -2349,6 +2352,9 @@ fn separate_views_inner(
                         || rect[2] > region[2]
                         || rect[3] > region[3]
                     {
+                        if reflow {
+                            crate::planning::note_rows(size, false);
+                        }
                         return None;
                     }
                     let fixed: Vec<_> = obstacles
@@ -2509,6 +2515,9 @@ fn separate_views_inner(
                 .push(plan.views[i].area);
         }
         pages[next - 1].push(plan.views[i].area);
+    }
+    if reflow {
+        crate::planning::note_rows(size, true);
     }
     if !tables_placed {
         reflow_table_furniture(&mut plan, &mut pages[0])?;

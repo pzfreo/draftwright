@@ -13638,16 +13638,21 @@ fn render_annotations_with_cuts(
             .map(|r| vec![Vec::new(); r.cells.len()])
             .collect();
         let headers = if t.view.is_some() { 2 } else { 1 };
-        let per = t
-            .blocks
-            .first()
-            .map_or(0, |b| b.rows.len().saturating_sub(headers));
-        for (k, block) in t.blocks.iter().enumerate() {
+        // Body lines in reading order, down each block and then across; a far-step
+        // continuation line belongs to the row above it ([`crate::hole_table::row_lines`]).
+        let mut source = None::<usize>;
+        for block in &t.blocks {
             let Some(p) = &block.placed else { continue };
             for [a, b] in crate::tables::rules(p) {
                 dims.push(Item::Edge(Curve::Line(a, b)));
             }
             for (r, (row, at)) in block.rows.iter().zip(&p.cells_at).enumerate() {
+                let line = (r >= headers && row.iter().any(|c| !c.is_empty())).then(|| {
+                    if !crate::hole_table::continues(row) {
+                        source = Some(source.map_or(0, |i| i + 1));
+                    }
+                    source
+                });
                 for (c, (cell, at)) in row.iter().zip(at).enumerate() {
                     let Some(at) = at else { continue };
                     let run = (cell.trim(), crate::dims::FONT, crate::tables::TEXT);
@@ -13664,9 +13669,9 @@ fn render_annotations_with_cuts(
                         )
                     };
                     let index = label(laid, *at, dims, Some(run));
-                    if r >= headers
-                        && c > 0
-                        && let Some(runs) = row_runs.get_mut(k * per + r - headers)
+                    if c > 0
+                        && let Some(Some(i)) = line
+                        && let Some(runs) = row_runs.get_mut(i)
                     {
                         runs[c].extend(index);
                     }

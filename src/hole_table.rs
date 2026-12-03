@@ -1111,6 +1111,57 @@ pub fn split(headers: &[Vec<String>], body: &[Vec<String>], n: usize) -> Vec<Vec
         .collect()
 }
 
+/// A schedule's *body* lines in blocks of *per* lines, a row's continuation line kept with it
+/// ([`continues`]); none when that takes more than *n* blocks.
+fn schedule_blocks(body: &[Vec<String>], n: usize, per: usize) -> Option<Vec<&[Vec<String>]>> {
+    let mut blocks = Vec::new();
+    let mut at = 0;
+    while at < body.len() {
+        let mut end = (at + per).min(body.len());
+        while end > at && end < body.len() && continues(&body[end]) {
+            end -= 1;
+        }
+        if end == at {
+            return None;
+        }
+        blocks.push(&body[at..end]);
+        at = end;
+    }
+    (blocks.len() <= n.max(1)).then_some(blocks)
+}
+
+/// The body lines each of *n* blocks of a schedule holds: as [`split`] divides them, or one
+/// more where that would part a row from its continuation line.
+fn schedule_per(body: &[Vec<String>], n: usize) -> usize {
+    let fewest = body.len().div_ceil(n.max(1));
+    (fewest..=body.len().max(fewest))
+        .find(|&per| schedule_blocks(body, n, per).is_some())
+        .unwrap_or(fewest)
+}
+
+/// A schedule of *headers* and *body* lines split into *n* blocks as [`split`] splits a table,
+/// a row's continuation line kept in its block ([`schedule_per`]).
+fn split_schedule(
+    headers: &[Vec<String>],
+    body: &[Vec<String>],
+    n: usize,
+) -> Vec<Vec<Vec<String>>> {
+    let per = schedule_per(body, n);
+    let Some(parts) = schedule_blocks(body, n, per) else {
+        return split(headers, body, n);
+    };
+    let width = headers.first().or(body.first()).map_or(0, Vec::len);
+    (0..n.max(1))
+        .map(|c| {
+            let mut block = headers.to_vec();
+            let part = parts.get(c).copied().unwrap_or_default();
+            block.extend(part.iter().cloned());
+            block.resize(headers.len() + per, vec![String::new(); width]);
+            block
+        })
+        .collect()
+}
+
 /// The block counts to try for a table of *headers* and *body* rows, in order: the author's
 /// count alone; otherwise from the fewest whose height fits *page*'s drawable height (one when
 /// none does) up to [`MAX_COLUMNS`], so a table that fits is never split for its height.
@@ -1151,7 +1202,7 @@ pub(crate) fn split_sizes(t: &HoleTable, spec: &crate::model::Spec) -> Vec<[f64;
         let cells = schedule_cells(t, spec.units);
         let widths = schedule_widths(&cells);
         counts
-            .map(|n| split_size(&widths, 2 + (cells.len() - 2).div_ceil(n), n))
+            .map(|n| split_size(&widths, 2 + schedule_per(&cells[2..], n), n))
             .collect()
     } else {
         let (header, body) = rescue_cells(&t.rows);
@@ -2093,6 +2144,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn far_steps_continue_on_a_second_line_kept_with_their_row() {
+        let row =
+            |tag: &str, size: &str| [tag, size, "1", "2", "3 / +Z"].map(String::from).to_vec();
+        let far = row("B1", "⌀6 THRU ⌴ ⌀10 ↧ 4 ⌴ ⌀8 ↧ 2 FAR SIDE");
+        let lines = row_lines(&far);
+        assert_eq!(lines[0], row("B1", "⌀6 THRU ⌴ ⌀10 ↧ 4"));
+        assert_eq!(lines[1], ["", "⌴ ⌀8 ↧ 2 FAR SIDE", "", "", ""]);
+        assert!(continues(&lines[1]) && !continues(&lines[0]));
+        // Nothing on the opening's side, or no far step: one line, unchanged.
+        for cell in ["⌴ ⌀8 ↧ 2 FAR SIDE", "⌀6 THRU ⌴ ⌀10 ↧ 4"] {
+            assert_eq!(row_lines(&row("B2", cell)), [row("B2", cell)]);
+        }
+        // Two blocks of three body lines would part B1 from its far steps at the boundary.
+        let mut body = vec![row("A1", "⌀6 THRU"), row("A2", "⌀6 THRU")];
+        body.extend(lines);
+        body.extend([row("A3", "⌀6 THRU"), row("A4", "⌀6 THRU")]);
+        let headers = [row("TAG", "SIZE")];
+        let blocks = split_schedule(&headers, &body, 2);
+        assert_eq!(schedule_per(&body, 2), 4);
+        assert_eq!(blocks.len(), 2);
+        assert!(blocks.iter().all(|b| b.len() == 5));
+        assert!(blocks.iter().all(|b| !continues(&b[1])));
+        let read: Vec<_> = blocks
+            .iter()
+            .flat_map(|b| b[1..].iter().filter(|r| r.iter().any(|c| !c.is_empty())))
+            .cloned()
+            .collect();
+        assert_eq!(read, body);
+    }
+
+    #[test]
     fn tag_cost_remeasures_a_partial_score_when_the_bound_grows() {
         let lines = Grid::new([-3.0, 0.0, 3.0].into_iter().map(|x| [[x, -2.0], [x, 2.0]]));
         let leader = [[-10.0, 0.0], [10.0, 0.0]];
@@ -2451,7 +2533,11 @@ impl Selection {
                 let body = cells.len() - 2;
                 let n = *counts(self.columns(spec, &t.id), 2, body, page).start();
                 (
-                    split_size(&schedule_widths(&cells), 2 + body.div_ceil(n), n),
+                    split_size(
+                        &schedule_widths(&cells),
+                        2 + schedule_per(&cells[2..], n),
+                        n,
+                    ),
                     Corner::TopRight,
                 )
             })
@@ -2567,8 +2653,48 @@ fn schedule_cells(t: &HoleTable, units: crate::units::Units) -> Vec<Vec<String>>
         header.push("ANGLE".into());
     }
     let mut cells = vec![title, header];
-    cells.extend(t.rows.iter().map(|r| r.cells.clone()));
+    cells.extend(t.rows.iter().flat_map(|r| row_lines(&r.cells)));
     cells
+}
+
+/// A schedule row as the table prints it: one line, or, when its size cell carries far steps,
+/// two (#586). The size cell breaks at its first far step, so the opening's steps stay on the
+/// row's first line and the far steps, with their FAR SIDE, go on a continuation line whose
+/// other cells are blank, as the manufacturing table continues a wrapped requirement.
+pub(crate) fn row_lines(cells: &[String]) -> Vec<Vec<String>> {
+    let Some((near, far)) = cells.get(1).and_then(|c| far_break(c)) else {
+        return vec![cells.to_vec()];
+    };
+    let mut first = cells.to_vec();
+    first[1] = near;
+    let mut second = vec![String::new(); cells.len()];
+    second[1] = far;
+    vec![first, second]
+}
+
+/// A size cell split before its first far step: the opening's steps are listed first and each
+/// far step ends with FAR SIDE ([`crate::dims::opening_relative`]), so the far steps start at
+/// the last step symbol before the first FAR SIDE. None when the cell has no far step after
+/// something on the opening's side.
+fn far_break(cell: &str) -> Option<(String, String)> {
+    let terms: Vec<&str> = cell.split(' ').collect();
+    let far = terms.windows(2).position(|w| w == ["FAR", "SIDE"])?;
+    let start = terms[..far].iter().rposition(|t| t.starts_with('⌴'))?;
+    (start > 0).then(|| (terms[..start].join(" "), terms[start..].join(" ")))
+}
+
+/// Whether a printed schedule line continues the row above it ([`row_lines`]).
+pub(crate) fn continues(line: &[String]) -> bool {
+    line.first().is_some_and(String::is_empty) && line.iter().any(|c| !c.is_empty())
+}
+
+/// The lines hole table *t* prints, headers included.
+pub(crate) fn line_count(t: &HoleTable, units: crate::units::Units) -> usize {
+    if t.view.is_some() {
+        schedule_cells(t, units).len()
+    } else {
+        t.rows.len() + 1
+    }
 }
 
 /// A row's entry cell in its view's frame: X right and Y up as the X and Y columns, Z out of
@@ -3645,10 +3771,10 @@ pub(crate) fn reflow_blocks(
     let pins = crate::engine_pins::block_offsets(&t.id).filter(|p| !p.is_empty());
     let (n, rows, [x0, y0]) = if let Some(pins) = &pins {
         let n = pins.len();
-        (n, split(headers, body, n), pins[0])
+        (n, split_schedule(headers, body, n), pins[0])
     } else {
         counts(fixed, 2, body.len(), sheet.page).find_map(|n| {
-            let rows = split(headers, body, n);
+            let rows = split_schedule(headers, body, n);
             let size = split_size(&widths, rows[0].len(), n);
             tables::place(size, sheet, obstacles, Corner::TopRight).map(|at| (n, rows, at))
         })?
@@ -3765,7 +3891,7 @@ fn install_at_mode(
             let n = *counts(
                 selection.columns(&plan.spec, &t.id),
                 2,
-                t.rows.len(),
+                line_count(&t, plan.sheet.units) - 2,
                 plan.sheet.page,
             )
             .start();

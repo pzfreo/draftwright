@@ -166,8 +166,8 @@
       "dimension_dimension": 0,
       "leader_arrow": 7,
       "leader_dimension_line": 10,
-      "leader_extension_line": 5,
-      "leader_leader": 2,
+      "leader_extension_line": 3,
+      "leader_leader": 1,
       "leader_text": 0
     },
     "nist_ctc_02_asme1_rc": {
@@ -277,6 +277,6 @@
   },
   "reason": "accepted regression, pzfreo/draftwright#452 (Paul 2026-11-13); restore when fixed",
   "known": {
-    "nist_ctc_02_asme1_ap242-e2": "#586: quiddity 0.7.0 far steps drawn on CTC-02; accepted as known until #586 restores the layout (leader_leader 0->2, leader_extension_line 3->5)"
+    "nist_ctc_02_asme1_ap242-e2": "#586: CTC-02 is back on A2 with far steps drawn; the two far-step callouts' leaders still cross once (leader_leader 0->1)"
   }
 }

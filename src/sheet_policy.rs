@@ -1397,6 +1397,85 @@ fn select_scales_full(
     maximise: bool,
     forced_trials: &mut ForcedTrials,
 ) -> Result<Plan, Invalid> {
+    let (selected, rows) = crate::planning::watch_rows(|| {
+        select_scales_widths(analysis, spec, maximise, forced_trials)
+    });
+    let selected = selected?;
+    // A GD&T frame or a step-height ladder standing beside its view widens the view's block,
+    // which can cost the drawing its paper or scale (#586). Where a single-sheet repack onto
+    // smaller paper found the views' blocks too wide for their rows, select again with them
+    // charged for that width. The narrowed drawing is kept only where its narrower blocks
+    // decide the sheet: they win smaller paper or a larger scale. A drawing whose sheet no
+    // width decides is unchanged.
+    let page = |size: &str| spec.pages().iter().position(|q| q.0 == size);
+    let smaller = |size: &str| page(size) < page(&selected.sheet.size);
+    if crate::planning::narrowing()
+        || !rows.iter().any(|(size, n)| n[1] > 0 && smaller(size))
+        || !automatic(spec)
+        || !widened_blocks(&selected)
+        || spec
+            .pages()
+            .first()
+            .is_some_and(|p| p.0 == selected.sheet.size)
+    {
+        return Ok(selected);
+    }
+    let narrowed = crate::planning::narrow_blocks(|| {
+        select_scales_widths(analysis, spec, maximise, &mut ForcedTrials::default())
+    });
+    let rank = |p: &Plan| {
+        (
+            page(&p.sheet.size),
+            std::cmp::Reverse(p.sheet.scale_factor.to_bits()),
+        )
+    };
+    match narrowed {
+        Ok(narrowed)
+            if narrowed.sheets.len() <= selected.sheets.len()
+                && model::findings(&narrowed).hard <= model::findings(&selected).hard
+                && no_new_problems(&narrowed, &selected)
+                && rank(&narrowed) < rank(&selected) =>
+        {
+            Ok(narrowed)
+        }
+        _ => Ok(selected),
+    }
+}
+
+/// Whether *plan* reports no problem more often than *other* does.
+fn no_new_problems(plan: &Plan, other: &Plan) -> bool {
+    fn count(p: &Plan) -> std::collections::BTreeMap<&str, usize> {
+        p.problems.iter().fold(Default::default(), |mut n, q| {
+            *n.entry(q.code.as_str()).or_default() += 1;
+            n
+        })
+    }
+    let before = count(other);
+    count(plan)
+        .into_iter()
+        .all(|(code, n)| n <= before.get(code).copied().unwrap_or(0))
+}
+
+/// Whether *plan* draws anything the narrowed selection charges for widening a block: a
+/// feature control frame or a step-height dimension (#586).
+fn widened_blocks(plan: &Plan) -> bool {
+    plan.gdt
+        .iter()
+        .any(|g| g.kind == "control_frame" && g.placed.is_some())
+        || plan.dimensions.iter().any(|d| {
+            d.placed.is_some()
+                && d.measurements.iter().any(|m| {
+                    m.feature == "step_level" && m.parameter.starts_with("step_height.length")
+                })
+        })
+}
+
+fn select_scales_widths(
+    analysis: &Analysis,
+    spec: &Spec,
+    maximise: bool,
+    forced_trials: &mut ForcedTrials,
+) -> Result<Plan, Invalid> {
     // The displaced drawing is the actual paper-policy choice, not an
     // escalated estimate or a fill winner on different paper.
     let seed = model::plan_automatic(analysis, spec)?;
@@ -3221,11 +3300,22 @@ fn replay_pins(
         {
             // A whole-view allocation transported finished ink into its frames; pins
             // replay into the same frames rather than re-solving a forced layout.
-            let source = if canonical.sheet.scale == raw.sheet.scale {
-                model::plan_automatic(analysis, spec)?
+            // The source is the drawing the allocation moved: the unpinned automatic drawing's
+            // paper and scale. Pins that let the automatic planner settle on other paper
+            // (where it may leave out a table the frames carry) are planned on that paper.
+            let same = (canonical.sheet.scale == raw.sheet.scale)
+                .then(|| model::plan_automatic(analysis, spec))
+                .transpose()?
+                .filter(|p| p.sheet.size == raw.sheet.size);
+            let source = if let Some(same) = same {
+                same
             } else {
                 let mut wide = spec.clone();
-                wide.sheet.size = Some("A0".into());
+                wide.sheet.size = Some(if canonical.sheet.scale == raw.sheet.scale {
+                    raw.sheet.size.clone()
+                } else {
+                    "A0".into()
+                });
                 wide.sheet.scale = Some(canonical.sheet.scale.clone());
                 wide.sheets.get_or_insert_with(Default::default).max =
                     Some(spec.sheets.as_ref().and_then(|s| s.max).unwrap_or(9));
