@@ -119,9 +119,43 @@ class CITiers(unittest.TestCase):
         condition = "github.event.action != 'labeled' && github.event.action != 'unlabeled' || github.event.label.name == 'full-ci'"
         self.assertEqual(self.jobs['changes']['if'], condition)
         self.assertEqual(self.workflow['concurrency']['group'],
-                         "ci-${{ github.event_name == 'pull_request' && (" + condition + ") && github.event.pull_request.number || github.run_id }}")
+                         "ci-${{ github.event_name == 'pull_request' && github.event.action != 'opened' && (" + condition + ") && github.event.pull_request.number || github.run_id }}")
         self.assertEqual(self.events['pull_request']['types'],
                          ['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'])
+
+    def test_a_pr_opened_with_full_ci_runs_once_without_a_cancelled_run(self):
+        # `gh pr create --label full-ci` fires opened and labeled together. The opened run has a
+        # group of its own, so the labeled run cannot cancel it; finding the label, it stands down
+        # and its jobs are skipped, and the labeled run does the full tier.
+        self.assertIn("github.event.action != 'opened'", self.workflow['concurrency']['group'])
+        changes = self.jobs['changes']
+        self.assertEqual(changes['outputs']['superseded'], "${{ steps.opened.outputs.superseded || 'false' }}")
+        self.assertEqual(changes['permissions'], {'contents': 'read', 'pull-requests': 'read'})
+        step = next(s for s in changes['steps'] if s.get('id') == 'opened')
+        self.assertEqual(step['if'], "github.event.action == 'opened'")
+        stand_down = "needs.changes.outputs.superseded != 'true'"
+        for name in ['lint', 'build', 'binary']:
+            self.assertEqual(self.jobs[name]['if'], stand_down, name)
+        self.assertEqual(self.jobs['wasm']['if'], "needs.changes.outputs.full == 'true' && " + stand_down)
+        # Every other job needs one of those, so nothing in an opened run that stands down runs.
+        roots = {'changes', 'lint', 'build', 'binary', 'wasm'}
+        for name, job in self.jobs.items():
+            if name not in roots:
+                needs = job['needs'] if isinstance(job['needs'], list) else [job['needs']]
+                self.assertTrue(set(needs) & (roots - {'changes'}), name)
+        for labels, superseded in [('full-ci\n', True), ('other\n', False), ('', False)]:
+            with tempfile.TemporaryDirectory() as directory:
+                bin_dir = Path(directory) / 'bin'
+                bin_dir.mkdir()
+                for tool, body in [('sleep', 'exit 0'), ('gh', f"printf '{labels}'")]:
+                    (bin_dir / tool).write_text(f'#!/bin/sh\n{body}\n')
+                    (bin_dir / tool).chmod(0o755)
+                output = Path(directory) / 'outputs'
+                output.touch()
+                subprocess.run(['bash', '-eu', '-c', step['run']], check=True,
+                               env={**os.environ, 'PATH': f'{bin_dir}:{os.environ["PATH"]}', 'PR': '1',
+                                    'GITHUB_REPOSITORY': 'o/r', 'GITHUB_OUTPUT': str(output)})
+                self.assertEqual(output.read_text(), 'superseded=true\n' if superseded else '', labels)
 
     def test_wasm_changes_select_cheap_pr_checks_without_browser_parity(self):
         step = next(s for s in self.jobs['changes']['steps'] if s.get('id') == 'wasm')
@@ -162,7 +196,8 @@ class CITiers(unittest.TestCase):
         self.assertEqual(safeguard['if'], "github.event_name == 'pull_request' && needs.changes.outputs.wasm_changed == 'true'")
         self.assertEqual(shlex.split(safeguard['run']),
                          ['python3', '-m', 'unittest', 'discover', '-s', 'tools', '-p', 'test_wasm_safeguards.py'])
-        self.assertEqual(self.jobs['wasm']['if'], "needs.changes.outputs.full == 'true'")
+        self.assertEqual(self.jobs['wasm']['if'],
+                         "needs.changes.outputs.full == 'true' && needs.changes.outputs.superseded != 'true'")
 
     def test_workflow_preserves_tiers_and_independent_build_check(self):
         job = self.jobs['test']
@@ -183,8 +218,8 @@ class CITiers(unittest.TestCase):
         self.assertEqual(lists[1][lists[1].index('-E') + 1], '$filter')
         self.assertNotIn('if', self.jobs['quality-pins'])
         self.assertEqual(self.jobs['quality-gate']['if'], "${{ !cancelled() && needs.binary.result == 'success' }}")
-        for name in ['acceptance', 'wasm']:
-            self.assertEqual(self.jobs[name]['if'], "needs.changes.outputs.full == 'true'")
+        self.assertEqual(self.jobs['acceptance']['if'], "needs.changes.outputs.full == 'true'")
+        self.assertTrue(self.jobs['wasm']['if'].startswith("needs.changes.outputs.full == 'true' && "))
         test_commands = [shlex.split(s['run']) for s in self.jobs['lint']['steps'] if 'run' in s]
         self.assertTrue(any('test_ci_acceptance.py' in c for c in test_commands))
 
