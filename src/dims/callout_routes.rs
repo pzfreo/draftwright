@@ -1360,7 +1360,54 @@ fn finish_with(
                 } else {
                     40
                 };
-                for mut next in candidates.into_iter().take(limit) {
+                // A feature control frame repaired beside its view widens the view's block
+                // (#586). Its routes within the block come first; a widening route is a
+                // last resort, tried only when none within repairs the frame.
+                let (within, wide): (Vec<_>, Vec<_>) =
+                    if glyph.as_ref().is_some_and(|g| g.kind == "control_frame") {
+                        let o = frames
+                            .get(view.id.trim_start_matches("v:"))
+                            .map(placement::Frame::outline);
+                        let block = all
+                            .iter()
+                            .enumerate()
+                            .filter(|(j, q)| *j != i && *j < dimension_count && q.view == view.id)
+                            .filter_map(|(_, q)| q.placed.as_ref())
+                            .flat_map(|p| {
+                                let b = p.label_box;
+                                p.lines
+                                    .iter()
+                                    .chain(&p.arrows)
+                                    .flatten()
+                                    .map(|q| q[0])
+                                    .chain([b[0], b[2]])
+                                    .collect::<Vec<_>>()
+                            })
+                            .fold(o.map(|o| [o[0], o[2]]), |b, x| {
+                                b.map(|b| [b[0].min(x), b[1].max(x)])
+                            });
+                        candidates.into_iter().partition(|next| {
+                            block.is_none_or(|[lo, hi]| {
+                                next.label_box[0] >= lo - 1e-6
+                                    && next.label_box[2] <= hi + 1e-6
+                                    && next
+                                        .lines
+                                        .iter()
+                                        .flatten()
+                                        .all(|p| p[0] >= lo - 1e-6 && p[0] <= hi + 1e-6)
+                            })
+                        })
+                    } else {
+                        (candidates, Vec::new())
+                    };
+                let first_wide = within.len().min(limit);
+                for (n, mut next) in within
+                    .into_iter()
+                    .take(limit)
+                    .chain(wide.into_iter().take(limit))
+                    .enumerate()
+                {
+                    let widening = n >= first_wide;
                     if !contact_repair && !eligible(&mut next) {
                         continue;
                     }
@@ -1441,6 +1488,18 @@ fn finish_with(
                     } else {
                         improves(&before, &after)
                     };
+                    // Widening the view's block costs a frame as many crossings as its
+                    // placement charges it ([`gdt::WIDEN_COST`]).
+                    let crossings = |problems: &[Problem]| {
+                        problems
+                            .iter()
+                            .filter(|p| p.code == "annotation_leader_crossing")
+                            .count()
+                    };
+                    if widening && crossings(&before) <= crossings(&after) + gdt::WIDEN_COST {
+                        all[i].placed.clone_from(&old);
+                        continue;
+                    }
                     let fewer_contacts = next_extension.0 < before_extension.0
                         || next_extension.2 < before_extension.2;
                     let shorter = shorten && route_length(&next) + 1e-6 < longest - 2.0;

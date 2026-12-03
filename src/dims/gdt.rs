@@ -1511,6 +1511,21 @@ impl Obstacles<'_> {
     }
 }
 
+/// The crossings a feature control frame's place is charged for widening its view's block
+/// (#586): standing beside the view pushes the views of a row apart and can cost the sheet.
+pub(super) const WIDEN_COST: usize = 6;
+
+/// *grade* charged for widening the view's block when *wide*: such a place counts as past the
+/// view's area at best, with [`WIDEN_COST`] more crossings, so a frame's own strip's further
+/// tiers and the opposite strip come first and beside the view is a last resort.
+fn widened(grade: Grade, wide: bool) -> Grade {
+    if wide {
+        (grade.0.max(1), grade.1, grade.2 + WIDEN_COST)
+    } else {
+        grade
+    }
+}
+
 /// The strips a feature control frame tries after its own (`_gdt_retry_sides`).
 fn retries(side: &str) -> [&'static str; 3] {
     match side {
@@ -2227,6 +2242,35 @@ fn plan_search(
                     .collect::<Vec<_>>()
             })
             .collect();
+        // The view's block across the sheet's row: its outline and its dimensions' ink. A
+        // feature control frame standing past it widens the block (#586).
+        let block = (shape == Shape::Frame && intent.is_none()).then(|| {
+            let o = frame.outline();
+            dims.iter()
+                .filter(|d| d.view == own && d.kind != "ink")
+                .filter_map(|d| d.placed.as_ref())
+                .flat_map(|p| {
+                    let b = p.label_box;
+                    p.lines
+                        .iter()
+                        .chain(&p.arrows)
+                        .flatten()
+                        .map(|q| q[0])
+                        .chain([b[0], b[2]])
+                        .collect::<Vec<_>>()
+                })
+                .fold([o[0], o[2]], |b, x| [b[0].min(x), b[1].max(x)])
+        });
+        let widens = |c: &Candidate| {
+            block.is_some_and(|[lo, hi]| {
+                c.label_box[0] < lo - 1e-6
+                    || c.label_box[2] > hi + 1e-6
+                    || c.lines
+                        .iter()
+                        .flatten()
+                        .any(|p| p[0] < lo - 1e-6 || p[0] > hi + 1e-6)
+            })
+        };
         let obstacles = Obstacles {
             page: &page,
             own: own.clone(),
@@ -2473,6 +2517,7 @@ fn plan_search(
                             && best
                                 .as_ref()
                                 .is_some_and(|b| c.leader_length() < b.2.leader_length() - 1e-6);
+                        let wide = widens(&c);
                         let g = if intent.is_some_and(|p| p.pinned) {
                             (0, 0, 0)
                         } else if matches!(search, Search::All | Search::Baseline)
@@ -2480,16 +2525,21 @@ fn plan_search(
                         {
                             // A shorter equal-grade datum can now win the tie, so
                             // its crossings must be exact rather than pruned at a tie.
-                            obstacles.grade(
-                                &c,
-                                if shorter {
-                                    None
-                                } else {
-                                    best.as_ref().map(|b| b.0)
-                                },
+                            // A widening frame's cost is added after grading, so its
+                            // crossings are counted exactly too.
+                            widened(
+                                obstacles.grade(
+                                    &c,
+                                    if shorter || wide {
+                                        None
+                                    } else {
+                                        best.as_ref().map(|b| b.0)
+                                    },
+                                ),
+                                wide,
                             )
                         } else {
-                            obstacles.text_grade(&c)
+                            widened(obstacles.text_grade(&c), wide)
                         };
                         if best
                             .as_ref()
@@ -2552,13 +2602,13 @@ fn plan_search(
                 elbow: p.lines.first().map_or([0.; 2], |l| l[1]),
                 ring_radius: ring_radius(&g.modifiers),
             };
-            let grade = obstacles.grade(&candidate, None);
+            let grade = widened(obstacles.grade(&candidate, None), widens(&candidate));
             if grade.0 <= 1
                 && grade.1 == 0
                 && grade.2 == 0
                 && best
                     .as_ref()
-                    .is_none_or(|b| grade <= obstacles.grade(&b.2, None))
+                    .is_none_or(|b| grade <= widened(obstacles.grade(&b.2, None), widens(&b.2)))
             {
                 labels.push(p.label_box);
                 reserve_ring(&mut rings, &g.modifiers, &p);

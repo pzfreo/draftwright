@@ -3526,7 +3526,16 @@ fn clear_linear_ordered(
         let max_lane = (((paper[2] - paper[0]).max(paper[3] - paper[1]) / super::lane_pitch())
             .ceil() as usize)
             .max(16);
-        let choices: Vec<_> = if recess_context
+        // A step-height ladder keeps its side unless that side is blocked (#586): its own
+        // strip's lanes come first, and the strip across the view, which widens the view's
+        // block, only when none of them is clear.
+        let ladder = items[i]
+            .measurements
+            .iter()
+            .any(|m| m.feature == "step_level" && m.parameter.starts_with("step_height.length"));
+        let away = |target: Side| ladder && target != side;
+        let choices: Vec<_> = if ladder
+            || recess_context
             || feature_conflict
             || (semantic_pmi && physical_witness_retry(analysis))
         {
@@ -3632,7 +3641,7 @@ fn clear_linear_ordered(
                     // preparing strokes whose best possible score already loses.
                     if best_rank
                         .get()
-                        .is_some_and(|best| best <= ((0, 0), 0, target != side, lane))
+                        .is_some_and(|best| best <= (away(target), (0, 0), 0, target != side, lane))
                     {
                         return Vec::new();
                     }
@@ -3939,9 +3948,9 @@ fn clear_linear_ordered(
 
                         if (bound > before && !(new_recess && label_conflict))
                             || (!label_conflict && bound >= before)
-                            || best_rank
-                                .get()
-                                .is_some_and(|best| best <= (bound, 0, target != side, lane))
+                            || best_rank.get().is_some_and(|best| {
+                                best <= (away(target), bound, 0, target != side, lane)
+                            })
                         {
                             return Vec::new();
                         }
@@ -3956,7 +3965,7 @@ fn clear_linear_ordered(
                     // Text moves cannot change the two witness crossing tiers. Even
                     // with zero peer repairs this stroke cannot improve the first
                     // accepted candidate, so retain the original tie order cheaply.
-                    let lower_bound = (hits, 0, target != side, lane);
+                    let lower_bound = (away(target), hits, 0, target != side, lane);
                     if best_rank.get().is_some_and(|best| best <= lower_bound) {
                         return Vec::new();
                     }
@@ -4159,6 +4168,7 @@ fn clear_linear_ordered(
                 });
             for candidate in candidates {
                 let score = (
+                    away(candidate.1),
                     candidate.0,
                     candidate.4.len(),
                     candidate.1 != side,
