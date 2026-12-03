@@ -1434,6 +1434,28 @@ fn hole_patterns_of_the_same_holes_are_left_out_and_counted() {
     assert!(n.patterns.is_empty(), "{:?}", n.patterns);
     let families: Vec<&str> = n.unread.iter().map(|u| u.0.as_str()).collect();
     assert_eq!(families, ["hole_patterns", "hole_patterns"]);
-    // Both name the same faces: their members'.
+    // Both name the same faces, their members', and the Analysis keeps them as one group.
     assert_eq!(n.unread[0].1, n.unread[1].1);
+    let (_, mut a) = model::analyse(&fixture("parts/plate.step")).unwrap();
+    model::recognise_document(&part, &mut a, &doc).unwrap();
+    let u = a
+        .unrecognised
+        .iter()
+        .find(|u| u.family == "hole_patterns")
+        .unwrap();
+    assert_eq!(u.records, Some(2));
+    assert_eq!(u.left_out.len(), 1, "{:?}", u.left_out);
+    let plan = model::plan(&a, &model::Spec::default()).unwrap();
+    let p = plan
+        .problems
+        .iter()
+        .find(|p| p.code == "features_not_recognised")
+        .expect("the left-out patterns are reported");
+    let named: Vec<String> = u.left_out[0].iter().map(|f| format!("face:{f}")).collect();
+    assert!(
+        p.message
+            .contains(&format!("hole patterns on {}", named.join(", "))),
+        "{}",
+        p.message
+    );
 }

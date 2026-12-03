@@ -2522,9 +2522,12 @@ pub fn recognise_document(
     let mut left_out = BTreeMap::<&str, Vec<Vec<usize>>>::new();
     for (family, faces) in &read.unread {
         *counts.entry(family.as_str()).or_default() += 1;
+        let mut faces = faces.clone();
+        faces.sort_unstable();
+        faces.dedup();
         let groups = left_out.entry(family.as_str()).or_default();
-        if !groups.contains(faces) {
-            groups.push(faces.clone());
+        if !groups.contains(&faces) {
+            groups.push(faces);
         }
     }
     let mut unrecognised: Vec<Unrecognised> = NOT_IN_NATIVE_DOCUMENT
@@ -7628,7 +7631,7 @@ fn plan_with_presentation(
             .collect();
         if !left_out.is_empty() {
             message += &format!(
-                "Left out because two of a kind share their faces and nothing tells them apart, with any pattern one of them belongs to: {}. ",
+                "Left out because two or more of a kind share their faces and nothing tells them apart, with any pattern one of them belongs to: {}. ",
                 left_out.join("; ")
             );
         }
