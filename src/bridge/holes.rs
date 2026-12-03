@@ -860,8 +860,8 @@ mod tests {
     fn feature(parameters: Value) -> Feature {
         serde_json::from_value(json!({
             "id": "f:hole:1", "kind": "hole", "faces": [0], "parameters": parameters,
-            "fingerprint": { "version": "test", "family": "holes", "subtype": "HoleRecord",
-                             "sizes": {}, "position": [0.0, 0.0, 0.0], "neighbourhood": [] },
+            "geometry": { "subtype": "HoleRecord",
+                             "sizes": {}, "position": [0.0, 0.0, 0.0] },
         }))
         .unwrap()
     }
@@ -1153,7 +1153,7 @@ mod tests {
     #[test]
     fn bosses_are_read_in_the_parts_frame() {
         let mut a: Analysis = serde_json::from_value(json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": { "source_sha256": "", "part": "test", "face_count": 2, "loader": "test" },
             "envelope": [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]],
             "features": [],

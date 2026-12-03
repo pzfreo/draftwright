@@ -415,15 +415,15 @@ mod tests {
 
     fn part(frame: [[f64; 3]; 4], record: Value) -> Analysis {
         serde_json::from_value(json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": { "source_sha256": "", "part": "test", "face_count": 2, "loader": "test" },
             "envelope": [[0.0, 0.0, 0.0], [100.0, 100.0, 10.0]],
             "features": [{
                 "id": "f:through_step:1", "kind": "through_step", "faces": [0, 1],
                 "parameters": record,
-                "fingerprint": { "version": "test", "family": "through_steps",
+                "geometry": {
                                  "subtype": "ThroughStep", "sizes": {},
-                                 "position": [0.0, 0.0, 0.0], "neighbourhood": [] },
+                                 "position": [0.0, 0.0, 0.0] },
             }],
             "iso_bounds": [0.0, 0.0, 0.0, 0.0],
             "recognition": { "recogniser": "test", "frame": frame },

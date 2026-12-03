@@ -372,7 +372,7 @@ fn hex_wants(cx: &Context, out: &mut Vec<Want>, problems: &mut Vec<Problem>) {
             }
         };
         // It opens away from its faces' box, which lies below its mouth.
-        let opens = (at[axis] - h.feature.fingerprint.position[axis]).signum() as i64;
+        let opens = (at[axis] - h.feature.geometry.position[axis]).signum() as i64;
         let k = (axis, opens, key(h.across_flats), key(h.depth));
         let member = (h.feature, at, h.across_flats, h.depth);
         match groups.iter_mut().find(|(g, _)| *g == k) {

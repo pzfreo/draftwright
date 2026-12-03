@@ -68,7 +68,7 @@ fn flush_hub() -> Analysis {
         "envelope":[[0,0,0],[4.5,10,24]],"iso_bounds":[-20,-20,20,20],"solid_count":1,
         "features":[{"id":"f:boss:f0","kind":"boss","faces":[6,7],
         "parameters":{"axis":[1,0,0],"location":[4.5,5,8],"diameter":8,"height":4.5},
-        "fingerprint":{"version":"test","family":"boss","subtype":"BossRecord","sizes":{},"position":[2.25,5,8],"axis":[1,0,0],"neighbourhood":[]}}]}))
+        "geometry":{"subtype":"BossRecord","sizes":{},"position":[2.25,5,8],"axis":[1,0,0]}}]}))
     .unwrap()
 }
 

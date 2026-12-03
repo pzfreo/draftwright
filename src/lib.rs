@@ -78,6 +78,7 @@ pub mod stateless;
 
 pub mod broken;
 mod decision_overrides;
+mod drawn;
 mod engine_pins;
 mod incremental;
 pub mod local_layout;
@@ -86,7 +87,7 @@ mod notches;
 mod oriented_chamfers;
 mod part_choice;
 mod planning;
-mod quiddity_evidence;
+mod quiddity_interim;
 pub mod sheet_policy;
 mod view_gutters;
 

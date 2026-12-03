@@ -873,6 +873,7 @@ fn build_bytes_with_options(
                     row.buy_reasons.push(reason);
                 }
                 model::recognise_document(&part, &mut analysis, &doc).map_err(Error::failed)?;
+                analysis.fingerprints = Some(recognition.fingerprints);
                 if let Some(authored) = pmi.get(&keys[row.part_indices[0]]) {
                     analysis = crate::api::with_model(&part, &analysis, &authored.model)?;
                 }

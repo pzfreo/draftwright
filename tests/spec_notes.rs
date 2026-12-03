@@ -1207,10 +1207,10 @@ fn location_notes_accept_only_the_features_actual_lint_roles() {
     let hole = a
         .features
         .iter()
-        .find(|f| f.kind == "hole" && f.fingerprint.axis.is_some())
+        .find(|f| f.kind == "hole" && f.geometry.axis.is_some())
         .expect("the plate has an axial hole");
     let owner = &hole.id;
-    let axis = hole.fingerprint.axis.unwrap();
+    let axis = hole.geometry.axis.unwrap();
     let invalid = format!(
         "location.length.{}",
         ["x", "y", "z"][(0..3)

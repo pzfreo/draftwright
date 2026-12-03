@@ -492,7 +492,7 @@ mod tests {
     #[test]
     fn index_is_shared_within_a_scope_and_rebuilt_after_mutation() {
         let mut a: crate::model::Analysis = serde_json::from_str(include_str!(
-            "../tests/fixtures/identity/m10020.analysis7.json"
+            "../tests/fixtures/identity/m10020.analysis.json"
         ))
         .unwrap();
         let prepared = super::with(&a, || {

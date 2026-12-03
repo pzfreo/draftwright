@@ -81,7 +81,7 @@ fn specified_distance_from_either_end_owns_the_hole_location() {
     for x in [50., 95.] {
         assert!(
             a.features.iter().any(|f| f.kind == "hole"
-                && (f.fingerprint.position[0] - a.envelope[0][0] - x).abs() < 1e-5),
+                && (f.geometry.position[0] - a.envelope[0][0] - x).abs() < 1e-5),
             "missing x={x}"
         );
     }
@@ -219,8 +219,8 @@ fn datum_origins_and_individual_basics_replace_pattern_pitches() {
         }
         let a = analysed(PLATE);
         for f in a.features.iter().filter(|f| f.kind == "hole") {
-            let x = f.fingerprint.position[0] - a.envelope[0][0];
-            let y = f.fingerprint.position[1] - a.envelope[0][1];
+            let x = f.geometry.position[0] - a.envelope[0][0];
+            let y = f.geometry.position[1] - a.envelope[0][1];
             distance(
                 &mut p,
                 b,
@@ -393,8 +393,8 @@ fn position_tolerances_cite_and_draw_datums_at_either_end() {
         }
         let a = analysed(PLATE);
         for f in a.features.iter().filter(|f| f.kind == "hole") {
-            let x = f.fingerprint.position[0] - a.envelope[0][0];
-            let y = f.fingerprint.position[1] - a.envelope[0][1];
+            let x = f.geometry.position[0] - a.envelope[0][0];
+            let y = f.geometry.position[1] - a.envelope[0][1];
             distance(
                 &mut p,
                 b,

@@ -120,8 +120,8 @@ fn local_axis(v: &Value) -> Option<[f64; 3]> {
     }
 }
 
-/// The end-exclusion of a span (quiddity's `bounded_end_margin`, draftwright's 0.6 mm).
-const END_MARGIN: f64 = 0.6;
+/// The end-exclusion of a span (quiddity's `bounded_end_margin`).
+use quiddity::features::levels::STEP_LADDER_BOUNDARY_MARGIN as END_MARGIN;
 
 /// Whether the part is one short disc on z (#220: a bearing ring, a coupling half), which reads
 /// as a part turned about z: it has no turned step, and a cylindrical boss along z is as wide as
@@ -250,10 +250,10 @@ fn read_uncached(analysis: &Analysis) -> Demand {
     for f in &analysis.features {
         match f.kind.as_str() {
             "boss" | "polygonal_boss" | "polygonal_stock" => {
-                let axis = f.fingerprint.axis.and_then(holes::principal);
+                let axis = f.geometry.axis.and_then(holes::principal);
                 let tall = ["height", "length", "axial_length"]
                     .iter()
-                    .any(|k| f.fingerprint.sizes.contains_key(*k));
+                    .any(|k| f.geometry.sizes.contains_key(*k));
                 if axis == Some(2) && tall {
                     d.z_boss_heights += 1;
                     stock |= f.kind == "polygonal_stock";
@@ -262,7 +262,7 @@ fn read_uncached(analysis: &Analysis) -> Demand {
                     d.y_radial = true;
                 }
             }
-            "turned_step" if f.fingerprint.axis.and_then(holes::principal) == Some(1) => {
+            "turned_step" if f.geometry.axis.and_then(holes::principal) == Some(1) => {
                 d.y_radial = true;
             }
             _ => {}
@@ -559,55 +559,6 @@ fn strips_on(
 /// The steps legible at *scale* above the part's base *base*.
 pub fn legible(d: &Demand, base: f64, scale: f64) -> usize {
     layout::legible_steps(&d.step_zs, base, scale).len()
-}
-
-/// The part's horizontal face levels (quiddity's `step_level_records`, read in the part's frame):
-/// per solid, planar faces facing ±z clustered within 0.5 mm, each cluster with at least 1 % of
-/// the solid's footprint in area, strictly inside the solid's height less its end margin.
-pub fn face_levels(part: &haecceity::Part) -> Vec<f64> {
-    use haecceity::geom::{Bounds, Surface};
-    let scopes: Vec<Vec<usize>> = if part.solids.is_empty() {
-        vec![(0..part.faces.len()).collect()]
-    } else {
-        part.solids.iter().map(|s| s.faces.clone()).collect()
-    };
-    let mut out = Vec::new();
-    for faces in scopes {
-        let mut b = Bounds::empty();
-        for &f in &faces {
-            b.merge(&part.face_bounds(f));
-        }
-        let span = b.max[2] - b.min[2];
-        let margin = END_MARGIN.min(span.max(0.0) * 0.25);
-        let threshold = 0.01 * (b.max[0] - b.min[0]) * (b.max[1] - b.min[1]);
-        let mut levels: Vec<(f64, f64)> = faces
-            .iter()
-            .filter_map(|&f| match &part.faces[f].surface {
-                Surface::Plane { frame } if frame.z[2].abs() > 0.99 => {
-                    Some((frame.origin[2], part.face_mass(f).map_or(0.0, |m| m[0])))
-                }
-                _ => None,
-            })
-            .collect();
-        levels.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut i = 0;
-        while i < levels.len() {
-            let z0 = levels[i].0;
-            let mut area = 0.0;
-            let mut j = i;
-            while j < levels.len() && levels[j].0 - z0 <= 0.5 {
-                area += levels[j].1;
-                j += 1;
-            }
-            if area >= threshold * (1.0 + 1e-9) && b.min[2] + margin < z0 && z0 < b.max[2] - margin
-            {
-                out.push(z0);
-            }
-            i = j;
-        }
-    }
-    out.sort_by(f64::total_cmp);
-    out
 }
 
 /// Chooses the scale, sheet and arrangement for *request* with the bands *d* needs, the height

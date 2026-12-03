@@ -4,7 +4,6 @@
 use draftwright::{
     api,
     model::{self, Analysis, Spec},
-    recognition_corrections::face_fingerprint,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -66,7 +65,7 @@ fn main() {
         .iter()
         .enumerate()
         .filter(|(i, f)| f.surface.as_deref() == Some("plane") && !a.stock_faces.contains(i))
-        .map(|(i, _)| face_fingerprint(&a, i).unwrap())
+        .map(|(i, _)| format!("face:{i}"))
         .collect();
     pair(
         "missed-pocket",

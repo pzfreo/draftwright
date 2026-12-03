@@ -379,32 +379,6 @@ fn a_uniform_staircase_is_one_counted_rise() {
     );
 }
 
-/// An analysis written before risers were recorded (version 3) has levels but no shoulders: no
-/// position is planned, so the step along y is no longer left to the ladder but dimensioned as a
-/// through step (taking its corner's level), and the missing evidence is reported.
-#[test]
-fn an_older_analysis_reports_the_positions_it_cannot_find() {
-    let mut a = fixture("stepped_block");
-    a.schema = "draftwright.analysis/3".into();
-    a.risers.clear();
-    a.level_supports.clear();
-    let plan = model::plan(&a, &Spec::default()).unwrap();
-    assert!(items(&plan, &LADDER).is_empty());
-    assert_eq!(
-        items(&plan, &STEPS),
-        strs(&[
-            ("through_step_leg.length.x", "front", "20"),
-            ("through_step_leg.length.z", "front", "10"),
-        ])
-    );
-    assert!(
-        codes(&plan, "step_level").contains(&"dimensions_not_ported"),
-        "{:#?}",
-        plan.problems
-    );
-}
-
-/// A record that cannot be read as draftwright reads it is reported, not dropped.
 #[test]
 fn an_unreadable_step_is_reported() {
     let mut a = fixture("paired_ramp_step");

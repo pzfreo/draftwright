@@ -248,7 +248,7 @@ fn anchor_direction(a: &Analysis, anchor: &str) -> Option<Point> {
     let f = a.features.iter().find(|f| f.id == anchor)?;
     let axis = feature_axis(a, anchor)
         .and_then(|[start, end]| unit(sub(end, start)))
-        .or_else(|| unit(f.fingerprint.axis?))?;
+        .or_else(|| unit(f.geometry.axis?))?;
     // The fingerprint axis is an unoriented line. The recognizer's opening or
     // top direction gives the side from which the cylinder is actually seen.
     let opening = crate::bridge::holes::point(f.parameters.get("axis"))

@@ -189,14 +189,11 @@ fn imported_zero_length_bore(analysis: &mut Analysis, depth: f64) {
     analysis.features.push(
         serde_json::from_value(serde_json::json!({
             "faces": [6],
-            "fingerprint": {
+            "geometry": {
                 "axis": [0.0, 0.0, 1.0],
-                "family": "holes",
-                "neighbourhood": ["cylinder>out:plane:concave", "cylinder>out:plane:convex"],
                 "position": [12.0, 7.0, 10.0],
                 "sizes": {"depth": depth, "diameter": 8.0},
-                "subtype": "HoleRecord",
-                "version": "draftwright-bridge/2"
+                "subtype": "HoleRecord"
             },
             "id": "f:hole:f6",
             "kind": "hole",

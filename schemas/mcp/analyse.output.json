@@ -4,7 +4,7 @@
     {
       "properties": {
         "schema": {
-          "const": "draftwright.analysis/8"
+          "const": "draftwright.analysis/9"
         },
         "binding": {
           "type": "object",

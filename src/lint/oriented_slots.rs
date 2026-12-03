@@ -180,11 +180,21 @@ pub(crate) fn passage(analysis: &Analysis, f: &Feature) -> Result<Passage, Strin
     })
 }
 
-/// Whether slot *f* is a gap open at both ends: its walls meet every neighbour convexly, so no end
-/// wall closes it (a retaining ring's gap, #225), and it has no length of its own.
-pub(crate) fn open(f: &Feature) -> bool {
-    let n = &f.fingerprint.neighbourhood;
-    !n.is_empty() && n.iter().all(|s| s.ends_with(":convex"))
+/// Whether slot *f* is a gap open at both ends: its walls meet every neighbour convexly, as
+/// quiddity's face fingerprints record how the solid turns there, so no end wall closes it (a
+/// retaining ring's gap, #225), and it has no length of its own. An Analysis without
+/// fingerprints tells no gap.
+pub(crate) fn open(analysis: &Analysis, f: &Feature) -> bool {
+    let Some(prints) = &analysis.fingerprints else {
+        return false;
+    };
+    let arcs: Vec<&str> = f
+        .faces
+        .iter()
+        .filter_map(|&i| prints.faces.get(i))
+        .flat_map(|face| face.neighbours.iter().map(|(_, arc)| arc.as_str()))
+        .collect();
+    !arcs.is_empty() && arcs.iter().all(|&arc| arc == "convex")
 }
 
 /// The oriented slots' requirements: each slot's width and length (an [`open`] gap's width only),
@@ -204,7 +214,7 @@ pub fn wanted(analysis: &Analysis) -> Vec<Wanted<'_>> {
             ("oriented_slot_width.length", "width", "wide"),
             ("oriented_slot_length.length", "length", "long"),
         ];
-        for &(parameter, name, word) in &sizes[..if open(f) { 1 } else { 2 }] {
+        for &(parameter, name, word) in &sizes[..if open(analysis, f) { 1 } else { 2 }] {
             let values = if twin {
                 Err("another oriented slot's record is the same, so neither is one slot".into())
             } else {
@@ -341,23 +351,33 @@ mod tests {
     fn a_gap_open_at_both_ends_wants_its_width_alone() {
         let record = json!({ "center": [0.0, 0.5, -6.0], "width": 1.64, "length": 3.38 });
         let mut a = part("oriented_slot", record);
-        a.features[0].fingerprint.neighbourhood = vec![
-            "plane>out:cylinder:convex".into(),
-            "plane>out:plane:convex".into(),
-        ];
-        assert!(open(&a.features[0]));
+        // Face 0, the slot's wall, and the faces it meets, by how the solid turns there.
+        let prints = |arcs: &[(usize, &str)]| {
+            let face = |index: usize, neighbours: Value| {
+                json!({"index": index, "surface": "plane", "parameters": {},
+                       "centroid": [0.0, 0.0, 0.0], "neighbours": neighbours, "adjacency": []})
+            };
+            let neighbours: Vec<Value> = arcs.iter().map(|(g, arc)| json!([g, arc])).collect();
+            serde_json::from_value(json!({
+                "fingerprint_version": quiddity::correspondence::FINGERPRINT_VERSION,
+                "scale": 1.0, "features": [],
+                "faces": [face(0, neighbours.into()), face(1, json!([])), face(2, json!([]))],
+            }))
+            .unwrap()
+        };
+        a.fingerprints = Some(prints(&[(1, "convex"), (2, "convex")]));
+        assert!(open(&a, &a.features[0]));
         let got: Vec<String> = wanted(&a).into_iter().map(|w| w.parameter).collect();
         assert_eq!(got, [BOTH[0]]);
         assert!(coverage(&a, &[mark("GAP 1.64 WIDE", &BOTH[..1])]).is_empty());
 
-        a.features[0]
-            .fingerprint
-            .neighbourhood
-            .push("plane>out:plane:concave".into());
-        assert!(!open(&a.features[0]));
+        a.fingerprints = Some(prints(&[(1, "convex"), (2, "concave")]));
+        assert!(!open(&a, &a.features[0]));
         assert_eq!(wanted(&a).len(), 2);
-        // A hand-built record with no neighbourhood is no gap.
-        a.features[0].fingerprint.neighbourhood.clear();
-        assert!(!open(&a.features[0]));
+        // A face that meets nothing, or an Analysis without fingerprints, is no gap.
+        a.fingerprints = Some(prints(&[]));
+        assert!(!open(&a, &a.features[0]));
+        a.fingerprints = None;
+        assert!(!open(&a, &a.features[0]));
     }
 }

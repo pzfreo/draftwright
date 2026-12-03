@@ -605,7 +605,7 @@ fn features_with_no_ported_dimensions_are_reported() {
     );
 
     let first = a.features.iter().position(|f| f.id == ids[0]).unwrap();
-    a.features[first].fingerprint.subtype = "FreeformSurface".into();
+    a.features[first].geometry.subtype = "FreeformSurface".into();
     let plan = model::plan(&a, &Spec::default()).unwrap();
     assert_eq!(not_ported(&plan), ids[1..]);
 

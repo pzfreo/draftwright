@@ -210,14 +210,13 @@ mod tests {
                 json!({
                     "id": format!("f:flat:{}", i + 1), "kind": "flat", "faces": [i],
                     "parameters": r,
-                    "fingerprint": { "version": "test", "family": "flats", "subtype": "Flat",
-                                     "sizes": {}, "position": [0.0, 0.0, 0.0],
-                                     "neighbourhood": [] },
+                    "geometry": { "subtype": "Flat",
+                                     "sizes": {}, "position": [0.0, 0.0, 0.0] },
                 })
             })
             .collect();
         serde_json::from_value(json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": { "source_sha256": "", "part": "test", "face_count": 2, "loader": "test" },
             "envelope": [[0.0, 0.0, 0.0], [10.0, 10.0, 10.0]],
             "features": features,

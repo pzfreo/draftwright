@@ -77,14 +77,14 @@ pub(crate) mod tests {
 
     pub(crate) fn part(kind: &str, record: Value) -> Analysis {
         serde_json::from_value(json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": { "source_sha256": "", "part": "test", "face_count": 2, "loader": "test" },
             "envelope": [[0.0, 0.0, 0.0], [100.0, 100.0, 10.0]],
             "features": [{
                 "id": format!("f:{kind}:1"), "kind": kind, "faces": [0],
                 "parameters": record,
-                "fingerprint": { "version": "test", "family": "test", "subtype": "test",
-                                 "sizes": {}, "position": [0.0, 0.0, 0.0], "neighbourhood": [] },
+                "geometry": { "subtype": "test",
+                                 "sizes": {}, "position": [0.0, 0.0, 0.0] },
             }],
             "iso_bounds": [0.0, 0.0, 0.0, 0.0],
             "recognition": { "recogniser": "test",

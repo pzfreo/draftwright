@@ -64,7 +64,7 @@ edited.
   "features": [
     { "id": "f:hole:f12", "kind": "hole", "faces": [12, 13],
       "parameters": { "diameter": 8.1, "depth": "through" },
-      "fingerprint": { "…": "quiddity's revision-stable signature, see Rebinding" } }
+      "geometry": { "…": "its subtype, sizes, axis, position and pattern" } }
   ],
   "levels": [28.288, 32.368]
 }
@@ -437,8 +437,8 @@ and its angle from the seat face normal.
 #### Recognition corrections (#76 item 2)
 
 The automatic reading remains the default. Corrections sit beside a feature's other authored
-requirements; missed features have a separate declaration list. They carry intent and stable
-face fingerprints, never measured sizes or page coordinates:
+requirements; missed features have a separate declaration list. They carry intent and named
+faces, never measured sizes or page coordinates:
 
 ```json
 {
@@ -451,7 +451,7 @@ face fingerprints, never measured sizes or page coordinates:
     }
   },
   "feature_declarations": [
-    { "id": "f:declared:pilot", "kind": "hole", "faces": ["face:sha256:<64 hex digits>"] }
+    { "id": "f:declared:pilot", "kind": "hole", "faces": ["face:12"] }
   ]
 }
 ```
@@ -508,28 +508,25 @@ move those references to the declared ID, or suppress/reclassify the conflicting
 explicitly. The declaration then
 accepts ordinary `features/<declared-id>` requirements and `dimensions/d:<declared-id>/…` edits.
 
-`recognition_corrections::face_fingerprint(analysis, face_index)` supplies each face name;
-`item_options` with `id: "face:<index>"` reads one in
-`settable.feature_declarations.fields`; sheet options explain this lookup. Indices are
-Analysis discovery addresses only: the Spec stores the resulting fingerprint. Each response
-stays bounded rather than returning every face on a large part.
-Signatures hash the existing attachment's surface, principal axis, support, bounds and outward
-planar normal, rounded to 1e-6 mm; they exclude face indices and sample order. They are
-model-space identity fingerprints, never authored geometry. An Analysis lacking face evidence
-must be regenerated. A fingerprint must resolve to exactly one face: missing or ambiguous
-faces are refused, naming the saved path and fingerprint and advising reattachment to current
-fingerprints or removal. Identical signatures are deliberately ambiguous.
+A face is named by its index, `face:<n>`; `item_options` with `id: "face:<index>"` reads the
+name in `settable.feature_declarations.fields`. The names are faces of the file whose quiddity
+fingerprints the Spec stores in `fingerprints` (the Analysis carries its part's): when the bound
+Plan Spec names faces, it stores the part's fingerprints and binding beside them. Opened on
+another file (another revision, or the same part re-saved), each name is read as its
+counterpart there through quiddity's correspondence (`correspond` and its face map), and the
+bound Spec rewrites it as that file's face with that file's fingerprints. A face with no
+counterpart, or one a symmetric part's other equally good alignments map elsewhere, is refused,
+naming the saved path and advising reattachment or removal. A Spec naming another file's faces
+without fingerprints, or an Analysis without them, cannot be matched and is refused likewise.
 
 When saving a correction, the bound Plan Spec fills `features/<id>/anchor` with
-`{"faces":["face:sha256:…", …]}` for the target and every grouped member. Explicit anchors are
+`{"faces":["face:<n>", …]}` for the target and every grouped member. Explicit anchors are
 never silently replaced. This lets a saved correction resolve by its defining faces on
 re-analysis rather than trusting a changed rank. Exact matches refresh feature keys,
 pattern-member references, and the associated dimension and precision keys when recognition
 ranks change. Many-to-one collisions are refused for the author to combine explicitly. Authored declaration and group IDs are the
-chosen names, independent of recognition order. Re-analysis does not renumber them. A
-geometric change outside the exact signature's tolerance needs an explicit reattachment;
-this stream does not guess a nearest face or implement general revision correspondence. When a
-source hash changes but all correction anchors still resolve exactly, a correction-only Spec
+chosen names, independent of recognition order. Re-analysis does not renumber them. When a
+source hash changes but all correction anchors still resolve, a correction-only Spec
 can bind to the new source. A Spec also containing unrelated, unanchored revision-specific
 edits is refused until those edits are reattached; they cannot inherit the correction's proof.
 

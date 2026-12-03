@@ -256,8 +256,8 @@ pub fn evidence(part: &haecceity::Part) -> Vec<Source> {
             .map(|s| (part.solid_bounds(s), part.solids[s].faces.clone()))
             .collect()
     } else {
-        let faces = crate::quiddity_evidence::drawn_faces(part);
-        vec![(crate::quiddity_evidence::drawn_bounds(part, &faces), faces)]
+        let faces = crate::quiddity_interim::drawn_faces(part);
+        vec![(crate::drawn::drawn_bounds(part, &faces), faces)]
     };
     scopes
         .into_iter()
@@ -317,7 +317,7 @@ pub fn evidence(part: &haecceity::Part) -> Vec<Source> {
                     let loops = &part.faces[f].loops;
                     let outer = part.outer_loop(f);
                     let unsplit = outer.is_none() && loops.len() > 1;
-                    let inner = crate::quiddity_evidence::inner_wires(part, f)
+                    let inner = quiddity::features::wire_seed::inner_wires(part, f)
                         .iter()
                         .map(|edges| wire(part, edges))
                         .collect();

@@ -158,5 +158,5 @@ fn cavity_face_ownership_drops_mixed_patterns_but_keeps_unclaimed_holes() {
     let read = draftwright::bridge::native::read(&part, &doc).unwrap();
     assert_eq!(read.holes.len(), 3);
     assert!(read.patterns.is_empty());
-    assert!(read.holes.iter().all(|h| h.fingerprint.pattern.is_none()));
+    assert!(read.holes.iter().all(|h| h.geometry.pattern.is_none()));
 }

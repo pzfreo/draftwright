@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 
 fn feature(kind: &str, n: usize, parameters: Value) -> Value {
     json!({"id":format!("f:{kind}:{n}"),"kind":kind,"faces":[n],"parameters":parameters,
-        "fingerprint":{"version":"test","family":kind,"subtype":kind,"sizes":{},
-        "position":[0,0,5],"axis":[0,0,1],"neighbourhood":[]}})
+        "geometry":{"subtype":kind,"sizes":{},
+        "position":[0,0,5],"axis":[0,0,1]}})
 }
 fn analysis(features: Vec<Value>) -> Analysis {
     serde_json::from_value(json!({"schema":model::ANALYSIS_SCHEMA,

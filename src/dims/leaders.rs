@@ -725,7 +725,7 @@ fn stroke_clearance(terms: &[String]) -> f64 {
         .flat_map(|t| t.split(|c: char| c.is_whitespace() || matches!(c, '(' | ')')))
         .any(|word| {
             // R5 is a radius nominal; only a class following a size qualifies it.
-            let fit = after_size && super::tolerance::fit(word).is_ok();
+            let fit = after_size && super::tolerance::iso286_class(word).is_ok();
             after_size = word
                 .trim_start_matches(['⌀', 'ø', 'Ø'])
                 .parse::<f64>()
@@ -8542,12 +8542,13 @@ mod tests {
             "binding":{"source_sha256":"test","part":"test","face_count":1,"loader":"test"},
             "envelope":[[-3.,-3.,-1.],[3.,3.,1.]],"iso_bounds":[0.,0.,0.,0.],
             "features":[{"id":"f:blend:1","kind":"blend","faces":[0],
-                "parameters":{"radius":3.},"fingerprint":{"version":"test","family":"blends",
-                "subtype":"blend","sizes":{},"axis":[0.,0.,1.],"position":[0.,0.,0.],"neighbourhood":[]}}],
+                "parameters":{"radius":3.},"geometry":{
+                "subtype":"blend","sizes":{},"axis":[0.,0.,1.],"position":[0.,0.,0.]}}],
             "radius_arcs":{"f:blend:1":[{"arc":{"centre":[0.,0.,0.],"radius":3.,
                 "u":[1.,0.,0.],"v":[0.,1.,0.],"start":0.,"sweep":std::f64::consts::FRAC_PI_2},
                 "axis":[0.,0.,1.],"centre_open":true,"tips":[[station,station,0.]]}]}
-        })).unwrap();
+        }))
+        .unwrap();
         let view: PlannedView = serde_json::from_value(serde_json::json!({
             "id":"v:plan","direction":[0.,0.,1.],"up":[0.,1.,0.],"at":[50.,50.],
             "scale":1.,"area":[10.,10.,190.,180.],"default":true,"basis":"","state":{"kind":"shown"}

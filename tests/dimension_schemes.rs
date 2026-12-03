@@ -517,8 +517,8 @@ fn partial_counted_pitch_is_refused_instead_of_losing_its_far_interval() {
         .iter()
         .map(|id| a.features.iter().find(|f| f.id == *id).unwrap())
         .collect();
-    members.sort_by(|p, q| p.fingerprint.position[0].total_cmp(&q.fingerprint.position[0]));
-    members.dedup_by(|p, q| (p.fingerprint.position[0] - q.fingerprint.position[0]).abs() < 1e-6);
+    members.sort_by(|p, q| p.geometry.position[0].total_cmp(&q.geometry.position[0]));
+    members.dedup_by(|p, q| (p.geometry.position[0] - q.geometry.position[0]).abs() < 1e-6);
     assert!(members.len() > 2);
     let s = spec(
         json!({"dimension_schemes":{"partial":{"scheme":"baseline","axis":"x","view":"plan","from":members[0].id,"targets":[members[1].id]}}}),

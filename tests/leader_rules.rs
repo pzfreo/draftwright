@@ -48,9 +48,8 @@ fn page(x: f64, y: f64) -> P {
 fn feature(id: &str, kind: &str, parameters: Value) -> Value {
     json!({
         "id": id, "kind": kind, "faces": [0], "parameters": parameters,
-        "fingerprint": { "version": "test", "family": "test", "subtype": "Test", "sizes": {},
-                         "axis": [0.0, 0.0, 1.0], "position": [0.0, 0.0, 0.0],
-                         "neighbourhood": [] },
+        "geometry": { "subtype": "Test", "sizes": {},
+                         "axis": [0.0, 0.0, 1.0], "position": [0.0, 0.0, 0.0] },
     })
 }
 

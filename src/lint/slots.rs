@@ -151,7 +151,7 @@ pub fn outline(analysis: &Analysis, f: &Feature) -> Result<Outline, String> {
         to_part(&frame, q)
     };
     let (a, b) = (point(lo, d0), point(hi, d1));
-    let c = f.fingerprint.position;
+    let c = f.geometry.position;
     let exact = |k: usize, recorded: f64| {
         if (c[k] - recorded).abs() <= 0.01 {
             c[k]
@@ -871,14 +871,13 @@ mod tests {
                 json!({
                     "id": format!("f:{kind}:{}", i + 1), "kind": kind, "faces": faces,
                     "parameters": r,
-                    "fingerprint": { "version": "test", "family": "slots", "subtype": "Slot",
-                                     "sizes": {}, "position": [0.0, 0.0, 0.0],
-                                     "neighbourhood": [] },
+                    "geometry": { "subtype": "Slot",
+                                     "sizes": {}, "position": [0.0, 0.0, 0.0] },
                 })
             })
             .collect();
         serde_json::from_value(json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": { "source_sha256": "", "part": "test", "face_count": 9, "loader": "test" },
             "envelope": [[0.0, 0.0, 0.0], [100.0, 100.0, 10.0]],
             "features": features,
@@ -991,7 +990,7 @@ mod tests {
                     "width_axis": "y", "lo": 95.96, "hi": 110.93, "w_center": 50.0,
                     "d_lo": 0.0, "d_hi": 10.0 }),
         )]);
-        a.features[0].fingerprint.position = [103.444798, 50.0, 5.0];
+        a.features[0].geometry.position = [103.444798, 50.0, 5.0];
         let f = &a.features[0];
         let (axis, at) = location(&a, f).unwrap();
         assert_eq!(axis, "x");

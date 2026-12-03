@@ -6,6 +6,23 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- Draftwright's copies of what quiddity and haecceity 0.7.0 own are deleted where they publish
+  the function. A face in a saved feature anchor or declaration is named `face:<n>`, and a Spec
+  that names faces stores the quiddity fingerprints of its file (`fingerprints`); opened on
+  another file, each name is read as its counterpart through quiddity's `correspond`, and a
+  face with no counterpart, or one a symmetric part's alignments leave in doubt, is refused.
+  Specs with `face:sha256:` names are refused, not migrated. Revisions carry an edge ID (`:e3`)
+  through quiddity's edge map rather than only when nothing changed. Fit classes are read by
+  haecceity's ISO 286 reader; inner wires and the step-ladder end margin are quiddity's. An
+  Analysis feature's `fingerprint` is now `geometry` (subtype, sizes, axis, position, pattern),
+  without the version, family and neighbourhood; an oriented slot's open ends are read from
+  quiddity's face fingerprints (`Analysis.fingerprints`). The Analysis is
+  `draftwright.analysis/9`, the only version read: an older one is refused by its schema
+  ("analyse the STEP file again") before anything else in it is read. Until quiddity 0.7.1,
+  interim copies keep what quiddity does not yet publish or reads differently: face levels
+  that keep a sloping face (quiddity#424), risers with their faces and the planar outer
+  profile (quiddity#423), and haecceity's drawn faces (ask pending). Drawings are unchanged.
+
 - Built on quiddity and haecceity 0.7.0 from crates.io (`=0.7.0`; was 0.6.0). quiddity
   0.7.0's types are non-exhaustive: a recognition value draftwright does not know is refused,
   skipped or reported, never guessed. Its faster mesher gives the same meshes. A through hole's

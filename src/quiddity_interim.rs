@@ -1,14 +1,13 @@
-//! Geometry evidence quiddity no longer exports: face levels and risers, planar outer profiles
-//! and inner wires, read on the part as placed.
-//!
-//! quiddity 0.1.0 made its caller-space helpers private (quiddity-rust #61): its only entry point
-//! recognises in the part's inferred frame. Draftwright reads these in the file's axes, so they
-//! are carried here, copied from quiddity-rust v0.1.0 (`src/features/levels.rs`,
-//! `outer_profile.rs`, `wire_seed.rs`, `policy.rs`, `evidence.rs`; Apache-2.0, Copyright Paul
-//! Fremantle) with the parts draftwright does not read left out: body keys (draftwright drops
-//! them, and within one scope they are equal), refusal reasons, and the locally degraded run
-//! (only quiddity's own recognition enters one, so a direct call was always strict).
-
+//! Interim copies of quiddity code draftwright needs until quiddity 0.7.1, each marked with its
+//! quiddity issue; everything else comes from quiddity's public API. Copied from quiddity-rust
+//! v0.1.0 (Apache-2.0, Copyright Paul Fremantle), read on the part as placed:
+//! - face levels that keep a sloping face (more than 0.5 mm of height) as a level, until
+//!   quiddity#424 (quiddity 0.7.0's levels leave it out);
+//! - risers with the faces each was read from, replacing `features::levels::risers_with_faces`
+//!   until quiddity#423 makes it public;
+//! - the planar outer profile, replacing `features::outer_profile::planar_outer_profile` until
+//!   quiddity#423 makes it public;
+//! - haecceity's drawn faces (`hlr::drawn_faces`), until haecceity makes it public (ask pending).
 use std::cmp::Ordering;
 
 use haecceity::Part;
@@ -16,6 +15,24 @@ use haecceity::geom::{Bounds, COORD_FLOOR, Curve, Surface, V3, cross, sub};
 use haecceity::py;
 use haecceity::sampling::edge_interval;
 use serde::Serialize;
+
+// Kept until haecceity makes hlr::drawn_faces public (ask pending).
+/// The faces of the part that are drawn: every solid's, or every face of a part with no solid,
+/// as haecceity's hidden-line removal draws them. Surface models read beside a solid (a CATIA
+/// fill bounded by sketch curves, say) are construction geometry, not the part (#215).
+pub(crate) fn drawn_faces(part: &Part) -> Vec<usize> {
+    let mut faces: Vec<usize> = part
+        .solids
+        .iter()
+        .flat_map(|s| s.faces.iter().copied())
+        .collect();
+    if faces.is_empty() {
+        faces = (0..part.faces.len()).collect();
+    }
+    faces.sort_unstable();
+    faces.dedup();
+    faces
+}
 
 // --- policy.rs ---
 
@@ -155,32 +172,6 @@ impl RiserEvidence {
     }
 }
 
-/// The faces of the part that are drawn: every solid's, or every face of a part with no solid,
-/// as haecceity's hidden-line removal draws them. Surface models read beside a solid (a CATIA
-/// fill bounded by sketch curves, say) are construction geometry, not the part (#215).
-pub(crate) fn drawn_faces(part: &Part) -> Vec<usize> {
-    let mut faces: Vec<usize> = part
-        .solids
-        .iter()
-        .flat_map(|s| s.faces.iter().copied())
-        .collect();
-    if faces.is_empty() {
-        faces = (0..part.faces.len()).collect();
-    }
-    faces.sort_unstable();
-    faces.dedup();
-    faces
-}
-
-/// The box of *faces*, the part's [`drawn_faces`]: its envelope.
-pub(crate) fn drawn_bounds(part: &Part, faces: &[usize]) -> Bounds {
-    let mut b = Bounds::empty();
-    for &f in faces {
-        b.merge(&part.face_bounds(f));
-    }
-    b
-}
-
 /// One body the levels are read within: a solid, or the whole part when it has none.
 struct Scope {
     faces: Vec<usize>,
@@ -265,6 +256,7 @@ fn level_proposals(
 }
 
 /// `recognise_face_levels`' levels at the default band, each with the faces it was read from.
+// Kept until quiddity#424: quiddity 0.7.0's levels drop a sloping face.
 pub(crate) fn face_levels_with_faces(
     part: &Part,
     min_area_frac: f64,
@@ -288,6 +280,7 @@ fn body_levels(part: &Part, scope: &Scope, tol: f64) -> Vec<FaceLevel> {
 }
 
 /// `recognise_risers` with its default options.
+// Kept until quiddity#423 makes `features::levels::risers_with_faces` public.
 pub(crate) fn recognise_risers(part: &Part) -> Vec<RiserEvidence> {
     let mut out: Vec<RiserEvidence> = scopes(part)
         .iter()
@@ -406,26 +399,6 @@ fn riser_proposals(
     }
     found.sort_by(|a, b| a.order(b));
     found
-}
-
-// --- wire_seed.rs ---
-
-/// The edges of each of the face's inner loops: every loop but the outer one. A face whose
-/// outer loop cannot be told has none read.
-pub(crate) fn inner_wires(part: &Part, face: usize) -> Vec<Vec<usize>> {
-    let loops = &part.faces[face].loops;
-    if loops.len() < 2 {
-        return Vec::new();
-    }
-    let Some(outer) = part.outer_loop(face) else {
-        return Vec::new();
-    };
-    loops
-        .iter()
-        .enumerate()
-        .filter(|&(l, lp)| l != outer && !lp.edges.is_empty())
-        .map(|(_, lp)| lp.edges.iter().map(|&(e, _)| e).collect())
-        .collect()
 }
 
 // --- outer_profile.rs ---
@@ -811,6 +784,7 @@ fn read_profile(part: &Part, face: usize) -> Option<(PlanarOuterProfile, Vec<usi
 
 /// One face's line/arc outer wire with its body's faces and each support's edge, or `None`
 /// where quiddity refuses it (not a native plane, another curve, no proved body, incoherent).
+// Kept until quiddity#423 makes `features::outer_profile::planar_outer_profile` public.
 pub(crate) fn planar_outer_profile(part: &Part, face: usize) -> Option<PlanarOuterProfileEvidence> {
     let owner = common_valid_solid(part, &[face])?;
     // Exact ownership: equal geometry or touching bodies cannot join.

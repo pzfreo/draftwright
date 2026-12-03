@@ -20,9 +20,9 @@
 //!
 //! What comes out is draftwright's own ([`Feature`], [`HolePattern`]); no quiddity object crosses
 //! (ADR3-6). IDs are draftwright's (`f:<kind>:f<lowest face>`, with a local suffix only
-//! on shared lowest faces). The provisional rank is retained as `legacy_id`, and so are fingerprints
-//! ([`super::FINGERPRINT_VERSION`]): the document's own `<family>/<index>` IDs and quiddity's
-//! fingerprints are not adopted (who owns fingerprints is an open question).
+//! on shared lowest faces). The provisional rank is retained as `legacy_id`. The document's own
+//! `<family>/<index>` IDs are not adopted; a feature's identity across files is quiddity's
+//! fingerprints (`Analysis::fingerprints`).
 //!
 //! Coordinates: the document's are the STEP file's, and its faces the file's own indices, so the
 //! records need no mapping (the Python bridge maps a working frame and `caller_index`). The
@@ -38,9 +38,9 @@
 //! a nested claim (`mouth_chamfers`), credited to the hole by the face accounting. The other families' faces are the document's defining faces too, which for a
 //! boss leave out the face at its free end, and for an angled step the flat that closes it, that
 //! Python's constituent faces add. The document carries no `named_dimensions` (Python's
-//! enrichment), so the fingerprint sizes Python's bridge takes from them (a boss's
+//! enrichment), so the geometry sizes Python's bridge takes from them (a boss's
 //! `axial_length` and `height_above_base`, a turned step's `axial_length`) are not in a native
-//! fingerprint. Rust quiddity's families are independent: Python's aggregate rejects a boss
+//! geometry. Rust quiddity's families are independent: Python's aggregate rejects a boss
 //! whose faces are a turned step's, a blend whose faces are fillets', a chamfer on an angled
 //! step's slant and a slot whose walls are passages', and its orchestration looks for no plates on
 //! a solid with turned steps; Rust's document carries them, and the reader takes what the document
@@ -54,7 +54,7 @@
 //! pattern is checked (its record, each member exactly one oriented slot's record, no oriented
 //! slot in two patterns) and does not become a feature: the bridge reads none of Python's
 //! (`DERIVED_NOT_READ`), and the members are read one by one as oriented slots, with no pattern in
-//! their fingerprints, as the bridge reads them.
+//! their geometry, as the bridge reads them.
 
 use std::collections::BTreeSet;
 
@@ -62,7 +62,7 @@ use haecceity::Part;
 use quiddity::recognition::RecognitionDocument;
 use serde_json::{Map, Value};
 
-use super::{FINGERPRINT_VERSION, Feature, Fingerprint, HolePattern, QHolePattern};
+use super::{Feature, Geometry, HolePattern, QHolePattern};
 
 /// The one document schema this reader knows.
 pub const SCHEMA_VERSION: &str = "quiddity-rust/recognition/6";
@@ -267,7 +267,7 @@ pub enum Field {
 }
 
 /// The fields draftwright reads of each record type it takes besides holes and hole patterns
-/// (dims, lint, demand, and the fingerprint's axis and sizes), as Python's records carry them: a
+/// (dims, lint, demand, and the geometry's axis and sizes), as Python's records carry them: a
 /// record without one, or with one of another shape, is refused rather than filled in. A field
 /// nothing reads (a fillet's `side`, a chamfer's `corner`, a pad's `direction`) is not required,
 /// so a change to it does not refuse a read that would not use it. `a.b` is field `b` of object
@@ -961,16 +961,13 @@ pub fn read(part: &Part, doc: &RecognitionDocument) -> Result<Native, String> {
             legacy_id: None,
             id: String::new(),
             kind: "hole".into(),
-            fingerprint: Fingerprint {
-                version: FINGERPRINT_VERSION.into(),
-                family: r.family.clone(),
+            geometry: Geometry {
                 subtype: r.record_type.clone(),
                 sizes: super::sizes(&r.parameters),
                 axis: super::axis(&r.parameters, &IDENTITY)
                     .map_err(|e| format!("{}'s axis {e}", r.id))?,
                 position: super::centre(part, &faces).map(super::round),
                 pattern: super::hole_pattern(&qs, &r.parameters)?,
-                neighbourhood: super::neighbourhood(part, &faces),
             },
             faces,
             parameters: r.parameters.clone(),
@@ -1045,7 +1042,7 @@ pub fn read(part: &Part, doc: &RecognitionDocument) -> Result<Native, String> {
 }
 
 /// A feature of one of the families after holes and hole patterns in [`READ`], without its ID:
-/// its record checked against [`FIELDS`], fingerprinted as [`super::read`] fingerprints it.
+/// its record checked against [`FIELDS`], its geometry read as [`super::read`] reads it.
 fn feature(
     part: &Part,
     qs: &[QHolePattern],
@@ -1121,9 +1118,7 @@ fn feature(
         legacy_id: None,
         id: String::new(),
         kind: super::kind(&r.family),
-        fingerprint: Fingerprint {
-            version: FINGERPRINT_VERSION.into(),
-            family: r.family.clone(),
+        geometry: Geometry {
             subtype: r.record_type.clone(),
             sizes: {
                 let mut sizes = super::sizes(&r.parameters);
@@ -1142,7 +1137,6 @@ fn feature(
                 .map_err(|e| format!("{}'s axis {e}", r.id))?,
             position: super::centre(part, &faces).map(super::round),
             pattern: super::hole_pattern(qs, &r.parameters)?,
-            neighbourhood: super::neighbourhood(part, &faces),
         },
         faces,
         parameters: r.parameters.clone(),
@@ -1267,7 +1261,7 @@ fn check(record: &Map<String, Value>, record_type: &str) -> Result<(), String> {
 /// Names each slot pattern's member slots by their IDs, in quiddity's order, in place of their
 /// records (`slots`), as the bridge does: a member is the one slot whose record it equals, and a
 /// slot is in at most one pattern; anything else is refused. Each pattern and its members take
-/// the members' count and pitch as their fingerprint's pattern, as the bridge's do.
+/// the members' count and pitch as their geometry's pattern, as the bridge's do.
 fn name_slot_members(features: &mut [Feature]) -> Result<(), String> {
     if !features.iter().any(|f| f.kind == "slot_pattern") {
         return Ok(());
@@ -1320,11 +1314,11 @@ fn name_slot_members(features: &mut [Feature]) -> Result<(), String> {
             .map(|&i| features[i].id.clone().into())
             .collect();
         for &i in &members {
-            features[i].fingerprint.pattern = Some(pattern.clone());
+            features[i].geometry.pattern = Some(pattern.clone());
         }
         let f = &mut features[p];
         f.parameters.insert("slots".into(), ids.into());
-        f.fingerprint.pattern = Some(pattern);
+        f.geometry.pattern = Some(pattern);
     }
     Ok(())
 }

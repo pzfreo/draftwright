@@ -82,7 +82,7 @@ pub(crate) fn review_coverage(
                 .features
                 .iter()
                 .find(|f| &f.id == *id)
-                .and_then(|f| f.fingerprint.axis);
+                .and_then(|f| f.geometry.axis);
             !axis.is_some_and(|axis| {
                 let len = axis.iter().map(|v| v * v).sum::<f64>().sqrt();
                 drawings

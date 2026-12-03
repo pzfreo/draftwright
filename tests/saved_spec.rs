@@ -280,7 +280,7 @@ fn sorted(mut v: Vec<SetAside>) -> Vec<SetAside> {
 #[test]
 fn a_stale_anchor_is_set_aside_and_a_malformed_one_refused() {
     let mut s = plate();
-    let gone = format!("face:sha256:{}", "0".repeat(64));
+    let gone = "face:99999";
     let saved = json!({
         "features": {"f:hole:f9": {"suppress": true, "anchor": {"faces": [gone]}}},
         "views": {"iso": {"omit": true}},
@@ -307,7 +307,7 @@ fn a_stale_anchor_is_set_aside_and_a_malformed_one_refused() {
 
     let mut t = plate();
     let malformed =
-        json!({"features": {"f:hole:f9": {"suppress": true, "anchor": {"faces": ["face:1"]}}}});
+        json!({"features": {"f:hole:f9": {"suppress": true, "anchor": {"faces": ["face:01"]}}}});
     let e = t.open_spec(&malformed.to_string()).unwrap_err();
     assert_eq!(e.path, None);
 }
@@ -574,7 +574,7 @@ fn spec2_ladder_ids_migrate_and_unmapped_keys_are_preserved() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/recognition/steps/stepped_block.step");
     let (part, analysis) = model::analyse_native(&path).unwrap();
-    assert_eq!(analysis.schema, "draftwright.analysis/8");
+    assert_eq!(analysis.schema, "draftwright.analysis/9");
     assert_eq!(analysis.level_supports[0].faces, [6]);
     assert_eq!(analysis.risers[0].faces, [7]);
     let mut s = Session::new(part, analysis, model::Spec::default()).unwrap();

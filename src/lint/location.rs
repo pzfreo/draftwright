@@ -938,7 +938,7 @@ pub(crate) fn node_feature(a: &Analysis, id: &str, k: usize) -> Option<String> {
                     f.kind.as_str(),
                     "hole" | "boss" | "polygonal_boss" | "oriented_slot"
                 )
-                && f.fingerprint.axis.is_some_and(|d| d[k].abs() < EPS)
+                && f.geometry.axis.is_some_and(|d| d[k].abs() < EPS)
         })
         .map(|f| f.id.clone())
 }
@@ -1003,7 +1003,7 @@ pub(crate) fn station(a: &Analysis, id: &str, k: usize) -> Option<f64> {
         if let Some(v) = a.axis_station(id, k) {
             return Some(v);
         }
-        return Some(f.fingerprint.position[k]);
+        return Some(f.geometry.position[k]);
     }
     a.scheme_station(id, k).ok().map(|p| p[k])
 }
@@ -1012,7 +1012,7 @@ pub(crate) fn station(a: &Analysis, id: &str, k: usize) -> Option<f64> {
 /// planar origin for ± dimensions. Only features coaxial in both radial axes qualify.
 pub(crate) fn datum_axis_owner(a: &Analysis, feature: &str, k: usize) -> Option<String> {
     let f = a.features.iter().find(|f| f.id == feature)?;
-    let direction = f.fingerprint.axis?;
+    let direction = f.geometry.axis?;
     let axis = direction.iter().position(|v| v.abs() > 1. - EPS)?;
     if axis == k {
         return None;
@@ -1087,7 +1087,7 @@ pub(crate) fn drawn_proof(
     // just one axis are not a geometric relation between unrelated features.
     if let Some(f) = node.and_then(|id| a.features.iter().find(|f| f.id == id))
         && matches!(f.kind.as_str(), "hole" | "boss")
-        && let Some(d) = f.fingerprint.axis
+        && let Some(d) = f.geometry.axis
         && d[axis].abs() < EPS
     {
         for other in a
@@ -1095,15 +1095,15 @@ pub(crate) fn drawn_proof(
             .iter()
             .filter(|g| g.id != f.id && matches!(g.kind.as_str(), "hole" | "boss"))
         {
-            let Some(e) = other.fingerprint.axis else {
+            let Some(e) = other.geometry.axis else {
                 continue;
             };
             if ((0..3).map(|k| d[k] * e[k]).sum::<f64>().abs() - 1.).abs() > EPS {
                 continue;
             }
             let delta: [f64; 3] = std::array::from_fn(|k| {
-                station(a, &other.id, k).unwrap_or(other.fingerprint.position[k])
-                    - station(a, &f.id, k).unwrap_or(f.fingerprint.position[k])
+                station(a, &other.id, k).unwrap_or(other.geometry.position[k])
+                    - station(a, &f.id, k).unwrap_or(f.geometry.position[k])
             });
             let axial = (0..3).map(|k| delta[k] * d[k]).sum::<f64>();
             if (0..3).any(|k| (delta[k] - axial * d[k]).abs() > EPS) {
@@ -1623,7 +1623,7 @@ fn identify_impl(a: &Analysis, mark: &Mark, spans: Vec<Edge>, authored: bool) ->
                 .features
                 .iter()
                 .find(|f| f.id == *id)
-                .map_or([0.; 3], |f| f.fingerprint.position);
+                .map_or([0.; 3], |f| f.geometry.position);
             p[span.axis] = station(a, id, span.axis)?;
             Some(p)
         };
@@ -1650,7 +1650,7 @@ fn identify_impl(a: &Analysis, mark: &Mark, spans: Vec<Edge>, authored: bool) ->
                         .features
                         .iter()
                         .find(|f| f.id == **l)
-                        .and_then(|f| f.fingerprint.axis)
+                        .and_then(|f| f.geometry.axis)
                         .and_then(crate::bridge::holes::principal);
                     if (0..3)
                         .any(|k| k != span.axis && Some(k) != normal && (p[k] - q[k]).abs() > EPS)
@@ -1711,8 +1711,8 @@ fn legacy_targets(a: &Analysis) -> Vec<(String, usize, f64)> {
     for f in &a.features {
         match f.kind.as_str() {
             "hole" | "boss" | "polygonal_boss" | "oriented_slot" => {
-                for k in (0..3).filter(|&k| f.fingerprint.axis.is_some_and(|d| d[k].abs() < EPS)) {
-                    let at = station(a, &f.id, k).unwrap_or(f.fingerprint.position[k]);
+                for k in (0..3).filter(|&k| f.geometry.axis.is_some_and(|d| d[k].abs() < EPS)) {
+                    let at = station(a, &f.id, k).unwrap_or(f.geometry.position[k]);
                     out.push((f.id.clone(), k, at));
                 }
             }
@@ -1823,7 +1823,7 @@ pub(crate) fn fully_modelled(a: &Analysis, marks: &[Mark], feature: &str) -> boo
         f
     };
     let axes: Vec<_> = if matches!(f.kind.as_str(), "hole" | "boss") {
-        let Some(axis) = f.fingerprint.axis.and_then(crate::bridge::holes::principal) else {
+        let Some(axis) = f.geometry.axis.and_then(crate::bridge::holes::principal) else {
             return false;
         };
         (0..3).filter(|&k| k != axis).collect()
@@ -2357,7 +2357,7 @@ mod tests {
     #[test]
     fn a_rounded_record_uses_only_its_identified_physical_supports() {
         let a: Analysis = serde_json::from_value(serde_json::json!({
-            "schema":"draftwright.analysis/2","binding":{"source_sha256":"","part":"test","face_count":2,"loader":"test"},
+            "schema":"draftwright.analysis/9","binding":{"source_sha256":"","part":"test","face_count":2,"loader":"test"},
             "envelope":[[0.,0.,0.],[20.,20.,10.]],"levels":[4.],"features":[],"iso_bounds":[0.,0.,0.,0.],
             "face_attachments":[{"surface":"plane","axis":2,"bounds":[0.,0.,0.,20.,20.,0.]},
                 {"surface":"plane","axis":2,"bounds":[0.,0.,4.,20.,20.,4.]}]
@@ -2394,13 +2394,12 @@ mod tests {
         let feature = |id: &str, kind: &str, at: [f64; 3]| {
             serde_json::json!({
                 "id": id, "kind": kind, "faces": [], "parameters": {},
-                "fingerprint": { "version": "test", "family": "test", "subtype": "test",
-                                 "sizes": {}, "position": at, "axis": [0.0, 0.0, 1.0],
-                                 "neighbourhood": [] },
+                "geometry": { "subtype": "test",
+                                 "sizes": {}, "position": at, "axis": [0.0, 0.0, 1.0] },
             })
         };
         let a: Analysis = serde_json::from_value(serde_json::json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": { "source_sha256": "", "part": "test", "face_count": 9, "loader": "test" },
             "envelope": [[0.0, 0.0, 0.0], [800.0, 450.0, 50.0]],
             "features": [
@@ -2445,7 +2444,7 @@ mod tests {
         let feature = |id: &str, kind: &str, z: f64| {
             serde_json::json!({
                 "id":id,"kind":kind,"faces":[],"parameters":{"axis":[0.,0.,1.],"location":[40.,22.,z],"diameter":4.,"depth":10.,"height":2.,"bottom":"through"},
-                "fingerprint":{"version":"test","family":"test","subtype":"test","sizes":{},"position":[40.,22.,z],"axis":[0.,0.,1.],"neighbourhood":[]}
+                "geometry":{"subtype":"test","sizes":{},"position":[40.,22.,z],"axis":[0.,0.,1.]}
             })
         };
         let mut planes = Vec::new();
@@ -2458,7 +2457,7 @@ mod tests {
             }
         }
         let a: Analysis = serde_json::from_value(serde_json::json!({
-            "schema":"draftwright.analysis/2","binding":{"source_sha256":"","part":"test","face_count":6,"loader":"test"},
+            "schema":"draftwright.analysis/9","binding":{"source_sha256":"","part":"test","face_count":6,"loader":"test"},
             "envelope":[[0.,0.,0.],[100.,60.,10.]],"iso_bounds":[0.,0.,0.,0.],
             "features":[feature("hole","hole",5.)],"face_attachments":planes
         })).unwrap();
@@ -2544,12 +2543,12 @@ mod tests {
         let feature = |id: &str, kind: &str, at: [f64; 3]| {
             serde_json::json!({
                 "id": id, "kind": kind, "faces": [], "parameters": {},
-                "fingerprint": {"version": "test", "family": "test", "subtype": "test",
-                    "sizes": {}, "position": at, "axis": [0., 0., 1.], "neighbourhood": []}
+                "geometry": { "subtype": "test",
+                    "sizes": {}, "position": at, "axis": [0., 0., 1.]}
             })
         };
         let a: Analysis = serde_json::from_value(serde_json::json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": {"source_sha256": "", "part": "test", "face_count": 0, "loader": "test"},
             "envelope": [[0., 0., 0.], [100., 60., 20.]],
             "features": [feature("hole", "hole", [40., 22., 5.]),

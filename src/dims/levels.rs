@@ -47,14 +47,13 @@ pub(super) const PLANNER: Planner = Planner { kinds: &[], wants };
 const FEATURE: &str = "step_level";
 /// The band within which draftwright's ownership stage takes two stations as one (mm).
 const NEAR: f64 = 0.5;
-/// quiddity's end margin for levels (`STEP_LADDER_BOUNDARY_MARGIN`).
-const END_MARGIN: f64 = 0.6;
 
 /// The supports of the part's face levels and its risers, read in the part's frame with Rust
 /// quiddity: what [`crate::model::Analysis`] records for the ladder. A level is kept as quiddity's
 /// `step_level_records` keeps it: strictly inside its solid's height by the end margin.
 pub(crate) fn evidence(part: &haecceity::Part) -> (Vec<LevelSupport>, Vec<Riser>) {
-    use crate::quiddity_evidence::{face_levels_with_faces, recognise_risers};
+    use crate::quiddity_interim::{face_levels_with_faces, recognise_risers};
+    use quiddity::features::levels::step_level_end_margin;
     let scope = |faces: &[usize]| {
         let s = faces
             .first()
@@ -65,7 +64,7 @@ pub(crate) fn evidence(part: &haecceity::Part) -> (Vec<LevelSupport>, Vec<Riser>
         .into_iter()
         .filter_map(|(level, faces)| {
             let b = scope(&faces);
-            let margin = END_MARGIN.min((b.max[2] - b.min[2]).max(0.0) * 0.25);
+            let margin = step_level_end_margin(b.max[2] - b.min[2]);
             let inside = b.min[2] + margin < level.z && level.z < b.max[2] - margin;
             let (x, y) = (level.x_span, level.y_span);
             inside.then_some(LevelSupport {
@@ -850,18 +849,6 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
                 order: 1,
             },
             turning: None,
-        });
-    }
-    // An Analysis of version 3 has levels but no risers: the shoulders cannot be found.
-    if a.schema == "draftwright.analysis/3" && !a.levels.is_empty() {
-        problems.push(Problem {
-            id: "p:dimensions_not_ported:step_level".into(),
-            code: "dimensions_not_ported".into(),
-            severity: "info".into(),
-            message: "The analysis (draftwright.analysis/3) records no step risers, so no step position is dimensioned and a through step along x or y is dimensioned as one; analyse the STEP file again.".into(),
-            subjects: Vec::new(),
-            refs: vec![FEATURE.into()],
-            ..Default::default()
         });
     }
     (out, problems)

@@ -6,8 +6,8 @@
 //! draftwright reads its own feature IDs through that match (a feature is the quiddity record with
 //! the same faces, in the same file), then rebinds the Spec: every `f:<kind>:f<face>` and
 //! `face:<n>` in an entry's key or values, and every face embedded in an ID
-//! (`profile_angle.angle.f12`), names what it named before. quiddity does not match edges, so
-//! an embedded edge (`:e3`) carries only when every face carried as it was. An entry is carried
+//! (`profile_angle.angle.f12`), names what it named before. An embedded edge (`:e3`) is the
+//! new edge between the faces quiddity's edge map takes its two faces to (`edge_map`). An entry is carried
 //! (unchanged or renamed), or set aside, with its original kept in the report, never deleted:
 //! *orphaned* (what it names is gone), *ambiguous* (the candidates are listed; none is guessed),
 //! or refused by the new part ([`crate::session::Session::open_spec`]).
@@ -177,13 +177,14 @@ pub(crate) fn diff_parts(
     let new_q = qc::recognise(&new_part);
     let corr = qc::correspond(&old_q.fingerprints, &new_q.fingerprints)
         .map_err(|e| Error::failed(e.to_string()))?;
-    let matching = Matching::new(
+    let mut matching = Matching::new(
         &corr,
         &old_analysis,
         &new_analysis,
         &old_q.fingerprints,
         &new_q.fingerprints,
     );
+    matching.edges = edges(&corr, &old_q.fingerprints, &old_part, &new_part);
 
     let json = |v: &Value| serde_json::to_string(v).expect("JSON serialises");
     let mut old_session = Session::new(old_part, old_analysis, Spec::default())?;
@@ -307,8 +308,49 @@ struct Matching {
     faces: BTreeMap<usize, Bind>,
     /// Each old draftwright feature's quiddity record.
     records: BTreeMap<String, String>,
-    /// Every face carried with its number and nothing is new, so edge numbers still hold.
-    same_faces: bool,
+    /// Each old edge's counterpart ([`edges`]).
+    edges: BTreeMap<usize, Bind>,
+}
+
+/// Each old edge's new edge: quiddity's edge map takes the pair of faces it joins to a pair of
+/// new faces, and the edge between those is it. Where several edges join one pair (the map is
+/// from adjacency to adjacency), which is which is not told: the new ones are the candidates.
+/// An edge whose faces do not map, or no longer meet, is orphaned.
+fn edges(
+    corr: &Correspondence,
+    old_prints: &qc::Fingerprints,
+    old: &haecceity::Part,
+    new: &haecceity::Part,
+) -> BTreeMap<usize, Bind> {
+    let pairs = |p: &haecceity::Part| {
+        let mut out: BTreeMap<[usize; 2], Vec<usize>> = BTreeMap::new();
+        for (e, faces) in p.edge_faces().iter().enumerate() {
+            let mut faces = faces.clone();
+            faces.sort_unstable();
+            faces.dedup();
+            if let [a, b] = faces[..] {
+                out.entry([a, b]).or_default().push(e);
+            }
+        }
+        out
+    };
+    let (old_pairs, new_pairs) = (pairs(old), pairs(new));
+    let map = corr.edge_map(old_prints);
+    let mut out = BTreeMap::new();
+    for (pair, edges) in &old_pairs {
+        let now = map.get(pair).and_then(|n| new_pairs.get(n));
+        for &e in edges {
+            let bind = match now.map(Vec::as_slice) {
+                Some(&[one]) if edges.len() == 1 => Bind::To(format!("e{one}")),
+                Some(candidates) if !candidates.is_empty() => {
+                    Bind::Ambiguous(candidates.iter().map(|n| format!("e{n}")).collect())
+                }
+                _ => Bind::Orphaned,
+            };
+            out.insert(e, bind);
+        }
+    }
+    out
 }
 
 /// Each draftwright feature's quiddity record: the one sharing most of its faces.
@@ -446,16 +488,11 @@ impl Matching {
                 (e.old, bind)
             })
             .collect();
-        let same_faces = corr.new_faces.is_empty()
-            && corr
-                .faces
-                .iter()
-                .all(|e| e.class == Class::Carried && e.new == Some(e.old));
         Matching {
             features,
             faces,
             records: old_records,
-            same_faces,
+            edges: BTreeMap::new(),
         }
     }
 
@@ -463,14 +500,12 @@ impl Matching {
     /// now; an ID the old part did not have (one the Spec declares itself) is left as it is.
     fn bind(&self, id: &str) -> Bind {
         let numbered = |l: &&str| l.starts_with(|c: char| c.is_ascii_digit());
-        if id.strip_prefix('e').filter(numbered).is_some() {
-            // quiddity matches faces, not edges: an edge number means the same edge only when
-            // every face carried as it was.
-            return if self.same_faces {
-                Bind::To(id.into())
-            } else {
-                Bind::Orphaned
-            };
+        if let Some(n) = id.strip_prefix('e').filter(numbered) {
+            return n
+                .parse::<usize>()
+                .ok()
+                .and_then(|n| self.edges.get(&n).cloned())
+                .unwrap_or(Bind::Orphaned);
         }
         if let Some(list) = id.strip_prefix('f').filter(numbered) {
             let mut now = Vec::new();
@@ -1344,7 +1379,7 @@ mod tests {
             .collect(),
             faces: BTreeMap::new(),
             records: BTreeMap::new(),
-            same_faces: false,
+            edges: BTreeMap::new(),
         };
         let spec = serde_json::json!({"schema": "draftwright.spec/2", "binding": {"x": 1}, "sheet": {},
             "dimensions": {"d:f:hole:3/bore.diameter": {"tolerance": "+0.1 -0"}, "d:f:hole:4/location.length.x": {"tolerance": "±0.05"}, "d:f:hole:2/bore.diameter": {"tolerance": "±0.2"}},
@@ -1364,7 +1399,8 @@ mod tests {
         assert!(classes.contains(&("dimensions/d:f:hole:3/bore.diameter", "renamed")));
     }
 
-    fn matching(same_faces: bool) -> Matching {
+    /// Old edge 3 is new edge 5; edge 4 lost a face; edge 6 is one of two new edges.
+    fn matching() -> Matching {
         Matching {
             features: [
                 ("f:hole:3", Bind::To("f:hole:2".into())),
@@ -1381,7 +1417,13 @@ mod tests {
             .into_iter()
             .collect(),
             records: BTreeMap::new(),
-            same_faces,
+            edges: [
+                (3, Bind::To("e5".into())),
+                (4, Bind::Orphaned),
+                (6, Bind::Ambiguous(vec!["e7".into(), "e8".into()])),
+            ]
+            .into_iter()
+            .collect(),
         }
     }
 
@@ -1395,7 +1437,7 @@ mod tests {
             rest = &rest[b..];
         }
         assert_eq!(found, ["f:hole:f21", "f:section_recess:f146_2", "face:9"]);
-        let mut m = matching(true);
+        let mut m = matching();
         m.features
             .insert("f:hole:f21".into(), Bind::To("f:hole:f77".into()));
         assert_eq!(
@@ -1421,8 +1463,8 @@ mod tests {
     }
 
     #[test]
-    fn embedded_faces_rename_and_edges_carry_only_unchanged() {
-        let m = matching(false);
+    fn embedded_faces_and_edges_rename_through_the_correspondence() {
+        let m = matching();
         assert_eq!(
             m.rename("d:envelope/profile_location_x.length.f14_2"),
             Ok("d:envelope/profile_location_x.length.f13_2".into())
@@ -1433,11 +1475,16 @@ mod tests {
         );
         assert_eq!(
             m.rename("outer_profile:f12:e3:e4"),
-            Err(("e3".into(), Bind::Orphaned))
+            Err(("e4".into(), Bind::Orphaned))
+        );
+        assert_eq!(m.rename("notch:f12:e3:e3"), Ok("notch:f11:e5:e5".into()));
+        assert_eq!(
+            m.rename("notch:f12:e6:e3"),
+            Err(("e6".into(), Bind::Ambiguous(vec!["e7".into(), "e8".into()])))
         );
         assert_eq!(
-            matching(true).rename("notch:f12:e3:e4"),
-            Ok("notch:f11:e3:e4".into())
+            m.rename("notch:f12:e9:e3"),
+            Err(("e9".into(), Bind::Orphaned))
         );
     }
 
@@ -1455,7 +1502,7 @@ mod tests {
             },
         });
         // An orphaned key set aside, not colliding; then two keys that both reach f:hole:2.
-        let mut m = matching(false);
+        let mut m = matching();
         m.features
             .insert("f:hole:2".into(), Bind::To("f:hole:2".into()));
         let (carried, report) = m.carry(&spec);
@@ -1482,7 +1529,7 @@ mod tests {
             "size": "A3", "zones": false,
             "views": {"front": {"section": "face:13"}, "top": {"section": "face:12"}},
         }});
-        let (carried, report) = matching(false).carry(&spec);
+        let (carried, report) = matching().carry(&spec);
         assert_eq!(
             carried["sheet"],
             serde_json::json!({"size": "A3", "zones": false,

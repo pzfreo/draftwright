@@ -758,15 +758,14 @@ mod tests {
                 json!({
                     "id": format!("f:{kind}:{}", i + 1), "kind": kind, "faces": [i],
                     "parameters": r,
-                    "fingerprint": { "version": "test", "family": "test", "subtype": "test",
-                                     "sizes": {}, "position": [0.0, 0.0, 0.0],
-                                     "neighbourhood": [] },
+                    "geometry": { "subtype": "test",
+                                     "sizes": {}, "position": [0.0, 0.0, 0.0] },
                 })
             })
             .collect();
         // quiddity's frame for string_post: its x is the part's -z.
         serde_json::from_value(json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": { "source_sha256": "", "part": "test", "face_count": 4, "loader": "test" },
             "envelope": [[-3.75, -3.75, 0.0], [3.75, 3.75, 14.8]],
             "features": features,

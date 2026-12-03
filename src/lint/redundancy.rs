@@ -755,14 +755,13 @@ mod tests {
                 json!({
                     "id": format!("f:{kind}:{}", i + 1), "kind": kind, "faces": [i],
                     "parameters": r,
-                    "fingerprint": { "version": "test", "family": "test", "subtype": "test",
-                                     "sizes": {}, "position": [0.0, 0.0, 0.0],
-                                     "neighbourhood": [] },
+                    "geometry": { "subtype": "test",
+                                     "sizes": {}, "position": [0.0, 0.0, 0.0] },
                 })
             })
             .collect();
         serde_json::from_value(json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": { "source_sha256": "", "part": "test", "face_count": 9, "loader": "test" },
             "envelope": [[-11.0, -11.0, -3.5], [11.0, 11.0, 3.5]],
             "features": features,

@@ -6769,7 +6769,7 @@ mod tests {
     #[test]
     fn an_arrowhead_and_a_leader_through_other_ink_are_reported() {
         let analysis: Analysis = serde_json::from_value(serde_json::json!({
-            "schema": "draftwright.analysis/5",
+            "schema": "draftwright.analysis/9",
             "binding": {"source_sha256": "", "part": "", "face_count": 0, "loader": ""},
             "envelope": [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]],
             "iso_bounds": [0.0, 0.0, 0.0, 0.0]
@@ -6889,7 +6889,7 @@ mod tests {
         assert!(ink_through(&up, [49.9, 52.0, 50.1, 52.2]));
         // Reported by the plan's collision checks.
         let analysis: Analysis = serde_json::from_value(serde_json::json!({
-            "schema": "draftwright.analysis/5",
+            "schema": "draftwright.analysis/9",
             "binding": {"source_sha256": "", "part": "", "face_count": 0, "loader": ""},
             "envelope": [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]],
             "iso_bounds": [0.0, 0.0, 0.0, 0.0]
@@ -6948,7 +6948,7 @@ mod tests {
     fn an_overlapping_pair_has_one_diagnostic_with_a_consistent_remedy() {
         use serde_json::json;
         let analysis: Analysis = serde_json::from_value(json!({
-            "schema": "draftwright.analysis/5",
+            "schema": "draftwright.analysis/9",
             "binding": {"source_sha256": "", "part": "", "face_count": 0, "loader": ""},
             "envelope": [[0., 0., 0.], [1., 1., 1.]], "iso_bounds": [0., 0., 0., 0.]
         }))

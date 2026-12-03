@@ -120,13 +120,13 @@ pub(crate) fn evidence(a: &Analysis, marks: &[Mark]) -> (Vec<Mark>, Vec<LintIssu
                 {
                     roles.push((f.id.clone(), "step.length".into(), Span::new(k, b.lo, b.hi)));
                 }
-            } else if f.fingerprint.axis.is_some_and(|axis| axis[k].abs() < 1e-8)
+            } else if f.geometry.axis.is_some_and(|axis| axis[k].abs() < 1e-8)
                 && ["hole", "hole_pattern", "boss", "polygonal_boss"].contains(&f.kind.as_str())
             {
                 roles.push((
                     f.id.clone(),
                     format!("location.length.{}", ["x", "y", "z"][k]),
-                    Span::new(k, a.envelope[0][k], f.fingerprint.position[k]),
+                    Span::new(k, a.envelope[0][k], f.geometry.position[k]),
                 ));
             }
             for role in ["location_slot.length", "location_slot_across.length"] {
@@ -303,10 +303,9 @@ pub(crate) fn supports(
             return Vec::new();
         };
         let stations: Vec<_> = if pattern.is_some_and(|p| p.arrangement == "linear") {
-            members.iter().map(|f| f.fingerprint.position[k]).collect()
+            members.iter().map(|f| f.geometry.position[k]).collect()
         } else {
-            f.map(|f| vec![f.fingerprint.position[k]])
-                .unwrap_or_default()
+            f.map(|f| vec![f.geometry.position[k]]).unwrap_or_default()
         };
         let mut spans: Vec<_> = stations
             .into_iter()
@@ -324,7 +323,7 @@ pub(crate) fn supports(
         return Vec::new();
     }
     let normal = members[0]
-        .fingerprint
+        .geometry
         .axis
         .and_then(crate::bridge::holes::principal);
     let Some(normal) = normal else {
@@ -332,7 +331,7 @@ pub(crate) fn supports(
     };
     let axes: Vec<_> = (0..3).filter(|&k| k != normal).collect();
     let stations = |k: usize| {
-        let mut xs: Vec<_> = members.iter().map(|f| f.fingerprint.position[k]).collect();
+        let mut xs: Vec<_> = members.iter().map(|f| f.geometry.position[k]).collect();
         xs.sort_by(f64::total_cmp);
         xs.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
         xs

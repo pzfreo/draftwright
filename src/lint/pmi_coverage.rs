@@ -1285,7 +1285,7 @@ mod tests {
         }))
         .unwrap();
         let mut a: Analysis = serde_json::from_value(json!({
-            "schema": "draftwright.analysis/5",
+            "schema": "draftwright.analysis/9",
             "binding": {"source_sha256": "", "part": "", "face_count": 0, "loader": ""},
             "envelope": [[0., 0., 0.], [1., 1., 1.]], "iso_bounds": [0., 0., 0., 0.]
         }))

@@ -953,8 +953,8 @@ mod tests {
             "id": "f:hole:1", "kind": "hole", "faces": [0],
             "parameters": { "axis": [0.0, 0.0, 1.0], "location": [0.0, 0.0, 0.0],
                             "diameter": 6.0, "bottom": "through" },
-            "fingerprint": { "version": "test", "family": "holes", "subtype": "Hole",
-                             "sizes": {}, "position": [0.0, 0.0, 0.0], "neighbourhood": [] },
+            "geometry": { "subtype": "Hole",
+                             "sizes": {}, "position": [0.0, 0.0, 0.0] },
         }))
         .unwrap();
         let identity = [

@@ -27,7 +27,7 @@ def outline():
     return {**obj({
         'schema': enum('draftwright.spec/1', 'draftwright.spec/2', 'draftwright.spec/3', 'draftwright.spec/4'),
         'part': {'type': ['string', 'integer', 'null']},
-        'binding': {'type': ['object', 'null']}, 'engine_pins': {'type': ['object', 'null']}, 'sheet': {'type': 'object'}, 'balloons': {'type':'object'},
+        'binding': {'type': ['object', 'null']}, 'fingerprints': {'type': ['object', 'null']}, 'engine_pins': {'type': ['object', 'null']}, 'sheet': {'type': 'object'}, 'balloons': {'type':'object'},
         'iso_scale_factor': {'type': ['number', 'null']},
         'sheets': {'type': ['object', 'null']},
         **{k: {'type': 'object'} for k in ('views', 'dimensions', 'annotations',
@@ -204,7 +204,9 @@ def document():
     definitions['balloon_settings'] = obj({'occurrences': B, 'items': mapping(ref('balloon_override'))})
     props = {'schema': enum('draftwright.spec/1', 'draftwright.spec/2', 'draftwright.spec/3', 'draftwright.spec/4'),
              'part': {'description': 'Part identity from draftwright parts: persistent key (preferred) or numeric index. Acts like --part; conflicting command/request selectors are refused. A saved Analysis must already contain this part.', **nullable({'anyOf': [{**S, 'minLength': 1}, I]})},
-             'binding': nullable(ref('binding')), 'sheet': ref('sheet'),
+             'binding': nullable(ref('binding')),
+             'fingerprints': {'description': "quiddity's fingerprints of the file whose faces the face names (face:<n>) in feature anchors and declarations are; written by the engine with them.", **nullable({'type': 'object'})},
+             'sheet': ref('sheet'),
              'balloons': ref('balloon_settings'),
              'iso_scale_factor': nullable(N), 'sheets': nullable(ref('sheets')),
              'dimension_source': enum('auto', 'authored'),

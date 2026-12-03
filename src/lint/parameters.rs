@@ -251,8 +251,8 @@ mod tests {
     fn feature() -> Feature {
         serde_json::from_value(json!({
             "id": "f:fillet:1", "kind": "fillet", "faces": [0], "parameters": {},
-            "fingerprint": { "version": "test", "family": "fillets", "subtype": "Fillet",
-                             "sizes": {}, "position": [0.0, 0.0, 0.0], "neighbourhood": [] },
+            "geometry": { "subtype": "Fillet",
+                             "sizes": {}, "position": [0.0, 0.0, 0.0] },
         }))
         .unwrap()
     }

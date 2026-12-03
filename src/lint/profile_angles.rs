@@ -42,7 +42,7 @@ pub struct Source {
 pub fn evidence(part: &haecceity::Part) -> Vec<Source> {
     (0..part.faces.len())
         .filter_map(|face| {
-            let source = crate::quiddity_evidence::planar_outer_profile(part, face)?;
+            let source = crate::quiddity_interim::planar_outer_profile(part, face)?;
             Some(Source {
                 face,
                 body_faces: source.body_faces,

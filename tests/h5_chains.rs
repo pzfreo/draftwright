@@ -299,12 +299,13 @@ fn wall_witness_avoids_the_hole_centreline() {
 }
 #[test]
 fn consolidated_flush_boss_height_is_not_reported_missing() {
-    let a: Analysis=serde_json::from_value(json!({"schema":model::ANALYSIS_SCHEMA,
+    let a: Analysis = serde_json::from_value(json!({"schema":model::ANALYSIS_SCHEMA,
         "binding":{"source_sha256":"","part":"flush_hub","face_count":8,"loader":"test"},
         "envelope":[[0,0,0],[4.5,10,24]],"iso_bounds":[-20,-20,20,20],"solid_count":1,
         "features":[{"id":"f:boss:1","kind":"boss","faces":[6,7],
         "parameters":{"axis":[1,0,0],"location":[4.5,5,8],"diameter":8,"height":4.5},
-        "fingerprint":{"version":"test","family":"boss","subtype":"BossRecord","sizes":{},"position":[2.25,5,8],"axis":[1,0,0],"neighbourhood":[]}}]})).unwrap();
+        "geometry":{"subtype":"BossRecord","sizes":{},"position":[2.25,5,8],"axis":[1,0,0]}}]}))
+    .unwrap();
     let p = model::plan(&a, &Spec::default()).unwrap();
     assert!(
         p.omitted

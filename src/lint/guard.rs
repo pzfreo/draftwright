@@ -35,7 +35,7 @@ const FORBIDDEN: [&str; 14] = [
 ];
 
 /// The `crate::` paths lint may use.
-const ALLOWED: [&str; 14] = [
+const ALLOWED: [&str; 15] = [
     "crate::model::Analysis",
     "crate::model::dimension_geometry::Reference",
     "crate::bridge",
@@ -47,7 +47,8 @@ const ALLOWED: [&str; 14] = [
     "crate::output",
     "crate::remedy_scope",
     "crate::finding",
-    "crate::quiddity_evidence",
+    "crate::drawn",
+    "crate::quiddity_interim",
     "crate::geometry_ids",
     "crate::thread_designation",
 ];

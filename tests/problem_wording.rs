@@ -508,7 +508,7 @@ fn recognition_warning_describes_the_part_and_retains_developer_provenance() {
         .unwrap();
     assert_eq!(
         p.message,
-        "Unrecognised features on this part: 2 freeform surfaces. These features are not dimensioned, sectioned or checked. If a missed feature matches a supported type, declare it in the Spec's feature_declarations using its face fingerprints. Otherwise, add the required dimensions and review it manually."
+        "Unrecognised features on this part: 2 freeform surfaces. These features are not dimensioned, sectioned or checked. If a missed feature matches a supported type, declare it in the Spec's feature_declarations on its faces (face:<n>). Otherwise, add the required dimensions and review it manually."
     );
     assert!(p.refs.contains(&a.recognition.as_ref().unwrap().recogniser));
     assert!(p.refs.iter().any(|r| r.contains("tools/recognise.py")));

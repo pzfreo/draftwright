@@ -42,7 +42,7 @@ pub(crate) fn reconcile(part: &Part, features: &mut Vec<Feature>, patterns: &mut
     });
     for f in features.iter_mut().filter(|f| f.kind == "hole") {
         if !patterns.iter().any(|p| p.members.contains(&f.id)) {
-            f.fingerprint.pattern = None;
+            f.geometry.pattern = None;
         }
     }
 }

@@ -2039,20 +2039,17 @@ mod tests {
                     "spotface": null,
                     "csink": csink,
                 },
-                "fingerprint": {
-                    "version": "test",
-                    "family": "holes",
+                "geometry": {
                     "subtype": "HoleRecord",
                     "sizes": {},
-                    "position": [0.0, 0.0, 0.0],
-                    "neighbourhood": []
+                    "position": [0.0, 0.0, 0.0]
                 }
             }))
             .unwrap()
         };
         let make_analysis = |second_axis: Option<[f64; 3]>| -> Analysis {
             let mut a: Analysis = serde_json::from_value(serde_json::json!({
-                "schema": "draftwright.analysis/8",
+                "schema": "draftwright.analysis/9",
                 "binding": { "source_sha256": "", "part": "test", "face_count": 2, "loader": "test" },
                 "envelope": [[0.0, 0.0, 0.0], [10.0, 10.0, 10.0]],
                 "features": [],

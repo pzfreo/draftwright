@@ -341,30 +341,6 @@ fn unmapped(v: &Value, a: &Analysis) -> Vec<(String, String)> {
     out
 }
 
-fn rank_key(v: &Value) -> Option<String> {
-    match v {
-        Value::Object(o) => o.iter().find_map(|(key, value)| {
-            let mut rest = key.as_str();
-            while let Some((start, end)) = crate::revision_rename::next_id(rest) {
-                let id = &rest[start..end];
-                if id.starts_with("f:")
-                    && !id.starts_with("f:declared:")
-                    && id
-                        .rsplit(':')
-                        .next()
-                        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-                {
-                    return Some(key.clone());
-                }
-                rest = &rest[end..];
-            }
-            rank_key(value)
-        }),
-        Value::Array(values) => values.iter().find_map(rank_key),
-        _ => None,
-    }
-}
-
 // JSON serializes non-finite floats as null. Required numeric fields then fail
 // deserialization, but optional numbers would silently become None. Reject those
 // typed inputs before any whole-document rename can erase the author's value.
@@ -422,21 +398,6 @@ fn migrate_indexed(spec: &Spec, a: &Analysis) -> Result<Migration, Invalid> {
         return Err(error);
     }
     finite_optional_numbers(spec)?;
-    if matches!(
-        spec.schema.as_str(),
-        "draftwright.spec/1" | "draftwright.spec/2"
-    ) && a
-        .schema
-        .strip_prefix("draftwright.analysis/")
-        .and_then(|v| v.parse::<u32>().ok())
-        .is_some_and(|v| v < 8)
-        && let Some(key) = rank_key(&serde_json::to_value(spec).expect("Spec serializes"))
-    {
-        return Err(invalid(format!(
-            "Cannot migrate {} key {key:?} using {}: it has rank IDs without current face identity evidence. Re-analyse the STEP with a current engine, then open the original {} Spec again. Keep its saved schema; no spec/3 has been written.",
-            spec.schema, a.schema, spec.schema
-        )));
-    }
     let mut ids = ids(a);
     // Scheme IDs digest their station references. Recover both spellings exactly from
     // the same station-ID map, including refs expanded from automatic patterns.
@@ -573,7 +534,7 @@ mod tests {
     #[test]
     fn migration_refuses_nonfinite_optional_numbers_instead_of_erasing_them() {
         let a: Analysis = serde_json::from_str(include_str!(
-            "../tests/fixtures/identity/m10020.analysis7.json"
+            "../tests/fixtures/identity/m10020.analysis.json"
         ))
         .unwrap();
         for schema in [

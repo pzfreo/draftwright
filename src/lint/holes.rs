@@ -333,9 +333,9 @@ pub fn groups(analysis: &Analysis) -> Vec<HoleGroup> {
             sizes: HoleSizes::of(&holes[members[0]]),
             centres: members
                 .iter()
-                .map(|&i| holes[i].feature.fingerprint.position)
+                .map(|&i| holes[i].feature.geometry.position)
                 .collect(),
-            axis: holes[members[0]].feature.fingerprint.axis,
+            axis: holes[members[0]].feature.geometry.axis,
             drillings: holes::drillings(members.iter().map(|&i| &holes[i])),
         }
     };
@@ -361,7 +361,7 @@ pub fn groups(analysis: &Analysis) -> Vec<HoleGroup> {
         None => {
             let mut patterns: BTreeMap<_, Vec<usize>> = BTreeMap::new();
             for (i, h) in holes.iter().enumerate() {
-                if let Some(p) = &h.feature.fingerprint.pattern {
+                if let Some(p) = &h.feature.geometry.pattern {
                     let level = (0..3).map(|k| h.direction[k] * h.at[k]).sum::<f64>();
                     let key = (
                         p.count,
@@ -1318,7 +1318,7 @@ fn unattached_countersinks(analysis: &Analysis) -> Vec<LintIssue> {
     for f in analysis
         .features
         .iter()
-        .filter(|f| f.kind == "countersink" || f.fingerprint.subtype == "CounterSink")
+        .filter(|f| f.kind == "countersink" || f.geometry.subtype == "CounterSink")
     {
         if let Some(i) = attached.iter().position(|a| same(a, &f.parameters)) {
             attached.remove(i);
@@ -1359,22 +1359,22 @@ mod tests {
     /// down z from its opening at *top*, *depth* deep.
     fn threaded(internal: bool, start: f64, end: f64, x: f64, top: f64, depth: f64) -> Analysis {
         serde_json::from_value(json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": { "source_sha256": "", "part": "test", "face_count": 2, "loader": "test" },
             "envelope": [[-20.0, -20.0, -20.0], [20.0, 20.0, 20.0]],
             "iso_bounds": [-20.0, -20.0, 20.0, 20.0],
             "features": [
                 {"id": "f:modelled_thread:1", "kind": "modelled_thread", "faces": [0],
-                 "fingerprint": {"version": "test", "family": "modelled_threads",
+                 "geometry": {
                     "subtype": "ModelledThread", "sizes": {}, "axis": [0, 0, 1],
-                    "position": [0, 0, 0], "neighbourhood": []},
+                    "position": [0, 0, 0]},
                  "parameters": {"axis": {"point": [0, 0, 0], "direction": [0, 0, 1]},
                     "side": if internal { "internal" } else { "external" },
                     "major_diameter": 13.6, "minor_diameter": 12.0, "pitch": 1.5,
                     "hand": "right", "starts": 1, "start": start, "end": end}},
                 {"id": "f:hole:1", "kind": "hole", "faces": [1],
-                 "fingerprint": {"version": "test", "family": "holes", "subtype": "HoleRecord",
-                    "sizes": {}, "axis": [0, 0, 1], "position": [x, 0, top], "neighbourhood": []},
+                 "geometry": { "subtype": "HoleRecord",
+                    "sizes": {}, "axis": [0, 0, 1], "position": [x, 0, top]},
                  "parameters": {"axis": [0, 0, -1], "bottom": "through", "cbore": null,
                     "csink": null, "depth": depth, "diameter": 12.0, "location": [x, 0, top],
                     "spotface": null}}
@@ -1426,17 +1426,15 @@ mod tests {
                 json!({
                     "id": format!("f:hole:{}", i + 1), "kind": "hole", "faces": [i],
                     "parameters": parameters,
-                    "fingerprint": {
-                        "version": "test", "family": "holes", "subtype": "HoleRecord",
+                    "geometry": { "subtype": "HoleRecord",
                         "sizes": {}, "axis": [0.0, 0.0, 1.0], "position": location,
                         "pattern": pattern.map(|n| json!({"count": n, "pitch": 10.0})),
-                        "neighbourhood": [],
                     },
                 })
             })
             .collect();
         serde_json::from_value(json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": { "source_sha256": "", "part": "test", "face_count": records.len(),
                          "loader": "test" },
             "envelope": [[0.0, 0.0, 0.0], [100.0, 100.0, 10.0]],

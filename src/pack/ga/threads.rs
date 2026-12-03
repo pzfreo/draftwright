@@ -91,13 +91,13 @@ pub(super) fn prepare(
                                 });
                                 axis[field] = serde_json::json!(q);
                             }
-                            feature.fingerprint.position = [0, 1, 2].map(|k| {
+                            feature.geometry.position = [0, 1, 2].map(|k| {
                                 motion[k][3]
                                     + (0..3)
-                                        .map(|j| motion[k][j] * thread.fingerprint.position[j])
+                                        .map(|j| motion[k][j] * thread.geometry.position[j])
                                         .sum::<f64>()
                             });
-                            feature.fingerprint.axis = thread.fingerprint.axis.map(|p| {
+                            feature.geometry.axis = thread.geometry.axis.map(|p| {
                                 [0, 1, 2].map(|k| (0..3).map(|j| motion[k][j] * p[j]).sum())
                             });
                             features.push(feature);

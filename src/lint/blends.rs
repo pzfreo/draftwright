@@ -185,14 +185,13 @@ mod tests {
                 json!({
                     "id": format!("f:blend:{}", i + 1), "kind": "blend", "faces": [i],
                     "parameters": r,
-                    "fingerprint": { "version": "test", "family": "blends", "subtype": "Blend",
-                                     "sizes": {}, "position": [0.0, 0.0, 0.0],
-                                     "neighbourhood": [] },
+                    "geometry": { "subtype": "Blend",
+                                     "sizes": {}, "position": [0.0, 0.0, 0.0] },
                 })
             })
             .collect();
         serde_json::from_value(json!({
-            "schema": "draftwright.analysis/2",
+            "schema": "draftwright.analysis/9",
             "binding": { "source_sha256": "", "part": "test", "face_count": records.len(),
                          "loader": "test" },
             "envelope": [[0.0, 0.0, 0.0], [100.0, 100.0, 10.0]],

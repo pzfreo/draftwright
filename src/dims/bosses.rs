@@ -263,7 +263,7 @@ pub(super) fn read_polygon<'a>(f: &'a Feature, frame: &QFrame) -> Result<Boss<'a
     // its faces (the fingerprint's position) is exact for a round boss and a prism with an even
     // number of sides (not an odd one: a pentagon's box is not centred on it); it is taken when
     // it agrees within that rounding, and the record otherwise.
-    let c = f.fingerprint.position;
+    let c = f.geometry.position;
     let at = |t: f64| {
         let mut l = centre;
         l[q] = t;

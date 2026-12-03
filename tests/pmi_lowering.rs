@@ -1186,13 +1186,12 @@ fn the_same_part_gives_the_same_plan_and_bytes(stem: &str) {
 }
 
 #[test]
-fn a_part_without_pmi_and_an_older_analysis_have_none() {
+fn a_part_without_pmi_and_an_analysis_without_pmi_have_none() {
     let (_, a) = model::analyse(&root().join("tests/fixtures/parts/plate.step")).unwrap();
     assert!(a.pmi.is_none());
     assert!(!serde_json::to_string(&a).unwrap().contains("\"pmi\""));
     let (_, mut b, _) = planned("nist_ctc_01_asme1_ap242-e1");
     let mut older = serde_json::to_value(&b).unwrap();
-    older["schema"] = "draftwright.analysis/5".into();
     older.as_object_mut().unwrap().remove("pmi");
     b = serde_json::from_value(older).unwrap();
     let plan = cache::default_plan(&b, false);
