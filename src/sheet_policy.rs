@@ -3300,11 +3300,22 @@ fn replay_pins(
         {
             // A whole-view allocation transported finished ink into its frames; pins
             // replay into the same frames rather than re-solving a forced layout.
-            let source = if canonical.sheet.scale == raw.sheet.scale {
-                model::plan_automatic(analysis, spec)?
+            // The source is the drawing the allocation moved: the unpinned automatic drawing's
+            // paper and scale. Pins that let the automatic planner settle on other paper
+            // (where it may leave out a table the frames carry) are planned on that paper.
+            let same = (canonical.sheet.scale == raw.sheet.scale)
+                .then(|| model::plan_automatic(analysis, spec))
+                .transpose()?
+                .filter(|p| p.sheet.size == raw.sheet.size);
+            let source = if let Some(same) = same {
+                same
             } else {
                 let mut wide = spec.clone();
-                wide.sheet.size = Some("A0".into());
+                wide.sheet.size = Some(if canonical.sheet.scale == raw.sheet.scale {
+                    raw.sheet.size.clone()
+                } else {
+                    "A0".into()
+                });
                 wide.sheet.scale = Some(canonical.sheet.scale.clone());
                 wide.sheets.get_or_insert_with(Default::default).max =
                     Some(spec.sheets.as_ref().and_then(|s| s.max).unwrap_or(9));
