@@ -617,17 +617,82 @@ fn unplaceable_request(spec: &Spec, r: &Request) -> Problem {
 }
 
 /// Resize and reroute only when a selected projection cannot carry its dimensions.
+///
+/// A through hole's automatic view looks from the end quiddity presents first; where that view
+/// cannot state the hole's dimensions and the other end was seen, the view is tried from the
+/// other end before it is given up (the end is a gauge until quiddity#546). A view that works
+/// from the presented end keeps it.
 pub(crate) fn retain_dimensioned(
     a: &Analysis,
     spec: &Spec,
-    make_plan: impl Fn(&Spec) -> Result<Plan, Invalid>,
+    make_plan: impl Fn(&Analysis, &Spec) -> Result<Plan, Invalid>,
 ) -> Result<Plan, Invalid> {
     let mut intent = std::borrow::Cow::Borrowed(spec);
+    let mut analysis = std::borrow::Cow::Borrowed(a);
+    let mut turned = BTreeSet::new();
     let mut refused = BTreeMap::new();
     let mut diagnostics = Vec::new();
     loop {
-        let mut plan = make_plan(&intent)?;
-        let failed = undimensioned(a, &plan);
+        let mut plan = make_plan(&analysis, &intent)?;
+        let failed = undimensioned(&analysis, &plan);
+        let mut retry = false;
+        for (view, _) in &failed {
+            let Some(v) = plan.views.iter().find(|v| v.id == *view) else {
+                continue;
+            };
+            let Some(anchor) = v.auxiliary.as_ref().map(|aux| aux.anchor.clone()) else {
+                continue;
+            };
+            if v.auxiliary.as_ref().is_some_and(|aux| aux.edge_on) || turned.contains(&anchor) {
+                continue;
+            }
+            let Some(ends) = analysis
+                .edge_ink
+                .as_ref()
+                .and_then(|ink| ink.bore_ends.get(&anchor))
+                .filter(|ends| ends.len() > 1)
+            else {
+                continue;
+            };
+            let Some(at) = ends
+                .iter()
+                .position(|e| dot(e.toward, v.direction) > 1. - TOLERANCE)
+            else {
+                continue;
+            };
+            let mut ends = ends.clone();
+            let end = ends.remove(at);
+            ends.push(end);
+            if let Some(ink) = analysis.to_mut().edge_ink.as_mut() {
+                ink.bore_ends.insert(anchor.clone(), ends);
+            }
+            turned.insert(anchor);
+            retry = true;
+        }
+        if retry {
+            continue;
+        }
+        // Both ends failed: give the view up as seen from the presented end, as before.
+        for (view, _) in &failed {
+            let Some(anchor) = plan
+                .views
+                .iter()
+                .find(|v| v.id == *view)
+                .and_then(|v| v.auxiliary.as_ref())
+                .map(|aux| &aux.anchor)
+                .filter(|anchor| turned.contains(*anchor))
+            else {
+                continue;
+            };
+            let original = a
+                .edge_ink
+                .as_ref()
+                .and_then(|ink| ink.bore_ends.get(anchor))
+                .cloned();
+            if let (Some(ends), Some(ink)) = (original, analysis.to_mut().edge_ink.as_mut()) {
+                ink.bore_ends.insert(anchor.clone(), ends);
+            }
+        }
         if failed.is_empty() {
             for (name, entry) in refused {
                 if let Some(entry) = entry {
@@ -637,6 +702,10 @@ pub(crate) fn retain_dimensioned(
                 }
             }
             plan.problems.extend(diagnostics);
+            if matches!(analysis, std::borrow::Cow::Owned(_)) && plan.analysis_sha256.is_some() {
+                // The plan is of the part's Analysis, whichever end its views were tried from.
+                plan.analysis_sha256 = Some(crate::model::analysis_sha256(a));
+            }
             return Ok(plan);
         }
         for (view, features) in failed {
