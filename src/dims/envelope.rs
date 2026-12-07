@@ -79,12 +79,15 @@ fn planned(cx: &Context) -> Option<[Option<f64>; 3]> {
 }
 
 /// The overall extent along axis *k*: the plan's, when it states one equal to the part's box
-/// *boxed*. Otherwise the box's, so that no drawing changes in this step of #578 — a plan
-/// with no overall extent on an axis the box has one along, or with another value, is a
-/// question for quiddity (none occurs on the corpus and fixtures this was adopted on).
+/// *boxed* but for rounding. Otherwise the box's, so that no drawing changes in this step of
+/// #578. Both are questions for quiddity, not settled here:
+/// - the plan states no overall extent where a bound of the box lies on no face it finds (a
+///   bracket's rounded end, say: it conveys the extent as having no physical support);
+/// - the plan's extent, measured between the faces on the bounds, is not the box's (NIST
+///   STC-10's depth 31.0 against a box of 31.0000058, which prints 31.000).
 fn value(planned: Option<[Option<f64>; 3]>, k: usize, boxed: f64) -> f64 {
     match planned.and_then(|p| p[k]) {
-        Some(v) if (v - boxed).abs() <= 1e-6 * boxed.max(1.) => v,
+        Some(v) if (v - boxed).abs() <= 1e-9 * boxed.max(1.) => v,
         _ => boxed,
     }
 }

@@ -160,7 +160,8 @@ edited.
   the input stays; the planner sees quiddity's own recognition, not the corrections. When the plan
   is made, the input's draft limit is set by the part's process (5° moulded or cast, else 0°) and
   its datums are those of the Analysis's PMI. The overall sizes (width, depth, height) are the
-  plan's overall extents. Absent with `--features` or `--no-features` and in analyses made before
+  plan's overall extents where they equal the envelope's but for rounding; elsewhere, for now,
+  the envelope's (a question for quiddity, #578). Absent with `--features` or `--no-features` and in analyses made before
   it, whose overall sizes are the envelope's, as before; quiddity's refusal to build it is kept in
   `refused`.
 - **Assemblies: one chosen part** (draftwright-rust #8, slice 3; no schema bump, every field is
