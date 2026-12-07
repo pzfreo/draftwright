@@ -154,7 +154,7 @@ edited.
   (`quiddity::dimensioning::Input`), built once from the same recognition as the features and
   `fingerprints` (`Input::from_recognition_with`, so the part is not recognised again), so a plan
   made from a saved Analysis needs no STEP file. `producer` names the quiddity that built it and
-  `recognition` is a SHA-256 of the binding's file, part and face count and of the fingerprints;
+  `recognition` is a SHA-256 of the fingerprints of the recognition it was built from;
   `plan` refuses an Analysis whose input another quiddity built or whose fingerprints are not the
   ones it was built from (analyse again). Spec corrections change features, not fingerprints, so
   the input stays; the planner sees quiddity's own recognition, not the corrections. When the plan

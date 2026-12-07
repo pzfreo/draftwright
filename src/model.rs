@@ -108,8 +108,8 @@ pub enum FaceGroup {
 pub struct PlannerInput {
     /// The quiddity that built it, `quiddity <version>`.
     pub producer: String,
-    /// The recognition it was built from: a SHA-256 of the Analysis's file, part and quiddity
-    /// fingerprints.
+    /// The recognition it was built from: a SHA-256 of its quiddity fingerprints, as
+    /// [`Analysis::fingerprints`] records them.
     pub recognition: String,
     /// The input; absent when quiddity refused to build it (`refused` says why).
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -4,10 +4,10 @@
 //! Analysis's PMI; and draftwright's feature IDs for the features the planner names.
 //!
 //! The stored input is a second record of the recognition the Analysis's features come from,
-//! so it is keyed by that recognition (the file, part and quiddity fingerprints) and by the
+//! so it is keyed by that recognition (quiddity's fingerprints of it) and by the
 //! quiddity that built it: an input of another key is refused ([`stale`]), never planned.
 
-use crate::model::{Analysis, Binding, PlannerInput, Spec};
+use crate::model::{Analysis, PlannerInput, Spec};
 use crate::pmi::{Category, Reading};
 use crate::process::{self, Process};
 use haecceity::Part;
@@ -52,22 +52,15 @@ fn policy(a: &Analysis, spec: &Spec) -> Policy {
     policy
 }
 
-/// The key of the recognition an input is built from: the file and part *binding* names, and
-/// quiddity's *fingerprints* of its recognition. Spec corrections change the Analysis's
-/// features, not these, so a corrected Analysis keeps its input.
-fn recognition_key(binding: &Binding, fingerprints: &quiddity::Fingerprints) -> String {
-    let mut h = Sha256::new();
+/// The key of the recognition an input is built from: a SHA-256 of quiddity's *fingerprints*
+/// of it. Spec corrections change the Analysis's features, not its fingerprints, so a corrected
+/// Analysis keeps its input.
+fn recognition_key(fingerprints: &quiddity::Fingerprints) -> String {
     // Invariant: fingerprints are plain data; serialising them performs no I/O and cannot fail.
-    h.update(
-        serde_json::to_vec(&(
-            &binding.source_sha256,
-            binding.part_index,
-            binding.face_count,
-            fingerprints,
-        ))
-        .unwrap(),
-    );
-    h.finalize().iter().map(|x| format!("{x:02x}")).collect()
+    Sha256::digest(serde_json::to_vec(fingerprints).unwrap())
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
 }
 
 /// The planner's input for *part*, analysed as *a*, from *recognition*, the recognition of
@@ -81,7 +74,7 @@ pub(crate) fn build(
         Input::from_recognition_with(part, recognition, datums(a), policy(a, &Spec::default()));
     PlannerInput {
         producer: quiddity::correspondence::PRODUCER.into(),
-        recognition: recognition_key(&a.binding, &recognition.fingerprints),
+        recognition: recognition_key(&recognition.fingerprints),
         refused: built.as_ref().err().cloned(),
         input: built.ok(),
     }
@@ -98,10 +91,7 @@ pub(crate) fn stale(a: &Analysis) -> Option<String> {
             quiddity::correspondence::PRODUCER
         ));
     }
-    let current = a
-        .fingerprints
-        .as_ref()
-        .map(|f| recognition_key(&a.binding, f));
+    let current = a.fingerprints.as_ref().map(recognition_key);
     (current.as_deref() != Some(stored.recognition.as_str())).then(|| {
         "The Analysis's dimensioning planner input was built from another recognition than its fingerprints record; analyse the STEP file again.".to_string()
     })
