@@ -172,29 +172,34 @@ impl FeatureIds {
 /// `mouth_chamfer.size`, …). A member of a pattern or of a group of identical holes has the
 /// sizes its owner states for all of them.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct HoleSizes {
-    pub(crate) sizes: BTreeMap<String, f64>,
+pub struct HoleSizes {
+    pub sizes: BTreeMap<String, f64>,
     /// The plan states no depth because the hole's bottom is unknown: its bore's extent is not
     /// an established blind drilling depth (quiddity's rule; decided for #578).
-    pub(crate) unknown_bottom: bool,
+    pub unknown_bottom: bool,
     /// The depths (roles) measured from a sloping entry face, from where the hole's axis meets
     /// it (quiddity's rule for a tilted entry; decided for #578).
-    pub(crate) tilted: std::collections::BTreeSet<String>,
+    pub tilted: std::collections::BTreeSet<String>,
     /// The direction the planner drills it, in the part's frame: its `mouth_chamfer` is at the
     /// end this points in from, `far_mouth_chamfer` at the other.
-    pub(crate) direction: [f64; 3],
+    pub direction: [f64; 3],
 }
 
 /// The sizes quiddity's plan states for each of *a*'s holes, by draftwright's feature ID, under
-/// *spec*'s process; *threaded* names the holes (draftwright's IDs) a thread owns, which the
-/// planner then gives the threaded drilling depth (`Input::threaded`). None when *a* has no
-/// planner input or quiddity refused to build one: the holes keep draftwright's own sizes.
+/// *process* (a Spec's, else the file's or the material's); *threaded* names the holes
+/// (draftwright's IDs) a thread owns, which the planner then gives the threaded drilling depth
+/// (`Input::threaded`). None when *a* has no planner input or quiddity refused to build one:
+/// the holes keep draftwright's own sizes.
 pub(crate) fn hole_sizes(
     a: &Analysis,
-    spec: &Spec,
+    process: Option<Process>,
     threaded: &std::collections::BTreeSet<&str>,
 ) -> Option<BTreeMap<String, HoleSizes>> {
-    let mut input = input(a, spec)?.ok()?;
+    let spec = Spec {
+        process,
+        ..Spec::default()
+    };
+    let mut input = input(a, &spec)?.ok()?;
     let ids = FeatureIds::new(a);
     input.threaded = input
         .holes

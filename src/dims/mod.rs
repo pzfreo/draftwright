@@ -83,7 +83,7 @@ pub(crate) mod footprints;
 pub mod gdt;
 mod grooves;
 pub(crate) mod hole_marks;
-pub(crate) mod holes;
+mod holes;
 pub(crate) mod quiddity_plan;
 pub(crate) mod size_datums;
 pub(crate) use holes::{grid_lattice, opening_relative, toward_viewer};

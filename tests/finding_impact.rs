@@ -473,6 +473,8 @@ fn informational_hole_bottom_and_recovery_remain_advisory() {
     // #213: the two shallow concentric recesses on its top face (0.33 deep) are cuts neither
     // sized nor located: shape_not_recognised, incomplete (1, 1) -> (3, 2). #226: its leader
     // ends on the flat the plan sees only hidden, under the flange: leader_to_hidden_edge,
-    // readability (0, 0) -> (1, 1).
-    assert_review_summary("gramel/string_post.step", [(3, 2), (1, 1), (1, 1), (3, 3)]);
+    // readability (0, 0) -> (1, 1). #578 (decided: an unknown bottom's depth is left off and
+    // reported): its ⌀1.7 hole states no depth, so hole_bottom_unknown is a warning, incomplete
+    // rather than advisory: incomplete (3, 2) -> (4, 3), advisory (3, 3) -> (2, 2).
+    assert_review_summary("gramel/string_post.step", [(4, 3), (1, 1), (1, 1), (2, 2)]);
 }

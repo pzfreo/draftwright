@@ -49,16 +49,6 @@ fn chamfer_terms(c: &holes::MouthChamfer, units: crate::units::Units) -> Vec<Str
     }
 }
 
-/// The planner's role of mouth chamfer *c*: the opening's, or a through hole's far end's, as
-/// the planner drills the hole (*flipped*: the other way from the recognition's record).
-pub(crate) fn chamfer_role(c: &holes::MouthChamfer, flipped: bool) -> &'static str {
-    if c.at_opening != flipped {
-        "mouth_chamfer"
-    } else {
-        "far_mouth_chamfer"
-    }
-}
-
 /// Member sites projected into a view, as integer keys.
 type Sites = Vec<(i64, i64)>;
 
@@ -122,37 +112,14 @@ impl Hole<'_> {
             .collect()
     }
 
-    /// [`Hole::recesses`] as draftwright measures them.
+    /// [`Hole::recesses`] as draftwright measures them ([`holes::Hole::steps_from_face`]).
     fn own_recesses(&self) -> Vec<(String, &'static str, holes::Recess)> {
-        // The depth of the step with *n* outer steps outside it, from the face.
-        let from_face = |r: &holes::Recess, n: usize| {
-            let outside: Option<f64> = self.outer_steps[..n]
-                .iter()
-                .chain(&self.spotface)
-                .map(|o| o.depth)
-                .sum();
-            holes::Recess {
-                depth: r.depth.zip(outside).map(|(d, o)| d + o),
-                ..*r
-            }
-        };
-        self.counterbore
-            .map(|r| {
-                (
-                    "counterbore".to_string(),
-                    "⌴",
-                    from_face(&r, self.outer_steps.len()),
-                )
-            })
+        self.steps_from_face()
             .into_iter()
-            .chain(
-                self.outer_steps
-                    .iter()
-                    .enumerate()
-                    .rev()
-                    .map(|(i, r)| (format!("outer_steps.{i}"), "⌴", from_face(r, i))),
-            )
-            .chain(self.spotface.map(|r| ("spotface".to_string(), SPOTFACE, r)))
+            .map(|(role, r)| {
+                let symbol = if role == "spotface" { SPOTFACE } else { "⌴" };
+                (role, symbol, r)
+            })
             .collect()
     }
 
@@ -221,7 +188,7 @@ impl Hole<'_> {
         bool,
     ) {
         let stated = |c: holes::MouthChamfer| {
-            let role = chamfer_role(&c, self.flipped);
+            let role = crate::bridge::planned_holes::chamfer_role(&c, self.flipped);
             let size = self
                 .size(&format!("{role}.size"), Some(c.size))
                 .unwrap_or(c.size);
@@ -242,97 +209,6 @@ impl Hole<'_> {
         (near.map(stated), far.map(stated), both)
     }
 
-    /// Its sizes as draftwright measures them, by the planner's role.
-    fn own_sizes(&self) -> Vec<(String, f64)> {
-        let mut out = vec![("bore.diameter".to_string(), self.read.diameter)];
-        if let Some(depth) = self.depth_from_mouth() {
-            out.push(("bore.depth".into(), depth));
-        }
-        let far = self
-            .far_steps
-            .iter()
-            .enumerate()
-            .map(|(i, r)| (format!("far_steps.{i}"), *r));
-        let near = self
-            .own_recesses()
-            .into_iter()
-            .map(|(role, _, r)| (role, r));
-        for (role, r) in near.chain(far) {
-            out.push((format!("{role}.diameter"), r.diameter));
-            if let Some(depth) = r.from_mouth() {
-                out.push((format!("{role}.depth"), depth));
-            }
-        }
-        if let Some(c) = self.read.countersink {
-            out.push(("countersink.diameter".into(), c.diameter));
-            out.extend(c.angle.map(|a| ("countersink.angle".to_string(), a)));
-        }
-        // A chamfer cut alike at both ends is one statement (`BOTH SIDES`) of two sizes.
-        let (near, far, both) = self.read.chamfers();
-        let other = |c: holes::MouthChamfer| holes::MouthChamfer {
-            at_opening: !c.at_opening,
-            ..c
-        };
-        let far = far.or(near.filter(|_| both).map(other));
-        for c in near.into_iter().chain(far) {
-            let role = chamfer_role(&c, self.flipped);
-            out.push((format!("{role}.size"), c.size));
-            out.push((format!("{role}.angle"), c.angle));
-        }
-        out
-    }
-
-    /// Takes the sizes quiddity's plan states for it (#578), by these rules:
-    ///
-    /// - a size the plan states as draftwright measures it (to 1e-6) is the plan's;
-    /// - a blind hole whose bottom is unknown states no depth: the plan leaves it off, and it is
-    ///   reported ([`unknown_bottom`]);
-    /// - a mouth chamfer's size and angle are the plan's (quiddity#464);
-    /// - a step's depth measured from a sloping entry face is the plan's, from where the hole's
-    ///   axis meets that face (ctc_02's counterbore and far steps);
-    /// - far steps the plan finds and draftwright does not (ftc_10's ⌀10 ↧ 10) are stated;
-    /// - every other difference keeps draftwright's value: each is a question for quiddity.
-    ///   A threaded blind hole's depth is one of them: it is the bore's own length plus the
-    ///   mouth chamfer (decided, #568), so where the plan's threaded drilling depth differs,
-    ///   draftwright's is kept and quiddity asked.
-    fn adopt(&mut self, planned: &super::quiddity_plan::HoleSizes) {
-        self.flipped = dot3(planned.direction, self.direction) < 0.0;
-        let own = self.own_sizes();
-        for (role, v) in &own {
-            let mouth_chamfer =
-                role.starts_with("mouth_chamfer.") || role.starts_with("far_mouth_chamfer.");
-            let step_depth = role.ends_with(".depth") && role != "bore.depth";
-            match planned.sizes.get(role) {
-                Some(&q) if (q - v).abs() <= 1e-6 * v.abs().max(1.) => {
-                    self.stated.insert(role.clone(), Some(q));
-                }
-                Some(&q) if mouth_chamfer || (step_depth && planned.tilted.contains(role)) => {
-                    self.stated.insert(role.clone(), Some(q));
-                }
-                // A question for quiddity: draftwright's value is kept.
-                Some(_) => {}
-                None if role == "bore.depth" && planned.unknown_bottom => {
-                    self.stated.insert(role.clone(), None);
-                }
-                // A question for quiddity: the plan states no such size; draftwright's is kept.
-                None => {}
-            }
-        }
-        // Far steps only the plan finds: each stated as the plan states it, outermost first.
-        if self.far_steps.is_empty() && self.through && !self.both {
-            let far = |i: usize, q: &str| planned.sizes.get(&format!("far_steps.{i}.{q}")).copied();
-            let mut i = 0;
-            while let (Some(diameter), Some(depth)) = (far(i, "diameter"), far(i, "depth")) {
-                self.read.far_steps.push(holes::Recess {
-                    diameter,
-                    depth: Some(depth),
-                    entry: 0.0,
-                });
-                i += 1;
-            }
-        }
-    }
-
     /// The terms after the count: bore diameter and termination, the recesses, the countersink.
     ///
     /// A hole with more than one counterbore or spotface step reads one step per line: the bore
@@ -345,6 +221,8 @@ impl Hole<'_> {
         match self.bore_depth() {
             Some(depth) => t.extend(["↧".into(), fmt(depth)]),
             None if self.through => t.push("THRU".into()),
+            // The plan leaves an unknown bottom's depth off, and the hole is reported.
+            None if self.stated.get("bore.depth") == Some(&None) => {}
             None => t.push(crate::wording::DEPTH_UNDEFINED.into()),
         }
         let recesses = self.recesses();
@@ -940,74 +818,31 @@ fn hole_tips(h: &Hole) -> Vec<ProfileArc> {
 }
 
 /// The Analysis's holes as the callout grammar reads them ([`hole`]), each with the sizes
-/// quiddity's plan states for it ([`Hole::adopt`]) when the Analysis has a planner input.
+/// quiddity's plan states for it ([`crate::bridge::planned_holes`]) when the Analysis has a
+/// planner input.
 fn read_planned<'a>(
     analysis: &'a Analysis,
     spec: &crate::model::Spec,
     manufacturing: &crate::pmi_lowering::Manufacturing,
 ) -> Vec<(&'a crate::bridge::Feature, Result<Hole<'a>, String>)> {
     let reads = holes::read_with_threads(analysis, manufacturing);
-    let threaded: BTreeSet<&str> = reads
-        .iter()
-        .filter_map(|(f, h)| {
-            h.as_ref()
-                .is_ok_and(|h| h.threaded)
-                .then_some(f.id.as_str())
-        })
-        .collect();
-    let planned = super::quiddity_plan::hole_sizes(analysis, spec, &threaded);
+    let ok: Vec<&holes::Hole> = reads.iter().filter_map(|(_, h)| h.as_ref().ok()).collect();
+    let mut stated = crate::bridge::planned_holes::stated(analysis, &ok, spec.process);
     reads
         .into_iter()
         .map(|(f, read)| {
             let read = hole(read).map(|mut h| {
                 h.both = both_mouths(analysis, &h);
-                if let Some(plan) = planned.as_ref().and_then(|p| p.get(&f.id)) {
-                    h.adopt(plan);
+                if let Some(s) = stated.remove(&f.id) {
+                    h.read.far_steps.extend(s.far_steps);
+                    h.stated = s.sizes;
+                    h.flipped = s.flipped;
                 }
                 h
             });
             (f, read)
         })
         .collect()
-}
-
-/// What each hole's callout states as quiddity's plan states it ([`Hole::adopt`]), by its
-/// feature ID, for lint to check the callouts against ([`crate::lint::holes`]).
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Stated {
-    /// Its far steps, outermost first, those only the plan finds included.
-    pub(crate) far_steps: Vec<holes::Recess>,
-    /// Whether the plan drills it the other way from the recognition's record
-    /// ([`chamfer_role`]).
-    pub(crate) flipped: bool,
-    /// Its sizes by the planner's role (`bore.depth`, `mouth_chamfer.size`, …; None: left
-    /// off). A size not listed is draftwright's own.
-    pub(crate) sizes: BTreeMap<String, Option<f64>>,
-}
-
-pub(crate) fn stated(analysis: &Analysis) -> BTreeMap<String, Stated> {
-    crate::planning::memo(analysis, "stated-hole-sizes", Vec::new(), || {
-        let spec = crate::model::Spec {
-            process: crate::planning::process(),
-            ..Default::default()
-        };
-        let manufacturing = crate::pmi_lowering::manufacturing(analysis);
-        read_planned(analysis, &spec, &manufacturing)
-            .into_iter()
-            .filter_map(|(f, h)| {
-                let h = h.ok()?;
-                let far_steps = h.far_steps.clone();
-                Some((
-                    f.id.clone(),
-                    Stated {
-                        far_steps,
-                        flipped: h.flipped,
-                        sizes: h.stated,
-                    },
-                ))
-            })
-            .collect()
-    })
 }
 
 /// The holes' callouts, the pitches of their patterns and their locations, with the problems met

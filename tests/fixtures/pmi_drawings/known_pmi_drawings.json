@@ -8789,13 +8789,13 @@
      "boxed": false,
      "kind": "dimension",
      "rides_on": "bore.diameter",
-     "text": "⌀1.7 H11 ↧ 5.4",
+     "text": "⌀1.7 H11",
      "view": "front"
     }
    ]
   },
   "verdict": "rust-correct",
-  "evidence": "S5 native symbolic-bore port: this source declares its literal ISO 286 H7/H11 class without numeric limits. Proven internal cylinders correlate uniquely to the recognised bore owner; its native text now retains the class without computing unstated limits or duplicating the dimension. Python drops the class (and draws the 62 mm bore separately). The symbolic-fit regression and unchanged exact-one-outcome/NIST open-question tests verify the reading and owner. Maintainer decision 2026-10-16: the default drawing states the class alone; sheet/fit_deviations explicitly adds stacked upper/lower deviations."
+  "evidence": "S5 native symbolic-bore port: this source declares its literal ISO 286 H7/H11 class without numeric limits. Proven internal cylinders correlate uniquely to the recognised bore owner; its native text now retains the class without computing unstated limits or duplicating the dimension. Python drops the class (and draws the 62 mm bore separately). The symbolic-fit regression and unchanged exact-one-outcome/NIST open-question tests verify the reading and owner. Maintainer decision 2026-10-16: the default drawing states the class alone; sheet/fit_deviations explicitly adds stacked upper/lower deviations. #578 (decided: a blind hole whose bottom recognition did not establish states no depth, and is reported as hole_bottom_unknown): the port no longer states ↧ 5.4."
  },
  {
   "file": "assembly_plate_pin.step",
@@ -9586,13 +9586,13 @@
      "boxed": false,
      "kind": "dimension",
      "rides_on": "bore.diameter",
-     "text": "⌀1.7 +0.06/0 ↧ 5.4",
+     "text": "⌀1.7 +0.06/0",
      "view": "front"
     }
    ]
   },
   "verdict": "rust-correct",
-  "evidence": "draftwright states '⌀1.7 +0.06 -0.0 ↧ 5.4' (dimension, front view); the port states '⌀1.7 +0.06 0 ↧ 5.4' (dimension, front view). The port's sheet is in mm: inch-authored PMI prints its exact conversion at its authored precision, never in inches or with the writer's float noise, and a zero deviation is written 0 (ISO 129-1) (#214). Since haecceity v0.2.7 the port writes single-line deviations as +u/l (ISO 129-1:2004 §6.2), haecceity's shared notation (#258)."
+  "evidence": "draftwright states '⌀1.7 +0.06 -0.0 ↧ 5.4' (dimension, front view); the port states '⌀1.7 +0.06 0 ↧ 5.4' (dimension, front view). The port's sheet is in mm: inch-authored PMI prints its exact conversion at its authored precision, never in inches or with the writer's float noise, and a zero deviation is written 0 (ISO 129-1) (#214). Since haecceity v0.2.7 the port writes single-line deviations as +u/l (ISO 129-1:2004 §6.2), haecceity's shared notation (#258). #578 (decided: a blind hole whose bottom recognition did not establish states no depth, and is reported as hole_bottom_unknown): the port no longer states ↧ 5.4."
  },
  {
   "field": "drawing",

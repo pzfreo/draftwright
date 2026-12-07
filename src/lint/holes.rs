@@ -46,6 +46,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{LintIssue, Mark, Requirement, Severity};
 use crate::bridge::holes::{self, Countersink, Hole, MouthChamfer, Recess};
+use crate::bridge::planned_holes;
 use crate::model::Analysis;
 
 /// What a drawing must say where the model gives a bore no depth. Lint states it for itself, as
@@ -93,7 +94,7 @@ pub struct HoleSizes {
     pub far_chamfer: Option<MouthChamfer>,
     pub both_chamfers: bool,
     /// The sizes the hole's callout states as quiddity's plan states them, by the planner's
-    /// role ([`crate::dims::holes::stated`]; None: left off); a size not here is as recognised.
+    /// role ([`crate::bridge::planned_holes`]; None: left off); a size not here is as recognised.
     pub stated: BTreeMap<String, Option<f64>>,
     /// Whether the plan drills the hole the other way from its record (its chamfers' roles).
     pub flipped: bool,
@@ -112,8 +113,8 @@ impl HoleSizes {
         Some(r.from_mouth()? + outside?)
     }
 
-    fn of(h: &Hole, stated: crate::dims::holes::Stated) -> HoleSizes {
-        let crate::dims::holes::Stated {
+    fn of(h: &Hole, stated: planned_holes::Stated) -> HoleSizes {
+        let planned_holes::Stated {
             sizes: stated,
             flipped,
             ..
@@ -152,7 +153,7 @@ impl HoleSizes {
             let quantity = parameter.strip_prefix(prefix)?;
             Some(format!(
                 "{}.{quantity}",
-                crate::dims::holes::chamfer_role(&c?, self.flipped)
+                planned_holes::chamfer_role(&c?, self.flipped)
             ))
         })
         .unwrap_or_else(|| parameter.to_string());
@@ -215,8 +216,11 @@ impl HoleGroup {
                 }
             }
         }
+        // A depth the plan leaves off (an unknown bottom) is not required: the dimensions
+        // report the hole instead (`hole_bottom_unknown`).
         let mut out: Vec<_> = out
             .into_iter()
+            .filter(|(parameter, _)| s.stated.get(parameter) != Some(&None))
             .map(|(parameter, own)| {
                 let v = match parameter.as_str() {
                     "bore.through" => own,
@@ -377,15 +381,13 @@ pub fn groups(analysis: &Analysis) -> Vec<HoleGroup> {
         .filter_map(|(_, h)| h.ok())
         .collect();
     // The sizes the callouts state as quiddity's plan states them, and the far steps only it
-    // finds ([`crate::dims::holes::stated`]).
-    let stated = crate::dims::holes::stated(analysis);
+    // finds ([`planned_holes`]).
+    let stated = planned_holes::stated(analysis, &holes.iter().collect::<Vec<_>>(), None);
     let holes: Vec<Hole> = holes
         .into_iter()
         .map(|mut h| {
-            if let Some(s) = stated.get(&h.feature.id)
-                && h.far_steps.is_empty()
-            {
-                h.far_steps.clone_from(&s.far_steps);
+            if let Some(s) = stated.get(&h.feature.id) {
+                h.far_steps.extend(s.far_steps.iter().copied());
             }
             h
         })

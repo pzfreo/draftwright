@@ -210,8 +210,12 @@ fn numbered_pmi_round_trips_to_items_and_clear_rings() {
             }
             // CTC-02: back on A2 with its far steps drawn (#586). 12 leader crossings, not the
             // 11 before far steps: the two ⌀40 holes' taller far-step callouts cross each
-            // other's leaders and the flatness frame's.
-            _ => ("A2", "1:5", 12, 19),
+            // other's leaders and the flatness frame's. #578 (decided: a step's depth on a
+            // sloping entry is measured from where the axis meets it) states the counterbore
+            // 21.485 and far steps 19.913/27.913, and the drawing no longer fits A2: A0. Laid
+            // out on A0, datum F's leader and the ⌓ 0.5 frame's cross dimension lines the A2
+            // layout kept them clear of: 14 crossings, not 12 (reported for a layout decision).
+            _ => ("A0", "1:5", 14, 19),
         };
         assert_eq!((&*p.sheet.size, &*p.sheet.scale), (paper, scale), "{name}");
         for (code, maximum) in [
