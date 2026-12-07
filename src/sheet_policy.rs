@@ -1431,10 +1431,7 @@ fn select_scales_full(
     };
     match narrowed {
         Ok(narrowed)
-            if narrowed.sheets.len() <= selected.sheets.len()
-                && model::findings(&narrowed).hard <= model::findings(&selected).hard
-                && no_new_problems(&narrowed, &selected)
-                && rank(&narrowed) < rank(&selected) =>
+            if keeps_narrowed(&narrowed, &selected) && rank(&narrowed) < rank(&selected) =>
         {
             Ok(narrowed)
         }
@@ -1442,7 +1439,20 @@ fn select_scales_full(
     }
 }
 
-/// Whether *plan* reports no problem more often than *other* does.
+/// Whether the narrowed drawing *narrowed* is no worse than the drawing *selected*: it uses no
+/// more sheets, has no more hard findings and reports no problem more often (#586), apart from
+/// the readability warnings [`no_new_problems`] lets it carry.
+fn keeps_narrowed(narrowed: &Plan, selected: &Plan) -> bool {
+    narrowed.sheets.len() <= selected.sheets.len()
+        && model::findings(narrowed).hard <= model::findings(selected).hard
+        && no_new_problems(narrowed, selected)
+}
+
+/// Whether *plan* reports no problem more often than *other* does. A readability warning of the
+/// tidy tier whose code *other* already reports is the kind of warning *other* was accepted
+/// with, so it does not count: one more leader along a centre line must not cost a narrowed
+/// drawing its smaller paper. Hard findings, losses and any code *other* does not report still
+/// count.
 fn no_new_problems(plan: &Plan, other: &Plan) -> bool {
     fn count(p: &Plan) -> std::collections::BTreeMap<&str, usize> {
         p.problems.iter().fold(Default::default(), |mut n, q| {
@@ -1450,10 +1460,23 @@ fn no_new_problems(plan: &Plan, other: &Plan) -> bool {
             n
         })
     }
+    let tidy = |q: &model::Problem| {
+        let labels = q.labels();
+        q.severity == "warning"
+            && labels.impact == crate::finding::Impact::Readability
+            && labels.tier == crate::finding::Tier::Tidy
+    };
     let before = count(other);
-    count(plan)
-        .into_iter()
-        .all(|(code, n)| n <= before.get(code).copied().unwrap_or(0))
+    count(plan).into_iter().all(|(code, n)| {
+        let accepted = before.get(code).copied().unwrap_or(0);
+        n <= accepted
+            || accepted > 0
+                && plan
+                    .problems
+                    .iter()
+                    .filter(|q| q.code == code)
+                    .all(|q| tidy(q))
+    })
 }
 
 /// Whether *plan* draws anything the narrowed selection charges for widening a block: a
@@ -3811,6 +3834,43 @@ mod tests {
         )
         .unwrap()
         .1
+    }
+
+    /// The narrowed drawing's gate (#586): readability warnings of a kind the base drawing was
+    /// accepted with do not refuse its smaller paper; a hard finding, a loss or a warning the
+    /// base did not report still does.
+    #[test]
+    fn narrowed_gate_lets_accepted_readability_warnings_through() {
+        let a = fixture();
+        let mut base = model::plan_recovered(&a, &Spec::default()).unwrap();
+        let problem = |code: &str, severity: &str| model::Problem {
+            code: code.into(),
+            severity: severity.into(),
+            ..Default::default()
+        };
+        let along = || problem("leader_along_centreline", "warning");
+        base.problems = vec![along(), along(), problem("location_ref_dropped", "warning")];
+        assert_eq!(model::findings(&base).hard, 0);
+        let with = |extra: Vec<model::Problem>| {
+            let mut plan = base.clone();
+            plan.problems.extend(extra);
+            plan
+        };
+        // The same warnings, or one more of a kind the base already reports, keep the drawing.
+        assert!(keeps_narrowed(&with(vec![]), &base));
+        assert!(keeps_narrowed(&with(vec![along()]), &base));
+        // A hard finding, a second loss or a warning the base never reported refuse it.
+        for extra in [
+            problem("annotation_ink_overlap", "warning"),
+            problem("location_ref_dropped", "warning"),
+            problem("leader_to_hidden_edge", "warning"),
+        ] {
+            let code = extra.code.clone();
+            assert!(
+                !keeps_narrowed(&with(vec![along(), extra]), &base),
+                "{code}"
+            );
+        }
     }
 
     fn corpus(file: &str) -> Option<Analysis> {
