@@ -58,6 +58,10 @@ pub struct Report {
     pub verdict: String,
     pub summary: String,
     pub alignment: Alignment,
+    /// A question about the revision as a whole: the part is symmetric and the other alignments
+    /// that fit it as well cannot be told apart feature by feature ([`Ties`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
     pub features: Vec<FeatureChange>,
     pub spec: Vec<SpecEntry>,
     pub annotations: Vec<AnnotationChange>,
@@ -177,14 +181,22 @@ pub(crate) fn diff_parts(
     let new_q = qc::recognise(&new_part);
     let corr = qc::correspond(&old_q.fingerprints, &new_q.fingerprints)
         .map_err(|e| Error::failed(e.to_string()))?;
+    let ties = Ties::new(&corr, &old_q.fingerprints, &new_q.fingerprints);
     let mut matching = Matching::new(
         &corr,
         &old_analysis,
         &new_analysis,
         &old_q.fingerprints,
         &new_q.fingerprints,
+        &ties,
     );
-    matching.edges = edges(&corr, &old_q.fingerprints, &old_part, &new_part);
+    matching.edges = edges(
+        &corr,
+        &old_q.fingerprints,
+        &old_part,
+        &new_part,
+        &ties.faces,
+    );
 
     let json = |v: &Value| serde_json::to_string(v).expect("JSON serialises");
     let mut old_session = Session::new(old_part, old_analysis, Spec::default())?;
@@ -221,7 +233,8 @@ pub(crate) fn diff_parts(
     let features = matching.changes(&corr, &old_session, &new_session);
     let status = [old_session.plan().status, new_session.plan().status];
     let open = entries.iter().filter(|e| e.needs_decision()).count()
-        + features.iter().filter(|f| f.class == "ambiguous").count();
+        + features.iter().filter(|f| f.class == "ambiguous").count()
+        + usize::from(ties.question.is_some());
     let verdict = if !problems.added.is_empty() {
         "problems"
     } else if open > 0 {
@@ -245,6 +258,9 @@ pub(crate) fn diff_parts(
             if problems.added.len() == 1 { "" } else { "s" }
         ),
     };
+    if let Some(question) = &ties.question {
+        summary += &format!(" {question}");
+    }
     if turned(&corr) {
         summary += " The whole part is turned relative to the old file, so its views changed: \
                     dimensions along each axis are compared as drawn, and edges are not compared.";
@@ -280,6 +296,7 @@ pub(crate) fn diff_parts(
                 rotation: corr.alignment.rotation,
                 translation: corr.alignment.translation,
             },
+            question: ties.question.clone(),
             features,
             spec: entries,
             annotations,
@@ -321,6 +338,7 @@ fn edges(
     old_prints: &qc::Fingerprints,
     old: &haecceity::Part,
     new: &haecceity::Part,
+    asked: &BTreeMap<usize, Vec<usize>>,
 ) -> BTreeMap<usize, Bind> {
     let pairs = |p: &haecceity::Part| {
         let mut out: BTreeMap<[usize; 2], Vec<usize>> = BTreeMap::new();
@@ -339,8 +357,13 @@ fn edges(
     let mut out = BTreeMap::new();
     for (pair, edges) in &old_pairs {
         let now = map.get(pair).and_then(|n| new_pairs.get(n));
+        // An edge of a face a symmetric tie leaves undecided is undecided with it.
+        let tied = pair.iter().any(|f| asked.contains_key(f));
         for &e in edges {
             let bind = match now.map(Vec::as_slice) {
+                Some(candidates) if tied => {
+                    Bind::Ambiguous(candidates.iter().map(|n| format!("e{n}")).collect())
+                }
                 Some(&[one]) if edges.len() == 1 => Bind::To(format!("e{one}")),
                 Some(candidates) if !candidates.is_empty() => {
                     Bind::Ambiguous(candidates.iter().map(|n| format!("e{n}")).collect())
@@ -351,6 +374,204 @@ fn edges(
         }
     }
     out
+}
+
+/// The old features (by quiddity record) and faces a symmetric part's other alignments map
+/// elsewhere, each with every new candidate, the chosen one first: which is which is a tie, so it
+/// is asked, not carried as the chosen twin. Entries every alternative maps as the chosen
+/// alignment does are not asked.
+///
+/// An unchanged part saved turned (`Verdict::Symmetric`) has quiddity's face map under each
+/// alternative (`Correspondence::alternatives`). A changed part has only the other motions
+/// (`Alignment::alternative_motions`): until quiddity publishes per-alternative maps for changed
+/// parts too (quiddity#547), an entry is tied when an alternative motion takes it at least as near
+/// another new entry of its kind as the chosen alignment takes it to its own match. Where the
+/// motions cannot tell (the alignment is symmetric but lists no other motion, or an entry has no
+/// placement), the revision as a whole is asked, once ([`Ties::question`]).
+#[derive(Default)]
+struct Ties {
+    features: BTreeMap<String, Vec<String>>,
+    faces: BTreeMap<usize, Vec<usize>>,
+    question: Option<String>,
+}
+
+impl Ties {
+    fn new(corr: &Correspondence, old: &qc::Fingerprints, new: &qc::Fingerprints) -> Self {
+        let mut ties = Ties::default();
+        if !corr.alignment.symmetric {
+            return ties;
+        }
+        if corr.verdict == qc::Verdict::Symmetric {
+            ties.read_maps(corr, old, new);
+        } else if corr.verdict == qc::Verdict::Changed {
+            ties.read_motions(corr, old, new);
+        }
+        ties
+    }
+
+    /// The unchanged part's ties, from quiddity's face map under each alternative.
+    fn read_maps(&mut self, corr: &Correspondence, old: &qc::Fingerprints, new: &qc::Fingerprints) {
+        let chosen = corr.face_map();
+        for (i, now) in chosen.iter().enumerate() {
+            let Some(now) = *now else { continue };
+            let mut candidates = vec![now];
+            for alt in &corr.alternatives {
+                if let Some(Some(n)) = alt.get(i)
+                    && !candidates.contains(n)
+                {
+                    candidates.push(*n);
+                }
+            }
+            if candidates.len() > 1 {
+                self.faces.insert(i, candidates);
+            }
+        }
+        for e in &corr.features {
+            let (Some(now), Some(record)) = (&e.new, old.features.iter().find(|f| f.id == e.old))
+            else {
+                continue;
+            };
+            let mut candidates = vec![now.clone()];
+            for alt in &corr.alternatives {
+                let mut faces: Vec<usize> = record
+                    .faces
+                    .iter()
+                    .filter_map(|&f| alt.get(f).copied().flatten())
+                    .collect();
+                faces.sort_unstable();
+                if let Some(other) = new
+                    .features
+                    .iter()
+                    .find(|f| f.family == record.family && f.faces == faces)
+                    && !candidates.contains(&other.id)
+                {
+                    candidates.push(other.id.clone());
+                }
+            }
+            if candidates.len() > 1 {
+                self.features.insert(e.old.clone(), candidates);
+            }
+        }
+    }
+
+    /// The changed part's ties, from the other motions alone (until quiddity#547).
+    fn read_motions(
+        &mut self,
+        corr: &Correspondence,
+        old: &qc::Fingerprints,
+        new: &qc::Fingerprints,
+    ) {
+        let a = &corr.alignment;
+        if a.alternative_motions.is_empty() {
+            // An axisymmetric part's free turn moves no face; any other unlisted freedom is
+            // a tie the motions cannot place.
+            if !a.axisymmetric {
+                self.question = Some(WHOLE.into());
+            }
+            return;
+        }
+        let tolerance = 0.01 * old.scale.max(new.scale);
+        for e in &corr.features {
+            let Some(now) = &e.new else { continue };
+            let Some(record) = old.features.iter().find(|f| f.id == e.old) else {
+                continue;
+            };
+            let placed = |f: &qc::FeatureFingerprint| Some((f.position?, f.axis));
+            let Some(at) = placed(record) else {
+                self.question = Some(WHOLE.into());
+                continue;
+            };
+            let others: Vec<(&str, (P3, Option<P3>))> = new
+                .features
+                .iter()
+                .filter(|f| f.family == record.family)
+                .filter_map(|f| Some((f.id.as_str(), placed(f)?)))
+                .collect();
+            if let Some(candidates) = tied(a, at, now.as_str(), &others, tolerance, true) {
+                self.features.insert(
+                    e.old.clone(),
+                    candidates.into_iter().map(str::to_string).collect(),
+                );
+            }
+        }
+        for e in &corr.faces {
+            let Some(now) = e.new else { continue };
+            let Some(face) = old.faces.get(e.old) else {
+                continue;
+            };
+            let others: Vec<(usize, (P3, Option<P3>))> = new
+                .faces
+                .iter()
+                .filter(|f| f.surface == face.surface)
+                .map(|f| (f.index, (f.centroid, f.axis)))
+                .collect();
+            // A plane's normal is oriented; an axis is a line.
+            let lines = face.surface != "plane";
+            if let Some(candidates) = tied(
+                a,
+                (face.centroid, face.axis),
+                now,
+                &others,
+                tolerance,
+                lines,
+            ) {
+                self.faces.insert(e.old, candidates);
+            }
+        }
+    }
+}
+
+type P3 = [f64; 3];
+
+const WHOLE: &str = "The part is symmetric and changed, and which of its alike features is which \
+                     cannot be told: confirm that each feature is still the one it was.";
+
+/// The new items an old item at *at* (placing point and axis) could be: its match *now* first,
+/// then each other item of its kind that an alternative motion takes it at least as near as the
+/// chosen motion takes it to *now*, within *tolerance*; `None` when no alternative does.
+fn tied<T: Copy + PartialEq>(
+    alignment: &qc::Alignment,
+    (point, axis): (P3, Option<P3>),
+    now: T,
+    others: &[(T, (P3, Option<P3>))],
+    tolerance: f64,
+    lines: bool,
+) -> Option<Vec<T>> {
+    let distance = |p: P3, q: P3| (0..3).map(|k| (p[k] - q[k]).powi(2)).sum::<f64>().sqrt();
+    let parallel = |d: Option<P3>, e: Option<P3>| match (d, e) {
+        (Some(d), Some(e)) => {
+            let cos: f64 = (0..3).map(|k| d[k] * e[k]).sum();
+            (if lines { cos.abs() } else { cos }) >= 1. - 1e-3
+        }
+        _ => true,
+    };
+    let own = others.iter().find(|(id, _)| *id == now)?.1;
+    let taken: P3 = std::array::from_fn(|i| {
+        (0..3)
+            .map(|j| alignment.rotation[i][j] * point[j])
+            .sum::<f64>()
+            + alignment.translation[i]
+    });
+    let reach = distance(taken, own.0) + tolerance;
+    let mut candidates = vec![now];
+    for m in &alignment.alternative_motions {
+        let (p, d) = (m.point(point), axis.map(|d| m.dir(d)));
+        let near: Vec<(T, f64)> = others
+            .iter()
+            .filter(|(_, (_, e))| parallel(d, *e))
+            .map(|(id, (q, _))| (*id, distance(p, *q)))
+            .filter(|(_, x)| *x <= reach)
+            .collect();
+        let Some(best) = near.iter().map(|(_, x)| *x).reduce(f64::min) else {
+            continue;
+        };
+        for (id, x) in near {
+            if x <= best + 1e-6 * tolerance.max(1.) && !candidates.contains(&id) {
+                candidates.push(id);
+            }
+        }
+    }
+    (candidates.len() > 1).then_some(candidates)
 }
 
 /// Each draftwright feature's quiddity record: the one sharing most of its faces.
@@ -377,6 +598,7 @@ impl Matching {
         new: &Analysis,
         old_prints: &qc::Fingerprints,
         new_prints: &qc::Fingerprints,
+        ties: &Ties,
     ) -> Self {
         let old_records = records(old, old_prints);
         // Several draftwright features can share a record (a countersink and its hole): a new
@@ -437,7 +659,20 @@ impl Matching {
             .features
             .iter()
             .map(|f| {
-                let bind = match old_records.get(&f.id).and_then(|r| entries.get(r.as_str())) {
+                let record = old_records.get(&f.id);
+                if let Some(tied) = record.and_then(|r| ties.features.get(r)) {
+                    return (
+                        f.id.clone(),
+                        Bind::Ambiguous(
+                            tied.iter()
+                                .filter_map(|r| to_new(r, &f.kind, &f.faces))
+                                .collect::<BTreeSet<_>>()
+                                .into_iter()
+                                .collect(),
+                        ),
+                    );
+                }
+                let bind = match record.and_then(|r| entries.get(r.as_str())) {
                     Some(e) => match e.class {
                         Class::Carried | Class::Adapted => e
                             .new
@@ -476,6 +711,10 @@ impl Matching {
             .faces
             .iter()
             .map(|e| {
+                if let Some(tied) = ties.faces.get(&e.old) {
+                    let candidates = tied.iter().map(|n| format!("face:{n}")).collect();
+                    return (e.old, Bind::Ambiguous(candidates));
+                }
                 let bind = match e.class {
                     Class::Carried | Class::Adapted => e
                         .new
