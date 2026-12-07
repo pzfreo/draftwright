@@ -157,7 +157,9 @@ edited.
   `recognition` is a SHA-256 of the fingerprints of the recognition it was built from;
   `plan` refuses an Analysis whose input another quiddity built or whose fingerprints are not the
   ones it was built from (analyse again). Spec corrections change features, not fingerprints, so
-  the input stays; the planner sees quiddity's own recognition, not the corrections. When the plan
+  the input stays; the planner sees quiddity's own recognition, not the corrections. `holes`
+  keys each hole feature as recognised beside it (a SHA-256 of its JSON): a hole a correction or
+  an edit has changed since keeps its own sizes, and the others take the plan's. When the plan
   is made, the input's draft limit is set by the part's process (5° moulded or cast, else 0°) and
   its datums are those of the Analysis's PMI. The overall sizes (width, depth, height) are the
   plan's overall extents where they equal the envelope's but for rounding; elsewhere, for now,

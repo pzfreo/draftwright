@@ -11,7 +11,7 @@ use crate::model::{Analysis, PlannerInput, Spec};
 use crate::pmi::{Category, Reading};
 use crate::process::{self, Process};
 use haecceity::Part;
-use quiddity::dimensioning::{Anchor, Datum, Input, Kind, Policy, Required};
+use quiddity::dimensioning::{Datum, Input, Kind, Policy, Required};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
@@ -78,7 +78,22 @@ pub(crate) fn build(
         recognition: recognition_key(&recognition.fingerprints),
         refused: built.as_ref().err().cloned(),
         input: built.ok(),
+        holes: a
+            .features
+            .iter()
+            .filter(|f| f.kind == "hole")
+            .map(|f| (f.id.clone(), feature_key(f)))
+            .collect(),
     }
+}
+
+/// The key of a feature as it stands: a SHA-256 of its JSON.
+fn feature_key(f: &crate::bridge::Feature) -> String {
+    // Invariant: features are plain data; serialising them performs no I/O and cannot fail.
+    Sha256::digest(serde_json::to_vec(f).unwrap())
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
 }
 
 /// Why *a*'s stored planner input may not be planned, if it may not: another quiddity built
@@ -177,9 +192,6 @@ pub struct HoleSizes {
     /// The plan states no depth because the hole's bottom is unknown: its bore's extent is not
     /// an established blind drilling depth (quiddity's rule; decided for #578).
     pub unknown_bottom: bool,
-    /// The depths (roles) measured from a sloping entry face, from where the hole's axis meets
-    /// it (quiddity's rule for a tilted entry; decided for #578).
-    pub tilted: std::collections::BTreeSet<String>,
     /// The direction the planner drills it, in the part's frame: its `mouth_chamfer` is at the
     /// end this points in from, `far_mouth_chamfer` at the other.
     pub direction: [f64; 3],
@@ -230,13 +242,21 @@ pub(crate) fn hole_sizes(
         }
         None
     };
-    let axis_point = |ends: &[quiddity::dimensioning::DepthEnd]| {
-        ends.first()
-            .is_some_and(|e| matches!(e.anchor, Anchor::AxisPoint { .. }))
+    // A hole changed since the input was built (a Spec's correction, an edited Analysis) keeps
+    // its own sizes: the plan was made from the hole as recognised.
+    let recognised = a.planner_input.as_ref().map(|p| &p.holes);
+    let unchanged = |id: &str| {
+        recognised.is_none_or(|r| {
+            r.is_empty()
+                || a.features
+                    .iter()
+                    .find(|f| f.id == id)
+                    .is_some_and(|f| r.get(id) == Some(&feature_key(f)))
+        })
     };
     let mut out = BTreeMap::new();
     for h in &input.holes {
-        let Some(id) = ids.of(&h.support) else {
+        let Some(id) = ids.of(&h.support).filter(|id| unchanged(id)) else {
             continue;
         };
         let prefix = format!("dim:{}/", h.support.feature);
@@ -253,13 +273,6 @@ pub(crate) fn hole_sizes(
         sizes.unknown_bottom = by
             .get(format!("{prefix}bore.depth").as_str())
             .is_some_and(|c| c.by.is_empty() && c.why.starts_with("bottom is unknown"));
-        sizes.tilted = h
-            .details
-            .iter()
-            .filter(|d| axis_point(&d.ends))
-            .map(|d| d.role.clone())
-            .chain(axis_point(&h.ends).then(|| "bore.depth".to_string()))
-            .collect();
         let f = &input.frame;
         sizes.direction = [0, 1, 2]
             .map(|i| h.direction[0] * f.x[i] + h.direction[1] * f.y[i] + h.direction[2] * f.z[i]);

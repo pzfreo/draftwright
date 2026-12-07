@@ -1259,11 +1259,11 @@
   },
   "record": "dimension:0:1:4:89",
   "rust": {
-   "detail": "4× ⌀6 ±0.15 THRU ⌴ ⌀10\n↧ 1.8 FAR SIDE",
+   "detail": "4× ⌀6 ±0.15 THRU ⌴ ⌀10\n↧ 2 FAR SIDE",
    "outcome": "absorbed"
   },
   "verdict": "rust-correct",
-  "evidence": "draftwright does not draw it (authored_dim_source_unresolved: authored dimension 'ø6 ±0.15' is not drawn because its source data is unresolved: standalone diameter fallback references multiple distinct cylinder axis lines; no single truthful leader target exists). The port's reading proves its cylinders (stage 1 reads the limits draftwright misreads, or the cylinders are exact) and matches them to a recognised feature's diameter (same axis line, diameter and extent), which states it with its band: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8 (2×2)'. Python's own rule (lower_ap242_hole_tolerances / lower_ap242_external_diameter_tolerances) gives such a requirement to that owner; its correlation failed here. Callout presentation now wraps at 48 mm and uses compact thread identities and source-bound manufacturing notes; source values and claims remain checked. See docs/thread-callouts.md."
+  "evidence": "draftwright does not draw it (authored_dim_source_unresolved: authored dimension 'ø6 ±0.15' is not drawn because its source data is unresolved: standalone diameter fallback references multiple distinct cylinder axis lines; no single truthful leader target exists). The port's reading proves its cylinders (stage 1 reads the limits draftwright misreads, or the cylinders are exact) and matches them to a recognised feature's diameter (same axis line, diameter and extent), which states it with its band: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8 (2×2)'. Python's own rule (lower_ap242_hole_tolerances / lower_ap242_external_diameter_tolerances) gives such a requirement to that owner; its correlation failed here. Callout presentation now wraps at 48 mm and uses compact thread identities and source-bound manufacturing notes; source values and claims remain checked. See docs/thread-callouts.md. #578 (decided: the planner's counterbore depth, to the floor plane through its R0.2 round, as the file's PMI states it, 2.): ↧ 1.8 → ↧ 2."
  },
  {
   "field": "outcome",
@@ -1275,11 +1275,11 @@
   },
   "record": "dimension:0:1:4:91",
   "rust": {
-   "detail": "4× ⌀6 ±0.15 THRU ⌴ ⌀10\n↧ 1.8 FAR SIDE",
+   "detail": "4× ⌀6 ±0.15 THRU ⌴ ⌀10\n↧ 2 FAR SIDE",
    "outcome": "absorbed"
   },
   "verdict": "rust-correct",
-  "evidence": "draftwright found no owner and drew it standalone ('⌀6 ±0.15') beside the callout that already states that hole's size. The port's cylinders match the callout's holes (axis lines, axis, diameter), so by draftwright's rule the callout takes the band and states the size once: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8 (2×2)'. Callout presentation now wraps at 48 mm and uses compact thread identities and source-bound manufacturing notes; source values and claims remain checked. See docs/thread-callouts.md."
+  "evidence": "draftwright found no owner and drew it standalone ('⌀6 ±0.15') beside the callout that already states that hole's size. The port's cylinders match the callout's holes (axis lines, axis, diameter), so by draftwright's rule the callout takes the band and states the size once: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8 (2×2)'. Callout presentation now wraps at 48 mm and uses compact thread identities and source-bound manufacturing notes; source values and claims remain checked. See docs/thread-callouts.md. #578 (decided: the planner's counterbore depth, to the floor plane through its R0.2 round, as the file's PMI states it, 2.): ↧ 1.8 → ↧ 2."
  },
  {
   "field": "outcome",
@@ -1291,11 +1291,11 @@
   },
   "record": "dimension:0:1:4:92",
   "rust": {
-   "detail": "4× ⌀6 ±0.15 THRU ⌴ ⌀10\n↧ 1.8 FAR SIDE",
+   "detail": "4× ⌀6 ±0.15 THRU ⌴ ⌀10\n↧ 2 FAR SIDE",
    "outcome": "absorbed"
   },
   "verdict": "rust-correct",
-  "evidence": "draftwright found no owner and drew it standalone ('⌀6 ±0.15') beside the callout that already states that hole's size. The port's cylinders match the callout's holes (axis lines, axis, diameter), so by draftwright's rule the callout takes the band and states the size once: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8 (2×2)'. Callout presentation now wraps at 48 mm and uses compact thread identities and source-bound manufacturing notes; source values and claims remain checked. See docs/thread-callouts.md."
+  "evidence": "draftwright found no owner and drew it standalone ('⌀6 ±0.15') beside the callout that already states that hole's size. The port's cylinders match the callout's holes (axis lines, axis, diameter), so by draftwright's rule the callout takes the band and states the size once: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8 (2×2)'. Callout presentation now wraps at 48 mm and uses compact thread identities and source-bound manufacturing notes; source values and claims remain checked. See docs/thread-callouts.md. #578 (decided: the planner's counterbore depth, to the floor plane through its R0.2 round, as the file's PMI states it, 2.): ↧ 1.8 → ↧ 2."
  },
  {
   "file": "nist_stc_10_asme1_ap242-e2.stp",

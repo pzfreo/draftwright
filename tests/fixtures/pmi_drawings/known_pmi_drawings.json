@@ -7213,13 +7213,13 @@
      "boxed": false,
      "kind": "dimension",
      "rides_on": "size",
-     "text": "⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8",
+     "text": "⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 2",
      "view": "front"
     }
    ]
   },
   "verdict": "rust-correct",
-  "evidence": "draftwright's drawing: not drawn, refused (authored_dim_source_unresolved); the port's: '⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8' (the size cell of each of its holes' front hole table rows). As known_pmi_dimensions.json (outcome, rust-correct): draftwright does not draw it (authored_dim_source_unresolved: authored dimension 'ø6 ±0.15' is not drawn because its source data is unresolved: standalone diameter fallback references multiple distinct cylinder axis lines; no single truthful leader target exists). The port's reading proves its cylinders (stage 1 reads the limits draftwright misreads, or the cylinders are exact) and matches them to a recognised feature's diameter (same axis line, diameter and extent), which states it with its band: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8 (2×2)'. Python's own rule (lower_ap242_hole_tolerances / lower_ap242_external_diameter_tolerances) gives such a requirement to that owner; its correlation failed here. Since 2026-10-28 (maintainer decision) the hole table row replaces this PMI size callout where a schedule exists: each of its holes' rows prints the callout's text (without the count, one row per hole) in its size cell, and the first row carries the claim, so the requirement is stated once, in the schedule."
+  "evidence": "draftwright's drawing: not drawn, refused (authored_dim_source_unresolved); the port's: '⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 2' (the size cell of each of its holes' front hole table rows). As known_pmi_dimensions.json (outcome, rust-correct): draftwright does not draw it (authored_dim_source_unresolved: authored dimension 'ø6 ±0.15' is not drawn because its source data is unresolved: standalone diameter fallback references multiple distinct cylinder axis lines; no single truthful leader target exists). The port's reading proves its cylinders (stage 1 reads the limits draftwright misreads, or the cylinders are exact) and matches them to a recognised feature's diameter (same axis line, diameter and extent), which states it with its band: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 2 (2×2)'. Python's own rule (lower_ap242_hole_tolerances / lower_ap242_external_diameter_tolerances) gives such a requirement to that owner; its correlation failed here. Since 2026-10-28 (maintainer decision) the hole table row replaces this PMI size callout where a schedule exists: each of its holes' rows prints the callout's text (without the count, one row per hole) in its size cell, and the first row carries the claim, so the requirement is stated once, in the schedule. #578 (decided: the planner's counterbore depth, to the floor plane through its R0.2 round, as the file's PMI states it, 2.): ↧ 1.8 → ↧ 2."
  },
  {
   "file": "nist_stc_10_asme1_ap242-e2.stp",
@@ -7243,13 +7243,13 @@
      "boxed": false,
      "kind": "dimension",
      "rides_on": "size",
-     "text": "⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8",
+     "text": "⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 2",
      "view": "front"
     }
    ]
   },
   "verdict": "rust-correct",
-  "evidence": "draftwright's drawing: '⌀6 ±0.15' (dimension, front view); the port's: '⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8' (the size cell of each of its holes' front hole table rows). As known_pmi_dimensions.json (outcome, rust-correct): draftwright found no owner and drew it standalone ('⌀6 ±0.15') beside the callout that already states that hole's size. The port's cylinders match the callout's holes (axis lines, axis, diameter), so by draftwright's rule the callout takes the band and states the size once: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8 (2×2)'. Since 2026-10-28 (maintainer decision) the hole table row replaces this PMI size callout where a schedule exists: each of its holes' rows prints the callout's text (without the count, one row per hole) in its size cell, and the first row carries the claim, so the requirement is stated once, in the schedule."
+  "evidence": "draftwright's drawing: '⌀6 ±0.15' (dimension, front view); the port's: '⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 2' (the size cell of each of its holes' front hole table rows). As known_pmi_dimensions.json (outcome, rust-correct): draftwright found no owner and drew it standalone ('⌀6 ±0.15') beside the callout that already states that hole's size. The port's cylinders match the callout's holes (axis lines, axis, diameter), so by draftwright's rule the callout takes the band and states the size once: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 2 (2×2)'. Since 2026-10-28 (maintainer decision) the hole table row replaces this PMI size callout where a schedule exists: each of its holes' rows prints the callout's text (without the count, one row per hole) in its size cell, and the first row carries the claim, so the requirement is stated once, in the schedule. #578 (decided: the planner's counterbore depth, to the floor plane through its R0.2 round, as the file's PMI states it, 2.): ↧ 1.8 → ↧ 2."
  },
  {
   "file": "nist_stc_10_asme1_ap242-e2.stp",
@@ -7273,13 +7273,13 @@
      "boxed": false,
      "kind": "dimension",
      "rides_on": "size",
-     "text": "⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8",
+     "text": "⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 2",
      "view": "front"
     }
    ]
   },
   "verdict": "rust-correct",
-  "evidence": "draftwright's drawing: '⌀6 ±0.15' (dimension, front view); the port's: '⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8' (the size cell of each of its holes' front hole table rows). As known_pmi_dimensions.json (outcome, rust-correct): draftwright found no owner and drew it standalone ('⌀6 ±0.15') beside the callout that already states that hole's size. The port's cylinders match the callout's holes (axis lines, axis, diameter), so by draftwright's rule the callout takes the band and states the size once: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8 (2×2)'. Since 2026-10-28 (maintainer decision) the hole table row replaces this PMI size callout where a schedule exists: each of its holes' rows prints the callout's text (without the count, one row per hole) in its size cell, and the first row carries the claim, so the requirement is stated once, in the schedule."
+  "evidence": "draftwright's drawing: '⌀6 ±0.15' (dimension, front view); the port's: '⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 2' (the size cell of each of its holes' front hole table rows). As known_pmi_dimensions.json (outcome, rust-correct): draftwright found no owner and drew it standalone ('⌀6 ±0.15') beside the callout that already states that hole's size. The port's cylinders match the callout's holes (axis lines, axis, diameter), so by draftwright's rule the callout takes the band and states the size once: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 2 (2×2)'. Since 2026-10-28 (maintainer decision) the hole table row replaces this PMI size callout where a schedule exists: each of its holes' rows prints the callout's text (without the count, one row per hole) in its size cell, and the first row carries the claim, so the requirement is stated once, in the schedule. #578 (decided: the planner's counterbore depth, to the floor plane through its R0.2 round, as the file's PMI states it, 2.): ↧ 1.8 → ↧ 2."
  },
  {
   "file": "nist_stc_10_asme1_ap242-e2.stp",

@@ -14,9 +14,12 @@ All notable changes to draftwright are recorded here, in the style of
     `⌀22 ↧ 85.95`) and is reported as a warning (`hole_bottom_unknown`);
   - a step's depth on a sloping entry face is measured from where the hole's axis meets the
     face: NIST CTC-02's counterbore 23.49 → 21.485, its far steps 21.92/29.92 → 19.913/27.913.
-    The AP242 CTC-02 drawing moves from A2 to A0 at 1:5 as a result.
-  Where the planner states another value, or none, draftwright's is kept for now. A Spec's
-  process now reaches the planner when drawing.
+    The AP242 CTC-02 drawing moves from A2 to A0 at 1:5 as a result;
+  - the planner's depths replace draftwright's where they differ: cadgenbench 217's ⌀5 holes
+    ↧ 8.005 → ↧ 8 (the bore to its chamfer's mouth), NIST STC-10's counterbores ↧ 1.8 → ↧ 2
+    (to the floor plane through its round).
+  Where the planner states no size, and for a threaded blind hole's depth, draftwright's is
+  kept. A Spec's process now reaches the planner when drawing.
 
 - The overall sizes (width, depth, height) of a part that is not turned whole come from
   quiddity's dimensioning planner (#578, the second step of its adoption). A native Analysis

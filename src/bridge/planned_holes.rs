@@ -2,9 +2,9 @@
 //! Analysis's planner input alone, for the dimensions ([`crate::dims`]) and for lint
 //! ([`crate::lint`]) to state and check the same sizes.
 //!
-//! Each size draftwright measures ([`own_sizes`]) is the plan's where the plan states it as
-//! draftwright measures it, and by the decided rules otherwise ([`adopt`]); every other
-//! difference keeps draftwright's value, a question for quiddity.
+//! Each size draftwright measures ([`own_sizes`]) is the plan's where the plan states it, by
+//! the decided rules ([`adopt`]); a size the plan does not state keeps draftwright's value, a
+//! question for quiddity.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -75,18 +75,17 @@ pub fn own_sizes(h: &Hole, flipped: bool) -> Vec<(String, f64)> {
 
 /// What *h* states of *planned*, its sizes in quiddity's plan:
 ///
-/// - a size the plan states as draftwright measures it (to 1e-9 relative: float noise) is the
-///   plan's;
+/// - a size the plan states is the plan's (decided for #578), among them a step's depth on a
+///   sloping entry face, from where the hole's axis meets it (NIST CTC-02), and the mouth
+///   chamfers (quiddity#464);
+/// - except a threaded blind hole's depth: it is the bore's own length plus its mouth chamfer
+///   (decided, #568), so where the plan's differs, draftwright's is kept, a question for
+///   quiddity;
 /// - a blind hole whose bottom is unknown states no depth: the plan leaves it off (decided for
 ///   #578), and the dimensions report it;
-/// - a mouth chamfer's size and angle are the plan's (quiddity#464; decided for #578);
-/// - a step's depth measured from a sloping entry face is the plan's, from where the hole's
-///   axis meets that face (decided for #578: NIST CTC-02's counterbore and far steps);
 /// - far steps the plan finds and draftwright does not are stated, unless each is a near step
 ///   cut alike at the far mouth, which the callout already states (`BOTH SIDES`: NIST FTC-10);
-/// - every other difference keeps draftwright's value: each is a question for quiddity. A
-///   threaded blind hole's depth is one: it is the bore's own length plus its mouth chamfer
-///   (decided, #568), so where the plan's threaded drilling depth differs, draftwright's is kept.
+/// - a size the plan does not state keeps draftwright's value, a question for quiddity.
 pub fn adopt(h: &Hole, planned: &HoleSizes) -> Stated {
     let dot: f64 = (0..3).map(|k| planned.direction[k] * h.direction[k]).sum();
     let mut out = Stated {
@@ -94,17 +93,17 @@ pub fn adopt(h: &Hole, planned: &HoleSizes) -> Stated {
         ..Stated::default()
     };
     for (role, v) in own_sizes(h, out.flipped) {
-        let chamfer = role.starts_with("mouth_chamfer.") || role.starts_with("far_mouth_chamfer.");
-        let tilted =
-            role.ends_with(".depth") && role != "bore.depth" && planned.tilted.contains(&role);
+        let same = |q: f64| (q - v).abs() <= 1e-9 * v.abs().max(1.);
         match planned.sizes.get(&role) {
-            Some(&q) if (q - v).abs() <= 1e-9 * v.abs().max(1.) || chamfer || tilted => {
+            // A question for quiddity: a threaded blind depth the plan states otherwise.
+            Some(&q) if role == "bore.depth" && h.threaded && !same(q) => {}
+            Some(&q) => {
                 out.sizes.insert(role, Some(q));
             }
             None if role == "bore.depth" && planned.unknown_bottom => {
                 out.sizes.insert(role, None);
             }
-            // A question for quiddity: the plan states another value, or none.
+            // A question for quiddity: the plan states none.
             _ => {}
         }
     }

@@ -116,6 +116,12 @@ pub struct PlannerInput {
     pub input: Option<quiddity::dimensioning::Input>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
+    /// The hole features recognised beside it: a SHA-256 of each one's JSON, by feature ID. A
+    /// hole changed since (by a Spec's correction, or an edited Analysis) takes no sizes from
+    /// the plan, which was made from the hole as recognised
+    /// ([`crate::dims::quiddity_plan::hole_sizes`]).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub holes: std::collections::BTreeMap<String, String>,
 }
 
 fn single_part_keys(keys: &BTreeMap<String, usize>) -> bool {
