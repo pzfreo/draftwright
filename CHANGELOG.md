@@ -6,6 +6,23 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- Following quiddity's recognition changes (pinned at quiddity main, 0.7.1-rc.1):
+  - A revision of a symmetric part asks which twin is which instead of carrying the twin the
+    alignment happened to choose. On a part saved turned and otherwise unchanged, the features
+    and faces another equally good alignment maps elsewhere are reported `ambiguous` with their
+    candidates. On a changed part, until quiddity publishes per-alternative feature maps for
+    changed parts too (quiddity#547), they are told from quiddity's other motions: a feature or
+    face that another motion takes onto a different one of its kind is asked; where the motions
+    cannot tell, the report asks one question about the revision as a whole (`question`).
+    `plate_thickened`, which quiddity#427 now aligns at the identity, is not symmetric: its
+    holes are carried as adapted (depth 10 → 12), not asked.
+  - A through hole's automatic auxiliary view looks from whichever end lets the hole's location
+    be stated: from the end quiddity presents first when that works (so drawings that work
+    today do not change), else from the other end, before the view is given up. A through
+    hole's end is a gauge in quiddity until it publishes an entry end (quiddity#546).
+  - The catalogue rule that buys a short dowel reads each end shoulder's radial extent from
+    both of its ends, whichever way quiddity runs the segment (quiddity#545).
+
 - A hole-table row whose hole has far-side steps breaks onto a second line before the first far
   step ("⌀52 THRU ⌴ ⌀115 ↧ 23.49", then "⌴ ⌀100 ↧ 8 FAR SIDE"); the text itself is unchanged, and
   a table split into side-by-side blocks keeps each row with its second line (#586). Where a
