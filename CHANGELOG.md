@@ -6,6 +6,17 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- Hole sizes come from quiddity's dimensioning planner (#578, the third step of its adoption):
+  bore diameters and depths, counterbore, spotface and countersink sizes, far steps and mouth
+  chamfers. Callout wording, views, hole tables and requirement IDs are unchanged. What changes
+  on drawings: a blind hole whose bottom recognition did not establish states no depth (`DEPTH
+  UNDEFINED`) and is reported (`hole_bottom_unknown`, now a warning) instead of being called out
+  to its recognised extent; a step's depth on a sloping entry face is measured from where the
+  hole's axis meets the face (NIST CTC-02's counterbore 23.49 → 21.485, its far steps
+  21.92/29.92 → 19.913/27.913); far steps only the planner finds are called out (NIST FTC-10's
+  `⌀10 ↧ 10 FAR SIDE`). Where the planner states another value, or none, draftwright's is kept
+  for now. A Spec's process now reaches the planner when drawing (its draft limit).
+
 - The overall sizes (width, depth, height) of a part that is not turned whole come from
   quiddity's dimensioning planner (#578, the second step of its adoption). A native Analysis
   carries the planner's input (`planner_input`), built once from the recognition its features

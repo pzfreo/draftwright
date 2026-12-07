@@ -83,7 +83,7 @@ pub(crate) mod footprints;
 pub mod gdt;
 mod grooves;
 pub(crate) mod hole_marks;
-mod holes;
+pub(crate) mod holes;
 pub(crate) mod quiddity_plan;
 pub(crate) mod size_datums;
 pub(crate) use holes::{grid_lattice, opening_relative, toward_viewer};
@@ -896,11 +896,14 @@ fn wants(
 ) {
     let mut result = crate::planning::memo(analysis, "wants", Vec::new(), || {
         // Geometry inventory uses the canonical mm recipe. Drawing-specific
-        // wants receive the resolved Spec through the planning boundary.
+        // wants receive the resolved Spec through the planning boundary. The process of the
+        // Spec being planned is the one exception: it sets quiddity's draft limit, so it is
+        // passed on, and the memo is keyed by it ([`crate::planning::with_process`]).
         wants_uncached(
             analysis,
             &Spec {
                 units: crate::units::Units::Mm,
+                process: crate::planning::process(),
                 ..Spec::default()
             },
         )

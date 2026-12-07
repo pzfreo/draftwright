@@ -11,8 +11,9 @@ use crate::model::{Analysis, PlannerInput, Spec};
 use crate::pmi::{Category, Reading};
 use crate::process::{self, Process};
 use haecceity::Part;
-use quiddity::dimensioning::{Datum, Input, Kind, Policy, Required};
+use quiddity::dimensioning::{Anchor, Datum, Input, Kind, Policy, Required};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 
 /// The largest inclination, in degrees, at which the planner treats a face as drafted rather
 /// than as a face of its own to locate: 5° for moulded and cast parts, whose faces carry draft;
@@ -110,6 +111,8 @@ pub(crate) fn input(a: &Analysis, spec: &Spec) -> Option<Result<Input, String>> 
     };
     let mut input = input.clone();
     input.policy.draft_angle_max_deg = policy(a, spec).draft_angle_max_deg;
+    #[cfg(test)]
+    tests::SEEN.with(|s| s.borrow_mut().push(input.policy.draft_angle_max_deg));
     // Datums are passed through unchanged when they carry no stated plane (as [`datums`]'
     // never do), so the Analysis's current PMI (an authored PMI model's, say) replaces them.
     input.datums = datums(a);
@@ -142,12 +145,9 @@ pub(crate) fn overall(input: &Input, required: &[Required]) -> [Option<f64>; 3] 
     out
 }
 
-/// draftwright's feature IDs by their faces, for naming what the planner supports. Used only
-/// by tests until a drawing names the planner's holes (#578's hole PRs).
-#[cfg(test)]
+/// draftwright's feature IDs by their faces, for naming what the planner supports.
 pub(crate) struct FeatureIds(std::collections::BTreeMap<Vec<usize>, String>);
 
-#[cfg(test)]
 impl FeatureIds {
     pub(crate) fn new(a: &Analysis) -> Self {
         Self(
@@ -167,10 +167,144 @@ impl FeatureIds {
     }
 }
 
+/// A hole's sizes as quiddity's plan states them, by draftwright's parameter names (the
+/// planner's roles: `bore.diameter`, `bore.depth`, `counterbore.depth`, `far_steps.0.diameter`,
+/// `mouth_chamfer.size`, …). A member of a pattern or of a group of identical holes has the
+/// sizes its owner states for all of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct HoleSizes {
+    pub(crate) sizes: BTreeMap<String, f64>,
+    /// The plan states no depth because the hole's bottom is unknown: its bore's extent is not
+    /// an established blind drilling depth (quiddity's rule; decided for #578).
+    pub(crate) unknown_bottom: bool,
+    /// The depths (roles) measured from a sloping entry face, from where the hole's axis meets
+    /// it (quiddity's rule for a tilted entry; decided for #578).
+    pub(crate) tilted: std::collections::BTreeSet<String>,
+    /// The direction the planner drills it, in the part's frame: its `mouth_chamfer` is at the
+    /// end this points in from, `far_mouth_chamfer` at the other.
+    pub(crate) direction: [f64; 3],
+}
+
+/// The sizes quiddity's plan states for each of *a*'s holes, by draftwright's feature ID, under
+/// *spec*'s process; *threaded* names the holes (draftwright's IDs) a thread owns, which the
+/// planner then gives the threaded drilling depth (`Input::threaded`). None when *a* has no
+/// planner input or quiddity refused to build one: the holes keep draftwright's own sizes.
+pub(crate) fn hole_sizes(
+    a: &Analysis,
+    spec: &Spec,
+    threaded: &std::collections::BTreeSet<&str>,
+) -> Option<BTreeMap<String, HoleSizes>> {
+    let mut input = input(a, spec)?.ok()?;
+    let ids = FeatureIds::new(a);
+    input.threaded = input
+        .holes
+        .iter()
+        .filter(|h| ids.of(&h.support).is_some_and(|id| threaded.contains(id)))
+        .map(|h| h.support.feature.clone())
+        .collect();
+    let (required, conveyed) = quiddity::dimensioning::plan(&input);
+    let stated: BTreeMap<&str, &Required> = required
+        .iter()
+        .filter(|r| matches!(r.kind, Kind::Size { .. }))
+        .map(|r| (r.id.as_str(), r))
+        .collect();
+    let by: BTreeMap<&str, &quiddity::dimensioning::Conveyed> =
+        conveyed.iter().map(|c| (c.id.as_str(), c)).collect();
+    // A size's nominal: its own requirement's, or the one requirement that conveys it (a
+    // pattern's or a group's size states each member's), followed to the size stated.
+    let nominal = |id: &str| {
+        let mut id = id;
+        for _ in 0..8 {
+            if let Some(r) = stated.get(id) {
+                return Some(r.nominal);
+            }
+            match by.get(id).map(|c| c.by.as_slice()) {
+                Some([one]) => id = one,
+                _ => return None,
+            }
+        }
+        None
+    };
+    let axis_point = |ends: &[quiddity::dimensioning::DepthEnd]| {
+        ends.first()
+            .is_some_and(|e| matches!(e.anchor, Anchor::AxisPoint { .. }))
+    };
+    let mut out = BTreeMap::new();
+    for h in &input.holes {
+        let Some(id) = ids.of(&h.support) else {
+            continue;
+        };
+        let prefix = format!("dim:{}/", h.support.feature);
+        let mut sizes = HoleSizes::default();
+        for size in stated.keys().copied().chain(by.keys().copied()) {
+            // A size's role; a location from the hole (`…/to/…`) is not one.
+            let Some(role) = size.strip_prefix(&prefix).filter(|r| !r.contains('/')) else {
+                continue;
+            };
+            if let Some(v) = nominal(size) {
+                sizes.sizes.insert(role.to_string(), v);
+            }
+        }
+        sizes.unknown_bottom = by
+            .get(format!("{prefix}bore.depth").as_str())
+            .is_some_and(|c| c.by.is_empty() && c.why.starts_with("bottom is unknown"));
+        sizes.tilted = h
+            .details
+            .iter()
+            .filter(|d| axis_point(&d.ends))
+            .map(|d| d.role.clone())
+            .chain(axis_point(&h.ends).then(|| "bore.depth".to_string()))
+            .collect();
+        let f = &input.frame;
+        sizes.direction = [0, 1, 2]
+            .map(|i| h.direction[0] * f.x[i] + h.direction[1] * f.y[i] + h.direction[2] * f.z[i]);
+        out.insert(id.to_string(), sizes);
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
+
+    thread_local! {
+        /// The draft limits the planner's inputs were given, in order.
+        pub(super) static SEEN: std::cell::RefCell<Vec<f64>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// A moulded Spec reaches the planner on the drawing's own path, through the dimension
+    /// inventory cached per Analysis: planned after a machined drawing of the same Analysis in
+    /// one retained session, its planner input has the 5° draft limit, and the machined drawing's
+    /// has none.
+    #[test]
+    fn a_moulded_spec_reaches_the_planner_when_drawing() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/pmi/step/bracket_positions.step.gz");
+        let (_, a) = crate::model::analyse_native(&path).unwrap();
+        let moulded = Spec {
+            process: Some(Process::Moulded),
+            ..Spec::default()
+        };
+        for (spec, deg, fresh) in [
+            (&Spec::default(), 0., true),
+            (&moulded, 5., true),
+            (&Spec::default(), 0., false),
+        ] {
+            SEEN.with(|s| s.borrow_mut().clear());
+            crate::planning::with_retained(&a, || crate::model::plan(&a, spec)).unwrap();
+            let seen = SEEN.with(|s| s.take());
+            assert!(
+                !fresh || !seen.is_empty(),
+                "{:?}: the planner was not asked",
+                spec.process
+            );
+            assert!(
+                seen.iter().all(|&d| d == deg),
+                "{:?}: {seen:?}",
+                spec.process
+            );
+        }
+    }
 
     #[test]
     fn only_moulded_and_cast_parts_allow_draft() {
