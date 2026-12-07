@@ -2152,6 +2152,10 @@ mod tests {
         assert_eq!(lines[0], row("B1", "⌀6 THRU ⌴ ⌀10 ↧ 4"));
         assert_eq!(lines[1], ["", "⌴ ⌀8 ↧ 2 FAR SIDE", "", "", ""]);
         assert!(continues(&lines[1]) && !continues(&lines[0]));
+        // A note after the far step's FAR SIDE stays with it on the continuation line (#596).
+        let noted = row_lines(&row("B3", "⌀6 THRU ⌴ ⌀10 ↧ 4 ⌴ ⌀8 ↧ 2 FAR SIDE C0.25"));
+        assert_eq!(noted[0], row("B3", "⌀6 THRU ⌴ ⌀10 ↧ 4"));
+        assert_eq!(noted[1], ["", "⌴ ⌀8 ↧ 2 FAR SIDE C0.25", "", "", ""]);
         // Nothing on the opening's side, or no far step: one line, unchanged.
         for cell in ["⌴ ⌀8 ↧ 2 FAR SIDE", "⌀6 THRU ⌴ ⌀10 ↧ 4"] {
             assert_eq!(row_lines(&row("B2", cell)), [row("B2", cell)]);
