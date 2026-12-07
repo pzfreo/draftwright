@@ -139,11 +139,16 @@ pub(super) fn shape_reason(part: &Part, doc: &RecognitionDocument) -> Option<Str
                         && radial <= diameter * 0.2
                         && (a[0] - at).abs().min((b[0] - at).abs()) <= super::DISTANCE
                         && planes.iter().any(|plane| {
-                            point(plane, "end").is_some_and(|p| {
-                                (p[0] - a[0]).abs().min((p[0] - b[0]).abs()) <= super::DISTANCE
-                                    && p[1] > 0.0
-                                    && p[1] < diameter / 2.0
-                            })
+                            // A plane shoulder's direction (rim to axis or axis to rim) is
+                            // quiddity's choice, so read its radial extent from both ends.
+                            let (Some(s), Some(e)) = (point(plane, "start"), point(plane, "end"))
+                            else {
+                                return false;
+                            };
+                            let rim = if e[1] >= s[1] { e } else { s };
+                            (rim[0] - a[0]).abs().min((rim[0] - b[0]).abs()) <= super::DISTANCE
+                                && rim[1] > 0.0
+                                && rim[1] < diameter / 2.0
                         })
                 };
                 if ends.iter().any(|end| matches(end, lo[0]))

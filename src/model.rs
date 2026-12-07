@@ -5588,12 +5588,12 @@ fn plan_recovered_once(analysis: &Analysis, spec: &Spec) -> Result<Plan, Invalid
     }
     let prepared = crate::modelled_threads::planning(analysis, spec);
     let mut plan = crate::dims::pmi_policy::planning(|| {
-        crate::auxiliary::retain_dimensioned(&prepared, spec, |intent| {
-            let mut plan = plan_recovered_inner(&prepared, intent)?;
+        crate::auxiliary::retain_dimensioned(&prepared, spec, |analysis, intent| {
+            let mut plan = plan_recovered_inner(analysis, intent)?;
             if intent.sheet.keep_layout == Some(true)
                 || !crate::sheet_policy::finishes_selection(intent)
             {
-                finish_selected(&prepared, &mut plan);
+                finish_selected(analysis, &mut plan);
             }
             Ok(plan)
         })
@@ -6964,8 +6964,8 @@ fn retain_edited_ink(analysis: &Analysis, spec: &Spec, plan: &mut Plan, recovere
 fn plan_once(analysis: &Analysis, spec: &Spec) -> Result<Plan, Invalid> {
     let prepared = crate::modelled_threads::planning(analysis, spec);
     let mut plan = crate::dims::pmi_policy::planning(|| {
-        crate::auxiliary::retain_dimensioned(&prepared, spec, |intent| {
-            plan_inner(&prepared, intent)
+        crate::auxiliary::retain_dimensioned(&prepared, spec, |analysis, intent| {
+            plan_inner(analysis, intent)
         })
     })?;
     crate::half_section::apply(&prepared, &mut plan);
