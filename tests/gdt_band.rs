@@ -69,6 +69,22 @@ fn reported<'a>(plan: &'a Plan, code: &str) -> Vec<&'a draftwright::dims::gdt::P
         .collect()
 }
 
+/// Whether a hole-table size cell is a far-step continuation line: it starts at a step symbol
+/// and carries FAR SIDE, with or without a note after it (#596).
+fn far_step_line(cell: &str) -> bool {
+    let terms: Vec<&str> = cell.split(' ').collect();
+    cell.starts_with('⌴') && terms.windows(2).any(|w| w == ["FAR", "SIDE"])
+}
+
+#[test]
+fn a_far_step_line_may_carry_a_note_after_far_side() {
+    assert!(far_step_line("⌴ ⌀100 ↧ 8 FAR SIDE"));
+    assert!(far_step_line("⌴ ⌀100 ↧ 8 FAR SIDE C0.25"));
+    for cell in ["⌀52 THRU ⌴ ⌀115 ↧ 23.49", "⌴ ⌀100 ↧ 8", "", "FAR SIDE"] {
+        assert!(!far_step_line(cell), "{cell}");
+    }
+}
+
 #[test]
 fn ctc02_gdt_stays_in_bands_on_sheet_and_clear_of_other_views() {
     let a = analysed("nist_ctc_02_asme1_ap242-e2");
@@ -97,7 +113,7 @@ fn ctc02_gdt_stays_in_bands_on_sheet_and_clear_of_other_views() {
                 // row above it.
                 if r[0].is_empty() {
                     assert!(r.iter().enumerate().all(|(c, t)| (c == 1) != t.is_empty()));
-                    assert!(r[1].ends_with("FAR SIDE"), "{r:?}");
+                    assert!(far_step_line(&r[1]), "{r:?}");
                     let above = read.last_mut().expect("a row above its continuation");
                     above[1] = format!("{} {}", above[1], r[1]);
                 } else {
