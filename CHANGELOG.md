@@ -12,14 +12,20 @@ All notable changes to draftwright are recorded here, in the style of
     and faces another equally good alignment maps elsewhere are reported `ambiguous` with their
     candidates. On a changed part, until quiddity publishes per-alternative feature maps for
     changed parts too (quiddity#547), they are told from quiddity's other motions: a feature or
-    face that another motion takes onto a different one of its kind is asked; where the motions
-    cannot tell, the report asks one question about the revision as a whole (`question`).
+    face that another motion takes at least as near a different one of its kind as the chosen
+    alignment takes it to its own match is asked; where the motions cannot tell, the report asks
+    one question about the revision as a whole (`question`). A tie is asked of every twin: an
+    entry whose match is another asked entry's candidate is asked too, with the candidates of
+    the whole set, so no new feature or face is carried as one entry's match while it is
+    another's undecided candidate.
     `plate_thickened`, which quiddity#427 now aligns at the identity, is not symmetric: its
     holes are carried as adapted (depth 10 → 12), not asked.
   - A through hole's automatic auxiliary view looks from whichever end lets the hole's location
     be stated: from the end quiddity presents first when that works (so drawings that work
     today do not change), else from the other end, before the view is given up. A through
-    hole's end is a gauge in quiddity until it publishes an entry end (quiddity#546).
+    hole's end is a gauge in quiddity until it publishes an entry end (quiddity#546). An
+    Analysis now records both ends of a through hole (`edge_ink.bore_ends`), so the Analysis
+    JSON and its hash change for parts with inclined through holes; drawings do not.
   - The catalogue rule that buys a short dowel reads each end shoulder's radial extent from
     both of its ends, whichever way quiddity runs the segment (quiddity#545).
 

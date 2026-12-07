@@ -217,6 +217,58 @@ fn a_symmetric_part_saved_turned_asks_which_twin_is_which() {
 }
 
 #[test]
+fn a_tie_is_asked_of_every_twin() {
+    // One hole moved (x = 65 → 70): the identity keeps the other hole, the half turn keeps
+    // none better, so the twins are a tie. The unmoved hole is asked too, not carried to the
+    // new hole that is also its moved twin's candidate.
+    let r = revised("symmetric_hole_moved", spec(json!({})));
+    assert!(r.correspondence.alignment.symmetric);
+    // quiddity carried the unmoved hole and asked nothing: only closing the tie asks it.
+    let holes = |class| {
+        r.correspondence
+            .features
+            .iter()
+            .filter(|e| e.class == class && e.old.starts_with("holes/"))
+            .count()
+    };
+    assert_eq!(holes(quiddity::correspondence::Class::Carried), 1);
+    assert_eq!(holes(quiddity::correspondence::Class::Ambiguous), 0);
+    let holes: Vec<_> = r
+        .report
+        .features
+        .iter()
+        .filter(|f| f.kind == "hole" && f.old.is_some())
+        .collect();
+    assert_eq!(holes.len(), 2, "{:?}", r.report.features);
+    for f in &holes {
+        assert_eq!(f.class, "ambiguous", "{f:?}");
+    }
+    // Each one's candidates include the other's.
+    for f in &holes {
+        for g in &holes {
+            for c in &g.candidates {
+                assert!(f.candidates.contains(c), "{f:?} lacks {c} of {g:?}");
+            }
+        }
+    }
+    // No new hole is carried as a match while it is another entry's candidate.
+    let candidates: Vec<&String> = r
+        .report
+        .features
+        .iter()
+        .flat_map(|f| &f.candidates)
+        .collect();
+    for f in &r.report.features {
+        if f.class == "adapted"
+            && let Some(n) = &f.new
+        {
+            assert!(!candidates.contains(&n), "{n} carried and asked");
+        }
+    }
+    assert_eq!(r.report.verdict, "decide");
+}
+
+#[test]
 fn a_thickened_plate_carries_its_holes_deepened() {
     // quiddity#427 aligns plate_thickened at the identity, and the plate is not symmetric (its
     // holes are not placed symmetrically), so nothing is a tie: each hole is adapted, only

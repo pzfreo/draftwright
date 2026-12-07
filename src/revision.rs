@@ -387,7 +387,8 @@ fn edges(
 /// parts too (quiddity#547), an entry is tied when an alternative motion takes it at least as near
 /// another new entry of its kind as the chosen alignment takes it to its own match. Where the
 /// motions cannot tell (the alignment is symmetric but lists no other motion, or an entry has no
-/// placement), the revision as a whole is asked, once ([`Ties::question`]).
+/// placement), the revision as a whole is asked, once ([`Ties::question`]). Ties are closed both
+/// ways ([`close`]): an entry bound to another's candidate is asked with it.
 #[derive(Default)]
 struct Ties {
     features: BTreeMap<String, Vec<String>>,
@@ -406,6 +407,19 @@ impl Ties {
         } else if corr.verdict == qc::Verdict::Changed {
             ties.read_motions(corr, old, new);
         }
+        let features: BTreeMap<String, String> = corr
+            .features
+            .iter()
+            .filter_map(|e| Some((e.old.clone(), e.new.clone()?)))
+            .collect();
+        close(&mut ties.features, &features);
+        let faces: BTreeMap<usize, usize> = corr
+            .face_map()
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, n)| Some((i, n?)))
+            .collect();
+        close(&mut ties.faces, &faces);
         ties
     }
 
@@ -517,6 +531,36 @@ impl Ties {
             ) {
                 self.faces.insert(e.old, candidates);
             }
+        }
+    }
+}
+
+/// Close the ties both ways: where an asked entry's candidates include the new item another old
+/// entry is bound to, that entry is asked too, with its own match first and every candidate of
+/// the ties it meets, until nothing changes. A set of twins is asked as a whole, so no new item
+/// is carried as one entry's match while it is another's undecided candidate.
+fn close<K: Ord + Clone, V: Ord + Clone>(tied: &mut BTreeMap<K, Vec<V>>, chosen: &BTreeMap<K, V>) {
+    loop {
+        let mut changed = false;
+        let asked: Vec<(K, Vec<V>)> = tied.iter().map(|(k, c)| (k.clone(), c.clone())).collect();
+        for (_, candidates) in &asked {
+            for (other, now) in chosen {
+                if !candidates.contains(now) {
+                    continue;
+                }
+                let entry = tied
+                    .entry(other.clone())
+                    .or_insert_with(|| vec![now.clone()]);
+                for c in candidates {
+                    if !entry.contains(c) {
+                        entry.push(c.clone());
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if !changed {
+            return;
         }
     }
 }
