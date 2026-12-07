@@ -100,6 +100,24 @@ pub enum FaceGroup {
     Unexplained,
 }
 
+/// quiddity's dimensioning planner's input ([`quiddity::dimensioning::Input`]), with what it
+/// was built from, so that an input another quiddity or another recognition made is refused
+/// rather than planned ([`crate::dims::quiddity_plan::stale`]).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlannerInput {
+    /// The quiddity that built it, `quiddity <version>`.
+    pub producer: String,
+    /// The recognition it was built from: a SHA-256 of the Analysis's file, part and quiddity
+    /// fingerprints.
+    pub recognition: String,
+    /// The input; absent when quiddity refused to build it (`refused` says why).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<quiddity::dimensioning::Input>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
+}
+
 fn single_part_keys(keys: &BTreeMap<String, usize>) -> bool {
     keys.len() <= 1
 }
@@ -148,6 +166,12 @@ pub struct Analysis {
     /// through when it is opened on another file ([`Spec::fingerprints`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fingerprints: Option<quiddity::Fingerprints>,
+    /// quiddity's dimensioning planner's input for the part (#578), built once from the
+    /// recognition that gave [`Analysis::fingerprints`]: what the plan's overall sizes come
+    /// from. Absent when the features did not come from Rust quiddity's recognition
+    /// (`--features`, `--no-features`) and in analyses made before it was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planner_input: Option<PlannerInput>,
     #[serde(default)]
     pub features: Vec<Feature>,
     /// Exact trimmed-surface attachment points for recognised blends, in the part frame.
@@ -2193,6 +2217,7 @@ pub(crate) fn analyse_pack_assembly(
         face_accounting: None,
         recognition: None,
         fingerprints: None,
+        planner_input: None,
         features: Vec::new(),
         blend_sites: BTreeMap::new(),
         radius_arcs: BTreeMap::new(),
@@ -2320,6 +2345,7 @@ fn analyse_read_part(
             .collect(),
         recognition: None,
         fingerprints: None,
+        planner_input: None,
         features: Vec::new(),
         blend_sites: BTreeMap::new(),
         radius_arcs: BTreeMap::new(),
@@ -2431,6 +2457,8 @@ pub fn recognise(part: &Part, analysis: &mut Analysis, json: &str) -> Result<(),
     analysis.radius_arcs = crate::radius::evidence(part, &features);
     analysis.profile_arcs = crate::arc::evidence(part, &features);
     analysis.features = features;
+    // The planner's input is Rust quiddity's; these features are not from it.
+    analysis.planner_input = None;
     dimension_geometry::memberships(analysis);
     let (bore_ends, boss_profiles) = crate::auxiliary::evidence(part, analysis);
     if let Some(ink) = &mut analysis.edge_ink {
@@ -2477,12 +2505,23 @@ pub fn analyse_native_part(
 /// ([`recognise_document`]).
 pub fn recognise_native(part: &Part, analysis: &mut Analysis) -> Result<(), String> {
     let recognition = quiddity::correspondence::recognise(part);
-    recognise_document(
-        part,
-        analysis,
-        &quiddity::recognition::document(&recognition, part.faces.len()),
-    )?;
+    let doc = quiddity::recognition::document(&recognition, part.faces.len());
+    recognised(part, analysis, recognition, &doc)
+}
+
+/// Takes *analysis*'s features from *doc* ([`recognise_document`]), and its fingerprints and
+/// dimensioning planner input from *recognition*, the recognition *doc* documents: the one
+/// place a native recognition is set, so the three always come from one recognition.
+pub(crate) fn recognised(
+    part: &Part,
+    analysis: &mut Analysis,
+    recognition: quiddity::correspondence::Recognition,
+    doc: &quiddity::recognition::RecognitionDocument,
+) -> Result<(), String> {
+    recognise_document(part, analysis, doc)?;
+    let planner_input = crate::dims::quiddity_plan::build(part, analysis, &recognition);
     analysis.fingerprints = Some(recognition.fingerprints);
+    analysis.planner_input = Some(planner_input);
     Ok(())
 }
 
@@ -2580,6 +2619,8 @@ pub fn recognise_document(
     analysis.radius_arcs = crate::radius::evidence(part, &features);
     analysis.profile_arcs = crate::arc::evidence(part, &features);
     analysis.features = features;
+    // Built from the recognition, not the document: [`recognised`] sets it after this.
+    analysis.planner_input = None;
     dimension_geometry::memberships(analysis);
     let (bore_ends, boss_profiles) = crate::auxiliary::evidence(part, analysis);
     if let Some(ink) = &mut analysis.edge_ink {
@@ -7069,6 +7110,10 @@ fn plan_with_presentation(
             ),
             &ANALYSIS_SCHEMAS,
         ));
+    }
+    // A planner input another quiddity or another recognition made is refused, never planned.
+    if let Some(why) = crate::dims::quiddity_plan::stale(analysis) {
+        return Err(invalid(why, &[]));
     }
     let spec = &crate::recognition_corrections::bind(analysis, migrate(spec, analysis)?)?;
     if spec.sheet.preferred_max_sheets == Some(0) {

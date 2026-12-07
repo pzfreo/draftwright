@@ -6,6 +6,13 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- The overall sizes (width, depth, height) of a part that is not turned whole come from
+  quiddity's dimensioning planner (#578, the second step of its adoption). A native Analysis
+  carries the planner's input (`planner_input`), built once from the recognition its features
+  come from; `plan` refuses an Analysis whose input another quiddity or another recognition made
+  (analyse again). Drawings are unchanged: where the planner states no overall extent on an
+  axis, or another value, the envelope's is kept for now.
+
 - A hole-table row whose hole has far-side steps breaks onto a second line before the first far
   step ("⌀52 THRU ⌴ ⌀115 ↧ 23.49", then "⌴ ⌀100 ↧ 8 FAR SIDE"); the text itself is unchanged, and
   a table split into side-by-side blocks keeps each row with its second line (#586). Where a

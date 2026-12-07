@@ -32,12 +32,13 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
         return (Vec::new(), Vec::new());
     }
     let [lo, hi] = cx.analysis.envelope;
+    let planned = planned(cx);
     let mut out = Vec::new();
     for (k, name) in NAMES.iter().enumerate() {
-        let v = hi[k] - lo[k];
-        if v <= 1e-6 {
+        if hi[k] - lo[k] <= 1e-6 {
             continue;
         }
+        let v = value(planned, k, hi[k] - lo[k]);
         let views = profile_views(k);
         out.push(Want { units: cx.spec.units,
             id: want_id("envelope", &format!("{name}.length")),
@@ -65,4 +66,25 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
         });
     }
     (out, Vec::new())
+}
+
+/// The overall extents quiddity's plan states, by axis ([`super::quiddity_plan::overall`]);
+/// None when the Analysis has no planner input (its features are not Rust quiddity's, or it
+/// predates the input) or quiddity refused to build one. A stale input never gets here: the
+/// plan is refused first ([`super::quiddity_plan::stale`]).
+fn planned(cx: &Context) -> Option<[Option<f64>; 3]> {
+    let input = super::quiddity_plan::input(cx.analysis, cx.spec)?.ok()?;
+    let (required, _) = quiddity::dimensioning::plan(&input);
+    Some(super::quiddity_plan::overall(&input, &required))
+}
+
+/// The overall extent along axis *k*: the plan's, when it states one equal to the part's box
+/// *boxed*. Otherwise the box's, so that no drawing changes in this step of #578 — a plan
+/// with no overall extent on an axis the box has one along, or with another value, is a
+/// question for quiddity (none occurs on the corpus and fixtures this was adopted on).
+fn value(planned: Option<[Option<f64>; 3]>, k: usize, boxed: f64) -> f64 {
+    match planned.and_then(|p| p[k]) {
+        Some(v) if (v - boxed).abs() <= 1e-6 * boxed.max(1.) => v,
+        _ => boxed,
+    }
 }
