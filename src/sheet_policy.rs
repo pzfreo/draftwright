@@ -1469,13 +1469,7 @@ fn no_new_problems(plan: &Plan, other: &Plan) -> bool {
     let before = count(other);
     count(plan).into_iter().all(|(code, n)| {
         let accepted = before.get(code).copied().unwrap_or(0);
-        n <= accepted
-            || accepted > 0
-                && plan
-                    .problems
-                    .iter()
-                    .filter(|q| q.code == code)
-                    .all(|q| tidy(q))
+        n <= accepted || (accepted > 0 && plan.problems.iter().filter(|q| q.code == code).all(tidy))
     })
 }
 
