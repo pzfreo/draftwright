@@ -498,8 +498,9 @@ dependencies = [
 
 [[package]]
 name = "haecceity"
-version = "0.7.1-rc.1"
-source = "git+https://github.com/pzfreo/quiddity?rev=7dfaa4abe2a77a48d012ff011e7d29dd64c494f1#7dfaa4abe2a77a48d012ff011e7d29dd64c494f1"
+version = "0.7.1-rc.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4d5042defbba69f32352e04d07e36ed40273e956a6e5e43a4323a6a5834e6e1f"
 dependencies = [
  "flate2",
  "i_overlay",
@@ -960,8 +961,9 @@ dependencies = [
 
 [[package]]
 name = "quiddity"
-version = "0.7.1-rc.1"
-source = "git+https://github.com/pzfreo/quiddity?rev=7dfaa4abe2a77a48d012ff011e7d29dd64c494f1#7dfaa4abe2a77a48d012ff011e7d29dd64c494f1"
+version = "0.7.1-rc.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a57db0744d02536de291ee9e289f8ca8398b483392a28d32522fd77e0aa7c39f"
 dependencies = [
  "flate2",
  "haecceity",

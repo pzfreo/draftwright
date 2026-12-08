@@ -6,7 +6,7 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
-- Following quiddity's recognition changes (pinned at quiddity main, 0.7.1-rc.1):
+- Following quiddity's recognition changes (quiddity 0.7.1-rc.2):
   - A revision of a symmetric part asks which twin is which instead of carrying the twin the
     alignment happened to choose. On a part saved turned and otherwise unchanged, the features
     and faces another equally good alignment maps elsewhere are reported `ambiguous` with their
