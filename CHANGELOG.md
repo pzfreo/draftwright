@@ -27,7 +27,7 @@ All notable changes to draftwright are recorded here, in the style of
   (analyse again). Drawings are unchanged: where the planner states no overall extent on an
   axis, or another value, the envelope's is kept for now.
 
-- Following quiddity's recognition changes (pinned at quiddity main, 0.7.1-rc.1):
+- Following quiddity's recognition changes (quiddity 0.7.1-rc.2):
   - A revision of a symmetric part asks which twin is which instead of carrying the twin the
     alignment happened to choose. On a part saved turned and otherwise unchanged, the features
     and faces another equally good alignment maps elsewhere are reported `ambiguous` with their
@@ -50,7 +50,6 @@ All notable changes to draftwright are recorded here, in the style of
   - The catalogue rule that buys a short dowel reads each end shoulder's radial extent from
     both of its ends, whichever way quiddity runs the segment (quiddity#545).
 
-||||||| 77507243
 - A drawing whose views were narrowed onto smaller paper is no longer refused for carrying one
   more tidy readability warning of a kind the wider drawing already reports, such as a leader
   along a centre line; a hard finding, a loss or a warning the wider drawing does not report
