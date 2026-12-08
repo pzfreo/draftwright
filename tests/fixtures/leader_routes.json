@@ -2755,29 +2755,29 @@
         "head_extension": 0,
         "hidden": 2,
         "label": [
-          -34.58627499663652,
-          55.05951375072698,
-          -24.548274996636515,
-          57.225513750726975
+          -13.23549151781532,
+          59.01850757346136,
+          -3.1974915178153225,
+          61.18450757346136
         ],
         "label_outline": false,
-        "length": 31.69627939985284,
+        "length": 35.78373953383753,
         "route": [
           [
-            -20.548274996636515,
-            27.44923435087415
+            -20.7788259991939,
+            27.51281601601724
           ],
           [
-            -20.548274996636515,
-            56.14551375072699
+            -17.235491517815326,
+            60.104507573461376
           ],
           [
-            -20.548274996636515,
-            56.14551375072699
+            -17.235491517815326,
+            60.104507573461376
           ],
           [
-            -23.548274996636515,
-            56.14551375072699
+            -14.23549151781532,
+            60.104507573461376
           ]
         ],
         "run": 0.0,
@@ -2893,31 +2893,31 @@
         "cutting_plane": 0,
         "elbow_outline": false,
         "head_extension": 0,
-        "hidden": 3,
+        "hidden": 4,
         "label": [
-          52.120227329119075,
-          32.07264731445298,
-          73.84022732911905,
-          34.32264731445298
+          53.370227329119075,
+          31.57264731445298,
+          60.41122732911907,
+          33.82264731445298
         ],
         "label_outline": false,
-        "length": 8.403390312276867,
+        "length": 9.548172719150848,
         "route": [
           [
-            44.08052237127795,
-            28.88214335099164
+            44.05906499154236,
+            28.91248797263208
           ],
           [
-            50.370227329119075,
-            33.242647314452995
+            49.370227329119075,
+            32.742647314452995
           ],
           [
-            50.370227329119075,
-            33.242647314452995
+            49.370227329119075,
+            32.742647314452995
           ],
           [
-            51.120227329119075,
-            33.242647314452995
+            52.370227329119075,
+            32.742647314452995
           ]
         ],
         "run": 0.0,
@@ -6176,29 +6176,29 @@
         "head_extension": 0,
         "hidden": 0,
         "label": [
-          -42.995,
-          20.08,
-          -23.0,
-          22.299999999999997
+          25.75,
+          11.079999999999998,
+          34.55199999999999,
+          13.293999999999997
         ],
         "label_outline": false,
-        "length": 17.960719932006008,
+        "length": 21.312413434736982,
         "route": [
           [
-            -4.208269819751486,
-            18.844108680435497
+            4.096968627375816,
+            17.11980175796529
           ],
           [
-            -21.25,
-            21.25
+            21.75,
+            12.25
           ],
           [
-            -21.25,
-            21.25
+            21.75,
+            12.25
           ],
           [
-            -22.0,
-            21.25
+            24.75,
+            12.25
           ]
         ],
         "run": 0.0,
@@ -6344,6 +6344,9 @@
     "string_post": "031db84450bbe22a9465056ced4b88cda5b05478"
   },
   "known": {
-    "nist_ctc_02_asme1_rc/d:f:fillet:f215/fillet.radius": "#586: CTC-02 is back on A2 with far steps drawn; this leader's label still touches the outline (label_outline false->true)"
+    "nist_ctc_02_asme1_rc/d:f:fillet:f215/fillet.radius": "#586: CTC-02 is back on A2 with far steps drawn; this leader's label still touches the outline (label_outline false->true)",
+    "cgb241/d:f:cylindrical_profile:f8/cylindrical_profile.radius": "#578 hole sizes: shorter labels move the leader search to another candidate (length 31.696 -> 35.784 mm); accepted as known (#604, Paul 7 Dec); restore the earlier route when #604 is fixed",
+    "cgb241/d:f:hole:f5/bore.diameter": "#578 hole sizes: shorter labels move the leader search to another candidate (hidden 3 -> 4); accepted as known (#604, Paul 7 Dec); restore the earlier route when #604 is fixed",
+    "string_post/d:f:hole:f5/bore.diameter": "#578 hole sizes: shorter labels move the leader search to another candidate (length 17.961 -> 21.312 mm); accepted as known (#604, Paul 7 Dec); restore the earlier route when #604 is fixed"
   }
 }
