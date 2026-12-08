@@ -1451,8 +1451,9 @@ fn keeps_narrowed(narrowed: &Plan, selected: &Plan) -> bool {
 /// Whether *plan* reports no problem more often than *other* does. A readability warning of the
 /// tidy tier whose code *other* already reports is the kind of warning *other* was accepted
 /// with, so it does not count: one more leader along a centre line must not cost a narrowed
-/// drawing its smaller paper. Hard findings, losses and any code *other* does not report still
-/// count.
+/// drawing its smaller paper. Hard findings, the layout failures of [`FAILING_CODES`] (which
+/// include losses and undrawn views), and any code *other* does not report still count per
+/// code, as before.
 fn no_new_problems(plan: &Plan, other: &Plan) -> bool {
     fn count(p: &Plan) -> std::collections::BTreeMap<&str, usize> {
         p.problems.iter().fold(Default::default(), |mut n, q| {
@@ -1465,6 +1466,8 @@ fn no_new_problems(plan: &Plan, other: &Plan) -> bool {
         q.severity == "warning"
             && labels.impact == crate::finding::Impact::Readability
             && labels.tier == crate::finding::Tier::Tidy
+            && !model::hard_layout(q)
+            && !FAILING_CODES.contains(&q.code.as_str())
     };
     let before = count(other);
     count(plan).into_iter().all(|(code, n)| {
@@ -3853,6 +3856,28 @@ mod tests {
         // The same warnings, or one more of a kind the base already reports, keep the drawing.
         assert!(keeps_narrowed(&with(vec![]), &base));
         assert!(keeps_narrowed(&with(vec![along()]), &base));
+        // A hard finding of the readability class cannot be traded for another hard finding:
+        // the base's overlap gone and a second `page_fit_uncertain` keeps the hard total equal,
+        // and still refuses the narrowed drawing.
+        let mut hard_base = base.clone();
+        hard_base
+            .problems
+            .push(problem("page_fit_uncertain", "warning"));
+        hard_base
+            .problems
+            .push(problem("annotation_overlap", "warning"));
+        let mut traded = base.clone();
+        traded
+            .problems
+            .push(problem("page_fit_uncertain", "warning"));
+        traded
+            .problems
+            .push(problem("page_fit_uncertain", "warning"));
+        assert_eq!(
+            model::findings(&traded).hard,
+            model::findings(&hard_base).hard
+        );
+        assert!(!keeps_narrowed(&traded, &hard_base));
         // A hard finding, a second loss or a warning the base never reported refuse it.
         for extra in [
             problem("annotation_ink_overlap", "warning"),
