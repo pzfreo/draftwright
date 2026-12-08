@@ -13,8 +13,7 @@ All notable changes to draftwright are recorded here, in the style of
   - a blind hole whose bottom recognition did not establish states no depth (`⌀22`, was
     `⌀22 ↧ 85.95`) and is reported as a warning (`hole_bottom_unknown`);
   - a step's depth on a sloping entry face is measured from where the hole's axis meets the
-    face: NIST CTC-02's counterbore 23.49 → 21.485, its far steps 21.92/29.92 → 19.913/27.913.
-    The AP242 CTC-02 drawing moves from A2 to A0 at 1:5 as a result;
+    face: NIST CTC-02's counterbore 23.49 → 21.485, its far steps 21.92/29.92 → 19.913/27.913;
   - the planner's depths replace draftwright's where they differ: cadgenbench 217's ⌀5 holes
     ↧ 8.005 → ↧ 8 (the bore to its chamfer's mouth), NIST STC-10's counterbores ↧ 1.8 → ↧ 2
     (to the floor plane through its round).
@@ -50,6 +49,12 @@ All notable changes to draftwright are recorded here, in the style of
     JSON and its hash change for parts with inclined through holes; drawings do not.
   - The catalogue rule that buys a short dowel reads each end shoulder's radial extent from
     both of its ends, whichever way quiddity runs the segment (quiddity#545).
+
+||||||| 77507243
+- A drawing whose views were narrowed onto smaller paper is no longer refused for carrying one
+  more tidy readability warning of a kind the wider drawing already reports, such as a leader
+  along a centre line; a hard finding, a loss or a warning the wider drawing does not report
+  still refuses it (#586).
 
 - A hole-table row whose hole has far-side steps breaks onto a second line before the first far
   step ("⌀52 THRU ⌴ ⌀115 ↧ 23.49", then "⌴ ⌀100 ↧ 8 FAR SIDE"); the text itself is unchanged, and

@@ -2718,7 +2718,7 @@ const HARD_LAYOUT: [&str; 9] = [
 const RADIUS_DEFAULT_WITHDRAWN: &str =
     "cannot assert a blanket radius while an exception is undrawn.";
 
-fn hard_layout(p: &Problem) -> bool {
+pub(crate) fn hard_layout(p: &Problem) -> bool {
     p.severity != "info"
         && !p.message.ends_with(RADIUS_DEFAULT_WITHDRAWN)
         && (HARD_LAYOUT.contains(&p.code.as_str()) || crate::auxiliary::automatic_unplaceable(p))
