@@ -381,7 +381,9 @@ pub fn groups(analysis: &Analysis) -> Vec<HoleGroup> {
         .filter_map(|(_, h)| h.ok())
         .collect();
     // The sizes the callouts state as quiddity's plan states them, and the far steps only it
-    // finds ([`planned_holes`]).
+    // finds ([`planned_holes`]). No Spec here: the planner takes the draft limit from the
+    // Analysis's own process, so a caller checking against a Spec's process passes the effective
+    // Analysis ([`crate::spec_gdt::effective`] carries the Spec's process into it).
     let stated = planned_holes::stated(analysis, &holes.iter().collect::<Vec<_>>(), None);
     let holes: Vec<Hole> = holes
         .into_iter()
