@@ -29,6 +29,11 @@ All notable changes to draftwright are recorded here, in the style of
   - The catalogue rule that buys a short dowel reads each end shoulder's radial extent from
     both of its ends, whichever way quiddity runs the segment (quiddity#545).
 
+- A drawing whose views were narrowed onto smaller paper is no longer refused for carrying one
+  more tidy readability warning of a kind the wider drawing already reports, such as a leader
+  along a centre line; a hard finding, a loss or a warning the wider drawing does not report
+  still refuses it (#586).
+
 - A hole-table row whose hole has far-side steps breaks onto a second line before the first far
   step ("⌀52 THRU ⌴ ⌀115 ↧ 23.49", then "⌴ ⌀100 ↧ 8 FAR SIDE"); the text itself is unchanged, and
   a table split into side-by-side blocks keeps each row with its second line (#586). Where a
