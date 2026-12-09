@@ -924,7 +924,8 @@ mod tests {
                 lo[1]
             );
             assert!(
-                w.basis.contains("measured from the part's back face"),
+                w.basis.contains("from the part's back face")
+                    && !w.basis.contains("from the part's front face"),
                 "{}",
                 w.basis
             );

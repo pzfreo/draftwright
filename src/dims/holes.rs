@@ -1678,13 +1678,29 @@ pub(super) fn planned_origins(
                 });
                 return false;
             }
+            // The families' bases name the box side they measured from ("from the part's front
+            // face", a step's "from the part's box"): name the origin it is measured from now.
+            let side = if (a[k] - lo[k]).abs() <= 1e-6 { LOW[k] } else { HIGH[k] };
+            let stale = [
+                format!("from the part's {side} face"),
+                "from the part's box".to_string(),
+            ];
+            let from = format!("from {}", origin.named);
+            match stale.iter().find(|s| w.basis.contains(s.as_str())) {
+                Some(s) => {
+                    w.basis = w.basis.replacen(s.as_str(), &from, 1);
+                    w.basis += "; the origin of the holes' locations";
+                }
+                None => {
+                    w.basis += &format!("; measured {from}, the origin of the holes' locations");
+                }
+            }
             a[k] = origin.at;
             w.value = d;
             w.terms = vec![fmt(d)];
             for m in &mut w.measurements {
                 m.value = d;
             }
-            w.basis += &format!("; measured from {}, the origin of the holes' locations", origin.named);
             true
         });
     }
