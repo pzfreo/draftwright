@@ -1594,14 +1594,14 @@ fn round_whole(analysis: &Analysis, view: usize, k: usize, axis: P3) -> bool {
 /// its origins.
 pub(super) fn round_origins(analysis: &Analysis, spec: &crate::model::Spec, wants: &mut Vec<Want>) {
     let fmt = |v| crate::dims::fmt_in(v, spec.units);
-    // Where quiddity's plan locates the holes, their origins are its (decided for #578: a
-    // curved end's tangent, the other end), and it conveys a location on the round outline's
-    // axis ([`wants`]).
-    if super::pmi_policy::controls_origins(analysis)
-        || super::quiddity_plan::input(analysis, spec).is_some_and(|i| i.is_ok())
-    {
+    if super::pmi_policy::controls_origins(analysis) {
         return;
     }
+    // Where quiddity's plan locates the holes along an axis, their origins are its (decided for
+    // #578: a curved end's tangent, the other end), and it conveys a location on the round
+    // outline's axis ([`wants`]). Along an axis it does not (its frame is not the part's),
+    // draftwright's are kept.
+    let planned = super::quiddity_plan::hole_locations(analysis, spec);
     let lo = analysis.envelope[0];
     let feature = |m: &Measurement, kinds: &[&str]| {
         analysis
@@ -1637,7 +1637,9 @@ pub(super) fn round_origins(analysis: &Analysis, spec: &crate::model::Spec, want
         }
     }
     for (view, k) in axes {
-        if spec.origin.contains_key(AXES[k]) {
+        if spec.origin.contains_key(AXES[k])
+            || planned.as_ref().is_some_and(|l| l.origins[k].is_some())
+        {
             continue;
         }
         let Some((owner, axis)) = round_origin(analysis, view, k) else {
