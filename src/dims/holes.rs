@@ -1591,23 +1591,20 @@ fn round_whole(analysis: &Analysis, view: usize, k: usize, axis: P3) -> bool {
     (reach[0] - lo[k]).abs() < 1e-4 && (reach[1] - hi[k]).abs() < 1e-4
 }
 
-/// The source (`Binding::source_sha256`) of NIST CTC-04 (rd), whose step levels in z keep
-/// draftwright's own origin, the bottom face, while its holes in z are located from the top face
-/// as the plan states: a known mixed z origin, for this one part. With its levels measured from
-/// the top, the leader search leaves hole pattern f5's ⌀ H7 callout on the plan view's y location
-/// stack (`crowded_h7_hole_label_clears_the_dimension_stack`), and keeping every label clear of
-/// linear strokes in that search moved other drawings to other sheets and scales
-/// (assembly_plate_pin, CTC-02 e2). #578's step 5 (PR 5) adopts the plan's levels and reverts
-/// this.
-const MIXED_Z_LEVELS: &str = "cdb59a085a3364941b881f96b511265a7cb5f6e94180c4426bdc3025481f405a";
-
 /// Restate the locations of draftwright's own families (slots, notches, grooves, bosses,
 /// recesses, step levels) on each axis where quiddity's plan locates the holes, from the plan's
 /// origin there, so that one axis has one origin (decided for #578: length origins are the
 /// planner's). Only locations from a box side move; those from another feature stay.
 /// Datum-controlled parts, Spec origins and a turned part's axial axis keep theirs
-/// ([`super::pmi_policy`], [`super::turned::axial_datum`]). NIST CTC-04 (rd)'s step levels are
-/// the one exception ([`MIXED_Z_LEVELS`]).
+/// ([`super::pmi_policy`], [`super::turned::axial_datum`]).
+///
+/// Step levels in z (`step_height.*`, `step_position.*`) keep draftwright's origin until #578's
+/// step 5 adopts the plan's levels, so a part whose holes the plan locates in z from another face
+/// has two z origins until then. Measured from the planned top face, NIST CTC-04 (rd)'s levels
+/// leave hole pattern f5's ⌀ H7 callout on the plan view's y location stack
+/// (`crowded_h7_hole_label_clears_the_dimension_stack`), and keeping every label clear of linear
+/// strokes in the leader search instead moved other drawings to other sheets and scales
+/// (assembly_plate_pin, CTC-02 e2). Step 5 (PR 5) reverts this.
 pub(super) fn planned_origins(
     analysis: &Analysis,
     spec: &crate::model::Spec,
@@ -1632,7 +1629,6 @@ pub(super) fn planned_origins(
     let hole = |m: &Measurement| {
         m.feature.starts_with("f:hole:") || m.feature.starts_with("f:hole_pattern:")
     };
-    let mixed_levels = analysis.binding.source_sha256 == MIXED_Z_LEVELS;
     let level = |m: &Measurement| {
         m.parameter.starts_with("step_height.") || m.parameter.starts_with("step_position.")
     };
@@ -1652,7 +1648,7 @@ pub(super) fn planned_origins(
                 || w.measurements.is_empty()
                 || !w.measurements.iter().all(|m| role(&m.parameter))
                 || w.measurements.iter().any(hole)
-                || (mixed_levels && k == 2 && w.measurements.iter().all(level))
+                || (k == 2 && w.measurements.iter().all(level))
                 // Within quiddity's resolution of the origin, the station is on the same face.
                 || (a[k] - origin.at).abs() < ON_PLANE
                 || ((a[k] - lo[k]).abs() > 1e-6 && (a[k] - hi[k]).abs() > 1e-6)

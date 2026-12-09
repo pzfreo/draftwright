@@ -894,8 +894,8 @@ mod tests {
     /// One origin per axis (decided for #578: length origins are the planner's): where the plan
     /// locates cadgenbench 245's holes in y from its back face, the slots' locations in y, which
     /// draftwright measured from the front tangent, are measured from the back face too. NIST
-    /// CTC-04 (rd) is the one known exception: its holes in z move to the top face, while its six
-    /// step levels stay on the bottom face (`holes::MIXED_Z_LEVELS`, reverted in #578's step 5).
+    /// CTC-04 (rd)'s holes in z move to the top face, while its six step levels stay on the
+    /// bottom face: levels in z keep draftwright's origin until #578's step 5 (`planned_origins`).
     #[test]
     fn draftwright_families_follow_the_planned_origin_of_their_axis() {
         let Some(corpus) = corpus() else { return };
