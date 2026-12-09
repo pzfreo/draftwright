@@ -1128,6 +1128,7 @@ fn wants_uncached(
     if cx.turned.is_none() {
         holes::round_origins(analysis, spec, &mut out);
     }
+    holes::planned_origins(analysis, spec, &mut out, &mut problems);
     flats::share_locations(&cx, &mut out);
     // A planner may dimension some records of a kind it does not claim (the section recesses
     // that are blind slots): those are not reported.
@@ -1334,6 +1335,7 @@ fn restate(analysis: &Analysis, spec: &Spec, wants: &mut Vec<Want>, problems: &m
         }
     }
     // The origins' own problems are reported with the default wants.
+    holes::planned_origins(analysis, spec, &mut own, &mut Vec::new());
     let _ = pmi_policy::origins(analysis, spec, &mut own);
     pmi_policy::drop_on_origin(analysis, spec, &mut own);
     wants.extend(own);

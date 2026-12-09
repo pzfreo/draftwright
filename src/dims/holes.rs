@@ -1587,6 +1587,89 @@ fn round_whole(analysis: &Analysis, view: usize, k: usize, axis: P3) -> bool {
     (reach[0] - lo[k]).abs() < 1e-4 && (reach[1] - hi[k]).abs() < 1e-4
 }
 
+/// Restate the locations of draftwright's own families (slots, notches, grooves, bosses,
+/// recesses, step levels) on each axis where quiddity's plan locates the holes, from the plan's
+/// origin there, so that one axis has one origin (decided for #578: length origins are the
+/// planner's). Only locations from a box side move; those from another feature stay. On NIST
+/// CTC-04 (rd) this moves the step levels in z to the top face, from which quiddity 0.7.1's own
+/// plan measures those steps too (the levels are adopted in #578's step 5). Datum-controlled
+/// parts, Spec origins and a turned part's axial axis keep theirs ([`super::pmi_policy`],
+/// [`super::turned::axial_datum`]).
+pub(super) fn planned_origins(
+    analysis: &Analysis,
+    spec: &crate::model::Spec,
+    wants: &mut Vec<Want>,
+    problems: &mut Vec<Problem>,
+) {
+    if super::pmi_policy::controls_origins(analysis) {
+        return;
+    }
+    let Some(planned) = super::quiddity_plan::hole_locations(analysis, spec) else {
+        return;
+    };
+    let fmt = |v| crate::dims::fmt_in(v, spec.units);
+    let [lo, hi] = analysis.envelope;
+    let axial = super::turned::axial_datum(analysis).map(|(k, _)| k);
+    let role = |p: &str| {
+        p.starts_with("location")
+            || p.starts_with("seat_location.")
+            || p.starts_with("step_position.length")
+            || p.starts_with("step_height.length.")
+    };
+    let hole = |m: &Measurement| {
+        m.feature.starts_with("f:hole:") || m.feature.starts_with("f:hole_pattern:")
+    };
+    for k in 0..3 {
+        let Some(o) = planned.origins[k].as_ref() else {
+            continue;
+        };
+        if o.datum || axial == Some(k) || spec.origin.contains_key(AXES[k]) {
+            continue;
+        }
+        let origin = Origin::planned(analysis, o, k);
+        wants.retain_mut(|w| {
+            let Shape::Linear { a, b, axis, .. } = &mut w.shape else {
+                return true;
+            };
+            if *axis != k
+                || w.measurements.is_empty()
+                || !w.measurements.iter().all(|m| role(&m.parameter))
+                || w.measurements.iter().any(hole)
+                || (a[k] - origin.at).abs() < 1e-9
+                || ((a[k] - lo[k]).abs() > 1e-6 && (a[k] - hi[k]).abs() > 1e-6)
+            {
+                return true;
+            }
+            let d = (b[k] - origin.at).abs();
+            if d < 1e-6 {
+                let owner = w.measurements[0].feature.clone();
+                problems.push(Problem {
+                    id: format!("p:location_on_datum:{}", w.id),
+                    code: "location_on_datum".into(),
+                    severity: "info".into(),
+                    message: format!(
+                        "{} lies on {}, so its {} location measures nothing and is not dimensioned.",
+                        crate::wording::capital(&crate::wording::feature_id(analysis, &owner)),
+                        origin.named,
+                        AXES[k]
+                    ),
+                    subjects: vec![owner],
+                    ..Default::default()
+                });
+                return false;
+            }
+            a[k] = origin.at;
+            w.value = d;
+            w.terms = vec![fmt(d)];
+            for m in &mut w.measurements {
+                m.value = d;
+            }
+            w.basis += &format!("; measured from {}, the origin of the holes' locations", origin.named);
+            true
+        });
+    }
+}
+
 /// Re-roots hole and hole-pattern locations measured from a box side that is only a round
 /// face's tangent ([`round_origin`]) on that round feature's axis (#223: linkrods' holes were
 /// located 0.75 and 4.625 from a ø1.5 boss's tangent, and the 3.875 between their centres was
@@ -1604,8 +1687,9 @@ pub(super) fn round_origins(analysis: &Analysis, spec: &crate::model::Spec, want
     }
     // Where quiddity's plan locates the holes along an axis, their origins are its (decided for
     // #578: a curved end's tangent, the other end), and it conveys a location on the round
-    // outline's axis ([`wants`]). Along an axis it does not (its frame is not the part's),
-    // draftwright's are kept.
+    // outline's axis ([`wants`]). Along an axis it does not (its frame is not the part's:
+    // cgb217, linkrods, GRM-04), draftwright keeps its own locations; quiddity#590 (0.8) makes
+    // the frame prefer the file's axes.
     let planned = super::quiddity_plan::hole_locations(analysis, spec);
     let lo = analysis.envelope[0];
     let feature = |m: &Measurement, kinds: &[&str]| {

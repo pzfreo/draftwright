@@ -268,11 +268,15 @@ fn hole_locations_uncached(a: &Analysis, spec: &Spec) -> Option<HoleLocations> {
         }) else {
             continue;
         };
-        if matches!(p.arrangement, quiddity::dimensioning::Arrangement::Line) {
-            members.extend(mapped.iter().map(|&h| (h, dw.id.as_str())));
-        }
+        members.extend(mapped.iter().map(|&h| (h, dw.id.as_str())));
         patterns.insert(p.id(), dw.id.as_str());
     }
+    // Every draftwright pattern a hole belongs to: a pattern is located by a location to any of
+    // its members, or one the plan conveys to them (a shared station), from the same origin.
+    let pattern_of: BTreeMap<&str, &str> = ours
+        .iter()
+        .flat_map(|q| q.members.iter().map(move |m| (m.as_str(), q.id.as_str())))
+        .collect();
     // The part's axis a principal location of the planner's measures along.
     let part_axis =
         |j: usize| (0..3).find(|&w| planning_axis(input, w).is_some_and(|(k, _)| k == j));
@@ -281,9 +285,19 @@ fn hole_locations_uncached(a: &Analysis, spec: &Spec) -> Option<HoleLocations> {
         if let Some(p) = patterns.get(to) {
             return Some(p);
         }
-        let hole = holes.get(to).copied()?;
-        if role == Some(&PatternRole::FirstMember) {
-            return members.get(hole).copied();
+        // A pattern of the planner's whose members are not one of draftwright's patterns, named
+        // `hole:<a>.<b>…`: by its first member draftwright knows.
+        let hole = holes.get(to).copied().or_else(|| {
+            let (kind, ns) = to.split_once(':')?;
+            ns.split('.')
+                .find_map(|n| holes.get(format!("{kind}:{n}").as_str()).copied())
+        })?;
+        if role == Some(&PatternRole::FirstMember) || !holes.contains_key(to) {
+            return members
+                .get(hole)
+                .or_else(|| pattern_of.get(hole))
+                .copied()
+                .or(Some(hole));
         }
         Some(hole)
     };
@@ -338,6 +352,17 @@ fn hole_locations_uncached(a: &Analysis, spec: &Spec) -> Option<HoleLocations> {
             Ok(origin)
         };
         out.located.entry((id.to_string(), w)).or_insert(located);
+    }
+    let inherited: Vec<_> = out
+        .located
+        .iter()
+        .filter_map(|((id, w), l)| {
+            let p = pattern_of.get(id.as_str())?;
+            l.is_ok().then(|| ((p.to_string(), *w), l.clone()))
+        })
+        .collect();
+    for (key, l) in inherited {
+        out.located.entry(key).or_insert(l);
     }
     out.origins = origins;
     Some(out)
@@ -862,6 +887,91 @@ mod tests {
                 assert!((from - point[k]).abs() < 1e-6, "{id}: from {from}");
                 let w = wants.iter().find(|w| w.id == id).unwrap();
                 assert!(w.basis.contains("measured from datum"), "{}", w.basis);
+            }
+        }
+    }
+
+    /// One origin per axis (decided for #578: length origins are the planner's): where the plan
+    /// locates cadgenbench 245's holes in y from its back face, the slots' locations in y, which
+    /// draftwright measured from the front tangent, are measured from the back face too; and
+    /// NIST CTC-04 (rd)'s step levels in z follow its holes to the top face, as quiddity's own
+    /// plan measures those steps.
+    #[test]
+    fn draftwright_families_follow_the_planned_origin_of_their_axis() {
+        let Some(corpus) = corpus() else { return };
+        let (_, a) =
+            crate::model::analyse_native(&corpus.join("cadgenbench_inputs/cgb245.step")).unwrap();
+        let [lo, hi] = a.envelope;
+        let (wants, ..) = super::super::wants(&a);
+        let slots: Vec<_> = wants
+            .iter()
+            .filter(|w| w.id.starts_with("d:f:slot:"))
+            .filter_map(|w| match w.shape {
+                crate::dims::Shape::Linear { a: p, axis: 1, .. }
+                    if w.measurements
+                        .iter()
+                        .all(|m| m.parameter.starts_with("location")) =>
+                {
+                    Some((w, p[1]))
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(!slots.is_empty());
+        for (w, from) in slots {
+            assert!(
+                (from - hi[1]).abs() < 1e-6,
+                "{}: from {from}, not {}",
+                w.id,
+                lo[1]
+            );
+            assert!(
+                w.basis.contains("measured from the part's back face"),
+                "{}",
+                w.basis
+            );
+        }
+
+        let (_, a) =
+            crate::model::analyse_native(&corpus.join("nist/nist_ctc_04_asme1_rd.stp")).unwrap();
+        let top = a.envelope[1][2];
+        let (wants, ..) = super::super::wants(&a);
+        let levels: Vec<_> = wants
+            .iter()
+            .filter(|w| {
+                w.measurements
+                    .iter()
+                    .any(|m| m.parameter.starts_with("step_height.length."))
+            })
+            .filter_map(|w| match w.shape {
+                crate::dims::Shape::Linear { a: p, axis: 2, .. } => Some((&w.id, p[2])),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(levels.len(), 6, "{levels:?}");
+        for (id, from) in levels {
+            assert!((from - top).abs() < 1e-6, "{id}: from {from}");
+        }
+    }
+
+    /// A pattern the plan locates through a member other than its first, or conveys by a
+    /// location to another hole at the same station, is located from the plan's origin: NIST
+    /// FTC-10 (rb)'s patterns f178 and f200 in z, CTC-02 (rc)'s f41 in y.
+    #[test]
+    fn a_pattern_located_through_a_member_or_a_shared_station_takes_the_planned_origin() {
+        let Some(corpus) = corpus() else { return };
+        for (file, pattern, k) in [
+            ("nist/nist_ftc_10_asme1_rb.stp", "f:hole_pattern:f178", 2),
+            ("nist/nist_ftc_10_asme1_rb.stp", "f:hole_pattern:f200", 2),
+            ("nist/nist_ctc_02_asme1_rc.stp", "f:hole_pattern:f41", 1),
+        ] {
+            let (_, a) = crate::model::analyse_native(&corpus.join(file)).unwrap();
+            let planned = hole_locations(&a, &Spec::default()).unwrap();
+            let located = planned.located.get(&(pattern.to_string(), k));
+            let origin = planned.origins[k].as_ref().unwrap();
+            match located {
+                Some(Ok(o)) => assert!((o.at - origin.at).abs() < 1e-9, "{file} {pattern}: {o:?}"),
+                other => panic!("{file} {pattern} along {}: {other:?}", AXES[k]),
             }
         }
     }
