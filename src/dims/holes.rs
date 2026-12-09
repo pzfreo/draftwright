@@ -1296,19 +1296,66 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
     out.extend(callouts);
     out.extend(pitches);
 
-    // Locations from the part's box: one dimension per distinct distance (ARCH0009-6).
-    let mut by: BTreeMap<(String, usize, i64), Vec<(String, P3)>> = BTreeMap::new();
+    // Locations from the origin quiddity's plan measures them from (#578; decided: its
+    // origins, the part's other end where its low end is not flat, a curved end's tangent where
+    // neither is), one dimension per distinct distance (ARCH0009-6).
+    let planned = super::quiddity_plan::hole_locations(analysis, cx.spec);
+    let box_side = |k: usize| Origin {
+        at: lo[k],
+        named: format!("the part's {} face", LOW[k]),
+    };
+    // Keyed by view, axis, origin, distance and side of the origin.
+    type Span = (String, usize, i64, i64, bool);
+    let mut by: BTreeMap<Span, Vec<(String, P3, Origin)>> = BTreeMap::new();
     for (owner, p, k, view) in located {
-        let d = p[k] - lo[k];
-        if d.abs() < 1e-6 {
+        let origin = match planned
+            .as_ref()
+            .map(|l| (l.located.get(&(owner.clone(), k)), &l.origins[k]))
+        {
+            // A datum's (the file's, or the Spec's stated origin): the drawing's origin pass
+            // measures every location along this axis from it ([`super::pmi_policy::origins`]).
+            Some((Some(Ok(o)), _)) if o.datum => box_side(k),
+            Some((Some(Ok(o)), _)) => Origin::planned(analysis, o, k),
+            Some((Some(Err(why)), _))
+                if why.starts_with("on the axis") && !cx.spec.origin.contains_key(AXES[k]) =>
+            {
+                // The plan locates it by the axis of the part's round outline, which the centre
+                // lines show (as #104 did); its location from that outline's tangent would only
+                // repeat half the outline's diameter. A Spec's stated origin on this axis keeps
+                // it located (#104), from that origin ([`super::pmi_policy::origins`]).
+                let note = format!(
+                    "; it is on the axis of the part's round outline, which the centre lines locate, so it is not located in {} from that outline's tangent",
+                    AXES[k]
+                );
+                for w in out.iter_mut().filter(|w| {
+                    matches!(w.shape, Shape::Callout { .. })
+                        && (w.id == want_id(&owner, "bore.diameter")
+                            || w.measurements.iter().any(|m| m.feature == owner))
+                }) {
+                    if !w.basis.ends_with(&note) {
+                        w.basis += &note;
+                    }
+                }
+                continue;
+            }
+            // On its origin's station: reported below as lying on it.
+            Some((Some(Err(why)), Some(o))) if why.starts_with("zero length") && !o.datum => {
+                Origin::planned(analysis, o, k)
+            }
+            // A question for quiddity each: the plan states no location of this feature along
+            // this axis (`no physical support`: no face on the bound it would measure from), or
+            // does not name the feature; draftwright's location from the part's box is kept.
+            _ => box_side(k),
+        };
+        if (p[k] - origin.at).abs() < 1e-6 {
             problems.push(Problem {
                 id: format!("p:location_on_datum:{owner}/{}", AXES[k]),
                 code: "location_on_datum".into(),
                 severity: "info".into(),
                 message: format!(
-                    "{} lies on the part's {} face, so its {} location measures nothing and is not dimensioned.",
+                    "{} lies on {}, so its {} location measures nothing and is not dimensioned.",
                     crate::wording::capital(&crate::wording::feature_id(cx.analysis, &owner)),
-                    ["left", "front", "bottom"][k],
+                    origin.named,
                     AXES[k]
                 ),
                 subjects: vec![owner],
@@ -1316,7 +1363,15 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
             });
             continue;
         }
-        by.entry((view, k, key(d))).or_default().push((owner, p));
+        by.entry((
+            view,
+            k,
+            key(origin.at),
+            key((p[k] - origin.at).abs()),
+            p[k] < origin.at,
+        ))
+        .or_default()
+        .push((owner, p, origin));
     }
     let rank = |id: &str| {
         analysis
@@ -1325,16 +1380,16 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
             .position(|f| f.id == id)
             .unwrap_or(usize::MAX)
     };
-    for ((view, k, _), mut owners) in by {
-        owners.sort_by_key(|(o, _)| {
+    for ((view, k, ..), mut owners) in by {
+        owners.sort_by_key(|(o, _, _)| {
             (
                 rank(o),
                 crate::geometry_ids::presentation_key(analysis, o).into_owned(),
             )
         });
         owners.dedup_by(|a, b| a.0 == b.0);
-        let (first, p) = &owners[0];
-        let d = p[k] - lo[k];
+        let (first, p, origin) = &owners[0];
+        let d = (p[k] - origin.at).abs();
         let parameter = format!("location.length.{}", AXES[k]);
         // Invariant: The selected view comes from the fixed principal view table.
         let view: &'static str = NAMES.iter().find(|n| **n == view).expect("a view");
@@ -1346,7 +1401,7 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
             terms: vec![fmt(d)],
             measurements: owners
                 .iter()
-                .map(|(o, _)| Measurement {
+                .map(|(o, _, _)| Measurement {
                     feature: o.clone(),
                     parameter: parameter.clone(),
                     value: d,
@@ -1354,9 +1409,9 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
                 .collect(),
             turning: None,
             basis: format!(
-                "located in {} from the part's {} face, in the view that looks along the hole{}",
+                "located in {} from {}, in the view that looks along the hole{}",
                 AXES[k],
-                ["left", "front", "bottom"][k],
+                origin.named,
                 if owners.len() > 1 {
                     "; one dimension serves every feature at this distance"
                 } else {
@@ -1366,7 +1421,7 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
             shape: Shape::Linear {
                 a: {
                     let mut a = *p;
-                    a[k] = lo[k];
+                    a[k] = origin.at;
                     a
                 },
                 b: *p,
@@ -1378,6 +1433,56 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
         });
     }
     (out, problems)
+}
+
+/// How far a planned origin may lie from a station and still be the same face, mm: half
+/// quiddity's 0.01 mm resolution.
+const ON_PLANE: f64 = 0.005;
+
+/// The part's low box sides, by axis.
+const LOW: [&str; 3] = ["left", "front", "bottom"];
+/// The part's high box sides, by axis.
+const HIGH: [&str; 3] = ["right", "back", "top"];
+
+/// Where a hole's or pattern's location along one axis is measured from: its station on that
+/// axis, and how a basis names it.
+#[derive(Clone, Debug)]
+struct Origin {
+    at: f64,
+    named: String,
+}
+
+impl Origin {
+    /// quiddity's planned origin *o* along the part's axis *k* of *analysis*: a plane on the
+    /// part's low or high side is that face; a curved end is its round face's tangent; any other
+    /// (a datum's plane inside the part) the plane at its station.
+    fn planned(analysis: &Analysis, o: &super::quiddity_plan::PlannedOrigin, k: usize) -> Self {
+        let [lo, hi] = analysis.envelope;
+        // On a box side, the box's own station: the planner's, mapped back from its frame,
+        // can differ from it in the last bits. A plane within quiddity's half resolution
+        // (0.005 mm) of a side is that side's face, measured where it lies.
+        let (side, at) = if (o.at - lo[k]).abs() < 1e-4 {
+            (Some(LOW[k]), lo[k])
+        } else if (o.at - hi[k]).abs() < 1e-4 {
+            (Some(HIGH[k]), hi[k])
+        } else if (o.at - lo[k]).abs() < ON_PLANE {
+            (Some(LOW[k]), o.at)
+        } else if (o.at - hi[k]).abs() < ON_PLANE {
+            (Some(HIGH[k]), o.at)
+        } else {
+            (None, o.at)
+        };
+        let named = match side {
+            Some(side) if o.plane => format!("the part's {side} face"),
+            Some(side) => format!("the part's {side} side, the tangent of its round face there"),
+            None => format!(
+                "the plane at {} in {}",
+                crate::dims::fmt_in(o.at, crate::units::Units::Mm),
+                AXES[k]
+            ),
+        };
+        Self { at, named }
+    }
 }
 
 /// How far a hole or boss axis may lie from a round face's axis and still stand on it, mm:
@@ -1486,6 +1591,121 @@ fn round_whole(analysis: &Analysis, view: usize, k: usize, axis: P3) -> bool {
     (reach[0] - lo[k]).abs() < 1e-4 && (reach[1] - hi[k]).abs() < 1e-4
 }
 
+/// Restate the locations of draftwright's own families (slots, notches, grooves, bosses,
+/// recesses, step levels) on each axis where quiddity's plan locates the holes, from the plan's
+/// origin there, so that one axis has one origin (decided for #578: length origins are the
+/// planner's). Only locations from a box side move; those from another feature stay.
+/// Axes a datum controls, Spec origins and a turned part's axial axis keep theirs
+/// ([`super::pmi_policy`], [`super::turned::axial_datum`]).
+///
+/// Step levels in z (`step_height.*`, `step_position.*`) keep draftwright's origin until #578's
+/// step 5 adopts the plan's levels, so a part whose holes the plan locates in z from another face
+/// has two z origins until then. Measured from the planned top face, NIST CTC-04 (rd)'s levels
+/// leave hole pattern f5's ⌀ H7 callout on the plan view's y location stack
+/// (`crowded_h7_hole_label_clears_the_dimension_stack`), and keeping every label clear of linear
+/// strokes in the leader search instead moved other drawings to other sheets and scales
+/// (assembly_plate_pin, CTC-02 e2). Step 5 (PR 5) reverts this.
+pub(super) fn planned_origins(
+    analysis: &Analysis,
+    spec: &crate::model::Spec,
+    wants: &mut Vec<Want>,
+    problems: &mut Vec<Problem>,
+) {
+    let Some(planned) = super::quiddity_plan::hole_locations(analysis, spec) else {
+        return;
+    };
+    // On a part whose PMI controls its origins, an axis a datum controls is measured from that
+    // datum ([`super::pmi_policy::origins`]); on its other axes the holes follow the plan
+    // ([`wants`]), and so do these.
+    let datum_axes = if super::pmi_policy::controls_origins(analysis) {
+        super::pmi_policy::datum_axes(analysis, spec)
+    } else {
+        [false; 3]
+    };
+    let fmt = |v| crate::dims::fmt_in(v, spec.units);
+    let [lo, hi] = analysis.envelope;
+    let axial = super::turned::axial_datum(analysis).map(|(k, _)| k);
+    let role = |p: &str| {
+        p.starts_with("location")
+            || p.starts_with("seat_location.")
+            || p.starts_with("step_position.length")
+            || p.starts_with("step_height.length.")
+    };
+    let hole = |m: &Measurement| {
+        m.feature.starts_with("f:hole:") || m.feature.starts_with("f:hole_pattern:")
+    };
+    let level = |m: &Measurement| {
+        m.parameter.starts_with("step_height.") || m.parameter.starts_with("step_position.")
+    };
+    for k in 0..3 {
+        let Some(o) = planned.origins[k].as_ref() else {
+            continue;
+        };
+        if o.datum || datum_axes[k] || axial == Some(k) || spec.origin.contains_key(AXES[k]) {
+            continue;
+        }
+        let origin = Origin::planned(analysis, o, k);
+        wants.retain_mut(|w| {
+            let Shape::Linear { a, b, axis, .. } = &mut w.shape else {
+                return true;
+            };
+            if *axis != k
+                || w.measurements.is_empty()
+                || !w.measurements.iter().all(|m| role(&m.parameter))
+                || w.measurements.iter().any(hole)
+                || (k == 2 && w.measurements.iter().all(level))
+                // Within quiddity's resolution of the origin, the station is on the same face.
+                || (a[k] - origin.at).abs() < ON_PLANE
+                || ((a[k] - lo[k]).abs() > 1e-6 && (a[k] - hi[k]).abs() > 1e-6)
+            {
+                return true;
+            }
+            let d = (b[k] - origin.at).abs();
+            if d < 1e-6 {
+                let owner = w.measurements[0].feature.clone();
+                problems.push(Problem {
+                    id: format!("p:location_on_datum:{}", w.id),
+                    code: "location_on_datum".into(),
+                    severity: "info".into(),
+                    message: format!(
+                        "{} lies on {}, so its {} location measures nothing and is not dimensioned.",
+                        crate::wording::capital(&crate::wording::feature_id(analysis, &owner)),
+                        origin.named,
+                        AXES[k]
+                    ),
+                    subjects: vec![owner],
+                    ..Default::default()
+                });
+                return false;
+            }
+            // The families' bases name the box side they measured from ("from the part's front
+            // face", a step's "from the part's box"): name the origin it is measured from now.
+            let side = if (a[k] - lo[k]).abs() <= 1e-6 { LOW[k] } else { HIGH[k] };
+            let stale = [
+                format!("from the part's {side} face"),
+                "from the part's box".to_string(),
+            ];
+            let from = format!("from {}", origin.named);
+            match stale.iter().find(|s| w.basis.contains(s.as_str())) {
+                Some(s) => {
+                    w.basis = w.basis.replacen(s.as_str(), &from, 1);
+                    w.basis += "; the origin of the holes' locations";
+                }
+                None => {
+                    w.basis += &format!("; measured {from}, the origin of the holes' locations");
+                }
+            }
+            a[k] = origin.at;
+            w.value = d;
+            w.terms = vec![fmt(d)];
+            for m in &mut w.measurements {
+                m.value = d;
+            }
+            true
+        });
+    }
+}
+
 /// Re-roots hole and hole-pattern locations measured from a box side that is only a round
 /// face's tangent ([`round_origin`]) on that round feature's axis (#223: linkrods' holes were
 /// located 0.75 and 4.625 from a ø1.5 boss's tangent, and the 3.875 between their centres was
@@ -1501,6 +1721,12 @@ pub(super) fn round_origins(analysis: &Analysis, spec: &crate::model::Spec, want
     if super::pmi_policy::controls_origins(analysis) {
         return;
     }
+    // Where quiddity's plan locates the holes along an axis, their origins are its (decided for
+    // #578: a curved end's tangent, the other end), and it conveys a location on the round
+    // outline's axis ([`wants`]). Along an axis it does not (its frame is not the part's:
+    // cgb217, linkrods, GRM-04), draftwright keeps its own locations; quiddity#590 (0.8) makes
+    // the frame prefer the file's axes.
+    let planned = super::quiddity_plan::hole_locations(analysis, spec);
     let lo = analysis.envelope[0];
     let feature = |m: &Measurement, kinds: &[&str]| {
         analysis
@@ -1536,7 +1762,9 @@ pub(super) fn round_origins(analysis: &Analysis, spec: &crate::model::Spec, want
         }
     }
     for (view, k) in axes {
-        if spec.origin.contains_key(AXES[k]) {
+        if spec.origin.contains_key(AXES[k])
+            || planned.as_ref().is_some_and(|l| l.origins[k].is_some())
+        {
             continue;
         }
         let Some((owner, axis)) = round_origin(analysis, view, k) else {

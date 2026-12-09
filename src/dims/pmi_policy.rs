@@ -117,7 +117,7 @@ pub(super) fn strict_callouts(a: &Analysis, wants: &mut [Want]) {
     }
 }
 
-fn origin(a: &Analysis, reference: &str, k: usize) -> Option<f64> {
+pub(crate) fn origin(a: &Analysis, reference: &str, k: usize) -> Option<f64> {
     if let Some(index) = reference
         .strip_prefix("face:")
         .and_then(|word| word.parse::<usize>().ok())
@@ -191,6 +191,11 @@ fn location_role(p: &str) -> bool {
         || p.starts_with("step_position.length")
         || p.starts_with("step_height.length.")
 }
+/// The axes whose locations [`origins`] measures from a datum the file or the Spec selects.
+pub(super) fn datum_axes(a: &Analysis, s: &Spec) -> [bool; 3] {
+    selected_origins(a, s).0.map(|o| o.is_some())
+}
+
 fn selected_origins(a: &Analysis, s: &Spec) -> ([Option<(f64, String)>; 3], Vec<Problem>) {
     let mut selected: [Option<(f64, String)>; 3] = [None, None, None];
     let mut problems = Vec::new();

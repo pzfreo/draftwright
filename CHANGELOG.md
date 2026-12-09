@@ -6,6 +6,26 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- Hole and hole-pattern locations are measured from quiddity's dimensioning planner's origins
+  (#578, the fourth step of its adoption). Requirement IDs, views and wording are unchanged
+  where the origin is. What changes on drawings:
+  - where the planner prefers the other end of the part, its holes are located from there
+    (cadgenbench 245's holes in y from its back face; NIST CTC-04's side holes in z from the
+    top face, 108 not 22.604);
+  - where the low side is the tangent of a round face, holes are located from that tangent, no
+    longer from the axis of a round feature there (#223; NIST CTC-05's plan holes in y), and
+    the basis names it as the tangent;
+  - a hole or pattern on the axis of the part's round outline is not located from its tangent,
+    as before (#104).
+  - draftwright's other locations from a box side on that axis (slots, notches, step levels)
+    move to the same origin (cadgenbench 245's slots in y from its back face), except step
+    levels in z, which keep draftwright's origin until the levels are adopted (step 5); NIST
+    CTC-04's levels stay on its bottom face while its holes are located from the top.
+  A file's datums and a Spec's `origin/<axis>` still set the origin; the Spec's is passed to the
+  planner. Where the plan states no location of a hole, where its frame is not the part's
+  (#223's origins stay on linkrods and GRM-04), and for a turned part's axial locations,
+  draftwright's origin is kept. Hole tables still give coordinates from the minimum corner.
+
 - Hole sizes come from quiddity's dimensioning planner (#578, the third step of its adoption):
   bore diameters and depths, counterbore, spotface and countersink sizes, far steps and mouth
   chamfers. Callout wording, views, hole tables and requirement IDs are unchanged, and lint

@@ -73,9 +73,9 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
 /// predates the input) or quiddity refused to build one. A stale input never gets here: the
 /// plan is refused first ([`super::quiddity_plan::stale`]).
 fn planned(cx: &Context) -> Option<[Option<f64>; 3]> {
-    let input = super::quiddity_plan::input(cx.analysis, cx.spec)?.ok()?;
-    let (required, _) = quiddity::dimensioning::plan(&input);
-    Some(super::quiddity_plan::overall(&input, &required))
+    let planned = super::quiddity_plan::planned(cx.analysis, cx.spec)?;
+    let (input, required, _) = &*planned;
+    Some(super::quiddity_plan::overall(input, required))
 }
 
 /// The overall extent along axis *k*: the plan's, when it states one equal to the part's box
