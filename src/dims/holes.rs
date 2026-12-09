@@ -1435,6 +1435,10 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
     (out, problems)
 }
 
+/// How far a planned origin may lie from a station and still be the same face, mm: half
+/// quiddity's 0.01 mm resolution.
+const ON_PLANE: f64 = 0.005;
+
 /// The part's low box sides, by axis.
 const LOW: [&str; 3] = ["left", "front", "bottom"];
 /// The part's high box sides, by axis.
@@ -1461,9 +1465,9 @@ impl Origin {
             (Some(LOW[k]), lo[k])
         } else if (o.at - hi[k]).abs() < 1e-4 {
             (Some(HIGH[k]), hi[k])
-        } else if (o.at - lo[k]).abs() < 0.005 {
+        } else if (o.at - lo[k]).abs() < ON_PLANE {
             (Some(LOW[k]), o.at)
-        } else if (o.at - hi[k]).abs() < 0.005 {
+        } else if (o.at - hi[k]).abs() < ON_PLANE {
             (Some(HIGH[k]), o.at)
         } else {
             (None, o.at)
@@ -1635,7 +1639,8 @@ pub(super) fn planned_origins(
                 || w.measurements.is_empty()
                 || !w.measurements.iter().all(|m| role(&m.parameter))
                 || w.measurements.iter().any(hole)
-                || (a[k] - origin.at).abs() < 1e-9
+                // Within quiddity's resolution of the origin, the station is on the same face.
+                || (a[k] - origin.at).abs() < ON_PLANE
                 || ((a[k] - lo[k]).abs() > 1e-6 && (a[k] - hi[k]).abs() > 1e-6)
             {
                 return true;
