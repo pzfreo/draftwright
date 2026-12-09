@@ -38,6 +38,7 @@ mod flats;
 pub(crate) mod floor_pockets;
 pub mod holes;
 pub mod native;
+pub mod planned_holes;
 pub mod recess_patterns;
 pub(crate) mod refused_threads;
 pub(crate) mod voids;

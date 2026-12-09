@@ -11,6 +11,16 @@
     {"x": "414.6", "y": "492"},
     {"x": "365", "y": "492"}
    ],
+   "cells": [
+    {"x": "567", "y": "675", "port": ["ø22", "", "567", "675"]},
+    {"x": "38", "y": "342", "port": ["ø22", "", "38", "342"]},
+    {"x": "38", "y": "137", "port": ["ø22", "", "38", "137"]},
+    {"x": "113", "y": "675", "port": ["ø22", "", "113", "675"]},
+    {"x": "642", "y": "342", "port": ["ø22", "", "642", "342"]},
+    {"x": "642", "y": "137", "port": ["ø22", "", "642", "137"]}
+   ],
+   "cells_verdict": "decided",
+   "cells_reason": "The six ⌀22 holes' bottom is unknown to recognition: quiddity's planner leaves their depth off and the hole is reported (#578, decided: leave it off and report it), where draftwright printed the bore's extent, 86.0.",
    "verdict": "undetermined",
    "reason": "Seven ⌀8.4 ↧25 holes are loose holes in the port's plan (quiddity-rust's native recognition puts them in no pattern) and so table rows; draftwright's table leaves them out, as it leaves out the members of recognised patterns (its Python quiddity recognition differs). Every row both tables have (22 holes: the eight ⌀10.1, the ⌀120, the six ⌀22, five ⌀8.4 and the two ⌀12) prints the same cells; the tags shift after the first difference. Which grouping is right is recognition's question (quiddity-rust), not the escalation's."
   },

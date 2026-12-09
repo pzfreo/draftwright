@@ -65,17 +65,20 @@ pub(super) fn wants(
         .iter()
         .filter_map(|(id, d)| d.presentation.map(|p| (id, p)))
         .collect();
-    let mut result = if s.units.is_mm()
-        && s.origin.is_empty()
-        && s.pmi != PmiMode::Strict
-        && presentations.is_empty()
-    {
-        super::wants(a)
-    } else {
-        // Invariant: Document fields and map keys have JSON representations; serialization performs no external I/O.
-        let key = serde_json::to_vec(&(s.pmi, &s.origin, s.units, presentations)).unwrap();
-        crate::planning::memo(a, "pmi-wants", key, || super::wants_uncached(a, s))
-    };
+    // The Spec's process reaches the cached inventory's planner ([`crate::planning::with_process`]).
+    let mut result = crate::planning::with_process(s, || {
+        if s.units.is_mm()
+            && s.origin.is_empty()
+            && s.pmi != PmiMode::Strict
+            && presentations.is_empty()
+        {
+            super::wants(a)
+        } else {
+            // Invariant: Document fields and map keys have JSON representations; serialization performs no external I/O.
+            let key = serde_json::to_vec(&(s.pmi, &s.origin, s.units, presentations)).unwrap();
+            crate::planning::memo(a, "pmi-wants", key, || super::wants_uncached(a, s))
+        }
+    });
     super::modelled_threads::apply(a, s, &mut result.0, &mut result.1);
     super::restate(a, s, &mut result.0, &mut result.1);
     super::blends::count_equal(s, &mut result.0);

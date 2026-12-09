@@ -299,7 +299,16 @@ fn check_rows(name: &str, analysis: &Analysis, plan: &Plan) {
     for t in &theirs[1..] {
         match ours.iter().find(|r| at(&r.cells) == at(t)) {
             Some(r) => {
-                assert_eq!(r.cells[1..], t[1..], "{name}: {}", r.feature);
+                // A row whose cells differ by a decision is listed with the port's cells.
+                let decided = known["cells"].as_array().is_some_and(|l| {
+                    l.iter().any(|e| {
+                        (e["x"].as_str(), e["y"].as_str()) == (Some(&t[3]), Some(&t[4]))
+                            && e["port"] == serde_json::json!(r.cells[1..])
+                    })
+                }) && known["cells_verdict"] == "decided";
+                if !decided {
+                    assert_eq!(r.cells[1..], t[1..], "{name}: {}", r.feature);
+                }
                 matched += 1;
             }
             None => assert!(

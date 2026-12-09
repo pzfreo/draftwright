@@ -756,9 +756,9 @@
   "port": "dimension:#3116",
   "field": "label",
   "python": "⌀1.7 ↧ 5.4",
-  "rust": "⌀1.7 H11 ↧ 5.4",
+  "rust": "⌀1.7 H11",
   "verdict": "rust-correct",
-  "evidence": "S5 native symbolic-bore port: the AP242 record states its ISO 286 bore class (H7/H11) without numeric limits. Proven internal cylinders correlate to exactly one recognised bore callout; the class is printed on that owner alone by default (maintainer decision 2026-10-16; sheet/fit_deviations opts into stacked deviations) (draftwright's fits table; the maintainer's decision of 2026-10-11, hidden by sheet/fit_limits: false), and no duplicate dimension. Python drops that class from its text (and draws the 62 mm bore separately); the native claim and literal text now retain the authored requirement. Reading, geometric ambiguity and conflicting-class blockers still refuse lowering; existing exact-one outcome and NIST open-question tests remain unchanged."
+  "evidence": "S5 native symbolic-bore port: the AP242 record states its ISO 286 bore class (H7/H11) without numeric limits. Proven internal cylinders correlate to exactly one recognised bore callout; the class is printed on that owner alone by default (maintainer decision 2026-10-16; sheet/fit_deviations opts into stacked deviations) (draftwright's fits table; the maintainer's decision of 2026-10-11, hidden by sheet/fit_limits: false), and no duplicate dimension. Python drops that class from its text (and draws the 62 mm bore separately); the native claim and literal text now retain the authored requirement. Reading, geometric ambiguity and conflicting-class blockers still refuse lowering; existing exact-one outcome and NIST open-question tests remain unchanged. #578 (decided: a blind hole whose bottom recognition did not establish states no depth, and is reported as hole_bottom_unknown): the port no longer states ↧ 5.4."
  },
  {
   "file": "assembly_plate_pin.step",
@@ -1259,11 +1259,11 @@
   },
   "record": "dimension:0:1:4:89",
   "rust": {
-   "detail": "4× ⌀6 ±0.15 THRU ⌴ ⌀10\n↧ 1.8 FAR SIDE",
+   "detail": "4× ⌀6 ±0.15 THRU ⌴ ⌀10\n↧ 2 FAR SIDE",
    "outcome": "absorbed"
   },
   "verdict": "rust-correct",
-  "evidence": "draftwright does not draw it (authored_dim_source_unresolved: authored dimension 'ø6 ±0.15' is not drawn because its source data is unresolved: standalone diameter fallback references multiple distinct cylinder axis lines; no single truthful leader target exists). The port's reading proves its cylinders (stage 1 reads the limits draftwright misreads, or the cylinders are exact) and matches them to a recognised feature's diameter (same axis line, diameter and extent), which states it with its band: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8 (2×2)'. Python's own rule (lower_ap242_hole_tolerances / lower_ap242_external_diameter_tolerances) gives such a requirement to that owner; its correlation failed here. Callout presentation now wraps at 48 mm and uses compact thread identities and source-bound manufacturing notes; source values and claims remain checked. See docs/thread-callouts.md."
+  "evidence": "draftwright does not draw it (authored_dim_source_unresolved: authored dimension 'ø6 ±0.15' is not drawn because its source data is unresolved: standalone diameter fallback references multiple distinct cylinder axis lines; no single truthful leader target exists). The port's reading proves its cylinders (stage 1 reads the limits draftwright misreads, or the cylinders are exact) and matches them to a recognised feature's diameter (same axis line, diameter and extent), which states it with its band: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8 (2×2)'. Python's own rule (lower_ap242_hole_tolerances / lower_ap242_external_diameter_tolerances) gives such a requirement to that owner; its correlation failed here. Callout presentation now wraps at 48 mm and uses compact thread identities and source-bound manufacturing notes; source values and claims remain checked. See docs/thread-callouts.md. #578 (decided: the planner's counterbore depth, to the floor plane through its R0.2 round, as the file's PMI states it, 2.): ↧ 1.8 → ↧ 2."
  },
  {
   "field": "outcome",
@@ -1275,11 +1275,11 @@
   },
   "record": "dimension:0:1:4:91",
   "rust": {
-   "detail": "4× ⌀6 ±0.15 THRU ⌴ ⌀10\n↧ 1.8 FAR SIDE",
+   "detail": "4× ⌀6 ±0.15 THRU ⌴ ⌀10\n↧ 2 FAR SIDE",
    "outcome": "absorbed"
   },
   "verdict": "rust-correct",
-  "evidence": "draftwright found no owner and drew it standalone ('⌀6 ±0.15') beside the callout that already states that hole's size. The port's cylinders match the callout's holes (axis lines, axis, diameter), so by draftwright's rule the callout takes the band and states the size once: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8 (2×2)'. Callout presentation now wraps at 48 mm and uses compact thread identities and source-bound manufacturing notes; source values and claims remain checked. See docs/thread-callouts.md."
+  "evidence": "draftwright found no owner and drew it standalone ('⌀6 ±0.15') beside the callout that already states that hole's size. The port's cylinders match the callout's holes (axis lines, axis, diameter), so by draftwright's rule the callout takes the band and states the size once: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8 (2×2)'. Callout presentation now wraps at 48 mm and uses compact thread identities and source-bound manufacturing notes; source values and claims remain checked. See docs/thread-callouts.md. #578 (decided: the planner's counterbore depth, to the floor plane through its R0.2 round, as the file's PMI states it, 2.): ↧ 1.8 → ↧ 2."
  },
  {
   "field": "outcome",
@@ -1291,11 +1291,11 @@
   },
   "record": "dimension:0:1:4:92",
   "rust": {
-   "detail": "4× ⌀6 ±0.15 THRU ⌴ ⌀10\n↧ 1.8 FAR SIDE",
+   "detail": "4× ⌀6 ±0.15 THRU ⌴ ⌀10\n↧ 2 FAR SIDE",
    "outcome": "absorbed"
   },
   "verdict": "rust-correct",
-  "evidence": "draftwright found no owner and drew it standalone ('⌀6 ±0.15') beside the callout that already states that hole's size. The port's cylinders match the callout's holes (axis lines, axis, diameter), so by draftwright's rule the callout takes the band and states the size once: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8 (2×2)'. Callout presentation now wraps at 48 mm and uses compact thread identities and source-bound manufacturing notes; source values and claims remain checked. See docs/thread-callouts.md."
+  "evidence": "draftwright found no owner and drew it standalone ('⌀6 ±0.15') beside the callout that already states that hole's size. The port's cylinders match the callout's holes (axis lines, axis, diameter), so by draftwright's rule the callout takes the band and states the size once: '4× ⌀6 ±0.15 THRU ⌴ ⌀10 ↧ 1.8 (2×2)'. Callout presentation now wraps at 48 mm and uses compact thread identities and source-bound manufacturing notes; source values and claims remain checked. See docs/thread-callouts.md. #578 (decided: the planner's counterbore depth, to the floor plane through its R0.2 round, as the file's PMI states it, 2.): ↧ 1.8 → ↧ 2."
  },
  {
   "file": "nist_stc_10_asme1_ap242-e2.stp",
@@ -1509,9 +1509,9 @@
   "port": "dimension:#3103",
   "python": "⌀1.7 +0.06 -0.0 ↧ 5.4",
   "record": "dimension:0:1:4:2",
-  "rust": "⌀1.7 +0.06/0 ↧ 5.4",
+  "rust": "⌀1.7 +0.06/0",
   "verdict": "rust-correct",
-  "evidence": "draftwright states '⌀1.7 +0.06 -0.0 ↧ 5.4'; the port states '⌀1.7 +0.06 0 ↧ 5.4'. The port's sheet is in mm: inch-authored PMI prints its exact conversion at its authored precision, never in inches or with the writer's float noise, and a zero deviation is written 0 (ISO 129-1) (#214). Since haecceity v0.2.7 the port writes single-line deviations as +u/l (ISO 129-1:2004 §6.2), haecceity's shared notation (#258)."
+  "evidence": "draftwright states '⌀1.7 +0.06 -0.0 ↧ 5.4'; the port states '⌀1.7 +0.06 0 ↧ 5.4'. The port's sheet is in mm: inch-authored PMI prints its exact conversion at its authored precision, never in inches or with the writer's float noise, and a zero deviation is written 0 (ISO 129-1) (#214). Since haecceity v0.2.7 the port writes single-line deviations as +u/l (ISO 129-1:2004 §6.2), haecceity's shared notation (#258). #578 (decided: a blind hole whose bottom recognition did not establish states no depth, and is reported as hole_bottom_unknown): the port no longer states ↧ 5.4."
  },
  {
   "field": "label",

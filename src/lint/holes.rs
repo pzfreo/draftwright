@@ -46,6 +46,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{LintIssue, Mark, Requirement, Severity};
 use crate::bridge::holes::{self, Countersink, Hole, MouthChamfer, Recess};
+use crate::bridge::planned_holes;
 use crate::model::Analysis;
 
 /// What a drawing must say where the model gives a bore no depth. Lint states it for itself, as
@@ -92,6 +93,11 @@ pub struct HoleSizes {
     pub near_chamfer: Option<MouthChamfer>,
     pub far_chamfer: Option<MouthChamfer>,
     pub both_chamfers: bool,
+    /// The sizes the hole's callout states as quiddity's plan states them, by the planner's
+    /// role ([`crate::bridge::planned_holes`]; None: left off); a size not here is as recognised.
+    pub stated: BTreeMap<String, Option<f64>>,
+    /// Whether the plan drills the hole the other way from its record (its chamfers' roles).
+    pub flipped: bool,
 }
 
 impl HoleSizes {
@@ -107,12 +113,20 @@ impl HoleSizes {
         Some(r.from_mouth()? + outside?)
     }
 
-    fn of(h: &Hole) -> HoleSizes {
+    fn of(h: &Hole, stated: planned_holes::Stated) -> HoleSizes {
+        let planned_holes::Stated {
+            sizes: stated,
+            flipped,
+            ..
+        } = stated;
         let (near_chamfer, far_chamfer, both_chamfers) = h.chamfers();
         HoleSizes {
             diameter: h.diameter,
             through: h.through,
-            depth: h.depth_from_mouth().or(h.depth),
+            depth: match stated.get("bore.depth") {
+                Some(&depth) => depth,
+                None => h.depth_from_mouth().or(h.depth),
+            },
             counterbore: h.counterbore,
             outer_steps: h.outer_steps.clone(),
             spotface: h.spotface,
@@ -122,7 +136,28 @@ impl HoleSizes {
             near_chamfer,
             far_chamfer,
             both_chamfers,
+            stated,
+            flipped,
         }
+    }
+
+    /// The value of requirement *parameter* the callout must state: the plan's, when it states
+    /// one, else *own*. A mouth chamfer's is named by the end it breaks.
+    fn value(&self, parameter: &str, own: Option<f64>) -> Option<f64> {
+        let role = [
+            ("mouth_chamfer.", self.near_chamfer),
+            ("far_mouth_chamfer.", self.far_chamfer),
+        ]
+        .into_iter()
+        .find_map(|(prefix, c)| {
+            let quantity = parameter.strip_prefix(prefix)?;
+            Some(format!(
+                "{}.{quantity}",
+                planned_holes::chamfer_role(&c?, self.flipped)
+            ))
+        })
+        .unwrap_or_else(|| parameter.to_string());
+        self.stated.get(&role).copied().unwrap_or(own)
     }
 }
 
@@ -181,6 +216,19 @@ impl HoleGroup {
                 }
             }
         }
+        // A depth the plan leaves off (an unknown bottom) is not required: the dimensions
+        // report the hole instead (`hole_bottom_unknown`).
+        let mut out: Vec<_> = out
+            .into_iter()
+            .filter(|(parameter, _)| s.stated.get(parameter) != Some(&None))
+            .map(|(parameter, own)| {
+                let v = match parameter.as_str() {
+                    "bore.through" => own,
+                    p => s.value(p, own),
+                };
+                (parameter, v)
+            })
+            .collect();
         if self.drillings > 1 {
             out.push(("grouping.count".into(), Some(self.drillings as f64)));
         }
@@ -204,22 +252,35 @@ impl HoleGroup {
         } else {
             format!(" ↧ {}", f(s.depth))
         };
-        for (r, n) in s
+        let depth = |role: String, own: Option<f64>| f(s.value(&format!("{role}.depth"), own));
+        for (role, r, n) in s
             .counterbore
             .iter()
-            .map(|r| (r, s.outer_steps.len()))
-            .chain(s.outer_steps.iter().enumerate().rev().map(|(i, r)| (r, i)))
+            .map(|r| ("counterbore".to_string(), r, s.outer_steps.len()))
+            .chain(
+                s.outer_steps
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .map(|(i, r)| (format!("outer_steps.{i}"), r, i)),
+            )
         {
-            out += &format!(" ⌴ ⌀{} ↧ {}", fmt(r.diameter), f(s.depth_from_face(r, n)));
+            let own = s.depth_from_face(r, n);
+            out += &format!(" ⌴ ⌀{} ↧ {}", fmt(r.diameter), depth(role, own));
         }
         if let Some(r) = s.spotface {
-            out += &format!(" ⌴SF ⌀{} ↧ {}", fmt(r.diameter), f(r.from_mouth()));
+            let own = r.from_mouth();
+            out += &format!(
+                " ⌴SF ⌀{} ↧ {}",
+                fmt(r.diameter),
+                depth("spotface".into(), own)
+            );
         }
-        for r in s.far_steps.iter().rev() {
+        for (i, r) in s.far_steps.iter().enumerate().rev() {
             out += &format!(
                 " ⌴ ⌀{} ↧ {} {}",
                 fmt(r.diameter),
-                f(r.from_mouth()),
+                depth(format!("far_steps.{i}"), r.from_mouth()),
                 holes::FAR_SIDE
             );
         }
@@ -319,6 +380,20 @@ pub fn groups(analysis: &Analysis) -> Vec<HoleGroup> {
         .into_iter()
         .filter_map(|(_, h)| h.ok())
         .collect();
+    // The sizes the callouts state as quiddity's plan states them, and the far steps only it
+    // finds ([`planned_holes`]). No Spec here: the planner takes the draft limit from the
+    // Analysis's own process, so a caller checking against a Spec's process passes the effective
+    // Analysis ([`crate::spec_gdt::effective`] carries the Spec's process into it).
+    let stated = planned_holes::stated(analysis, &holes.iter().collect::<Vec<_>>(), None);
+    let holes: Vec<Hole> = holes
+        .into_iter()
+        .map(|mut h| {
+            if let Some(s) = stated.get(&h.feature.id) {
+                h.far_steps.extend(s.far_steps.iter().copied());
+            }
+            h
+        })
+        .collect();
     let requirement = |h: &Hole| (h.requirement(), h.depth_from_mouth().map(holes::size_key));
     // `holes` is in Analysis order, so sorted indices give the members in Analysis order.
     let group = |members: &[usize], pattern: bool| {
@@ -330,7 +405,13 @@ pub fn groups(analysis: &Analysis) -> Vec<HoleGroup> {
                 .map(|&i| holes[i].feature.id.clone())
                 .collect(),
             pattern,
-            sizes: HoleSizes::of(&holes[members[0]]),
+            sizes: HoleSizes::of(
+                &holes[members[0]],
+                stated
+                    .get(&holes[members[0]].feature.id)
+                    .cloned()
+                    .unwrap_or_default(),
+            ),
             centres: members
                 .iter()
                 .map(|&i| holes[i].feature.geometry.position)

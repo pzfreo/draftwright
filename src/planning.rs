@@ -32,6 +32,7 @@ thread_local! {
     static LANE_TRIAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static AUTOMATIC_AUXILIARIES: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
     static NARROW_BLOCKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static PROCESS: std::cell::Cell<Option<crate::process::Process>> = const { std::cell::Cell::new(None) };
     static ROW_FITS: RefCell<BTreeMap<String, [usize; 2]>> = const { RefCell::new(BTreeMap::new()) };
 }
 
@@ -83,6 +84,27 @@ pub(crate) fn narrow_blocks<T>(run: impl FnOnce() -> T) -> T {
 
 pub(crate) fn narrowing() -> bool {
     NARROW_BLOCKS.get()
+}
+
+/// Planning under *spec*'s process, when it states one: the dimension inventory, which is
+/// cached per Analysis and built without a Spec ([`crate::dims`]), then plans with it, so a
+/// moulded Spec reaches quiddity's planner as its draft limit ([`crate::dims::quiddity_plan`]).
+/// Every planning memo is keyed by it. A Spec without a process plans with the file's or the
+/// material's, resolved from the Analysis itself.
+pub(crate) fn with_process<T>(spec: &crate::model::Spec, run: impl FnOnce() -> T) -> T {
+    struct Restore(Option<crate::process::Process>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PROCESS.set(self.0);
+        }
+    }
+    let _restore = Restore(PROCESS.replace(spec.process));
+    run()
+}
+
+/// The process of the Spec being planned, if it states one ([`with_process`]).
+pub(crate) fn process() -> Option<crate::process::Process> {
+    PROCESS.get()
 }
 
 pub(crate) fn automatic_auxiliaries() -> bool {
@@ -498,6 +520,10 @@ fn spaced(mut key: Vec<u8>, reference_matters: bool) -> Vec<u8> {
     }
     if narrowing() {
         key.extend_from_slice(b"\xffnarrow-blocks");
+    }
+    if let Some(process) = process() {
+        key.extend_from_slice(b"\xffprocess");
+        key.extend_from_slice(process.label().as_bytes());
     }
     key
 }

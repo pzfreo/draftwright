@@ -795,6 +795,37 @@ fn holes_of_different_requirements_are_called_out_apart() {
     );
 }
 
+/// A threaded hole whose bottom is unknown (#578, PM decision under decision 1, 8 Dec): the
+/// tapped string post's ⌀1.7 drill opens onto curved faces at both ends, so quiddity cannot
+/// establish its bottom, and no PMI states its depth. The drill states no depth and is
+/// reported; the thread keeps its own depth.
+#[test]
+fn a_tapped_hole_with_an_unknown_bottom_keeps_its_thread_depth_only() {
+    for stem in ["string_post_tapped", "hw_string_post_tapped_intent"] {
+        let (_, _, plan) = planned(stem);
+        let lines: Vec<&str> = plan
+            .dimensions
+            .iter()
+            .flat_map(|d| d.label.lines())
+            .collect();
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("M2-6H") && l.contains("↧ 2.5")),
+            "{stem}: {lines:?}"
+        );
+        let drill: Vec<&&str> = lines.iter().filter(|l| l.contains("⌀1.7")).collect();
+        assert!(!drill.is_empty(), "{stem}: {lines:?}");
+        assert!(drill.iter().all(|l| !l.contains('↧')), "{stem}: {drill:?}");
+        assert!(
+            plan.problems
+                .iter()
+                .any(|p| p.code == "hole_bottom_unknown" && p.message.contains("⌀1.7")),
+            "{stem}"
+        );
+    }
+}
+
 #[test]
 fn an_omitted_standalone_dimension_is_said_not_drawn() {
     let (_, a, plan) = planned("string_post_tapped");

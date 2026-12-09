@@ -116,6 +116,12 @@ pub struct PlannerInput {
     pub input: Option<quiddity::dimensioning::Input>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
+    /// The hole features recognised beside it: a SHA-256 of each one's JSON, by feature ID. A
+    /// hole changed since (by a Spec's correction, or an edited Analysis) takes no sizes from
+    /// the plan, which was made from the hole as recognised
+    /// ([`crate::dims::quiddity_plan::hole_sizes`]).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub holes: std::collections::BTreeMap<String, String>,
 }
 
 fn single_part_keys(keys: &BTreeMap<String, usize>) -> bool {
@@ -5375,24 +5381,26 @@ pub fn plan_recovered(analysis: &Analysis, spec: &Spec) -> Result<Plan, Invalid>
     }
     let migration = crate::stable_ids::migrate(spec, analysis)?;
     let spec = &migration.spec;
-    let result = crate::decision_overrides::boundary(analysis, spec, || {
-        let plan = crate::bom::with_titles(analysis, spec, || {
-            layout::with_gutter(
-                spec.sheet.frame_gutter.unwrap_or(layout::FRAME_GUTTER),
-                || {
-                    let plan = plan_recovered_once(analysis, spec)?;
-                    let plan = balloon_fallback(analysis, spec, plan)?;
-                    let mut plan = manufacturing_fallback(analysis, spec, plan, |s| {
-                        plan_recovered_once(analysis, s)
-                    })?;
-                    crate::graphical_pmi::apply(analysis, &mut plan);
-                    crate::hole_exits::report(analysis, &mut plan);
-                    plan.record_callout_offsets();
-                    Ok(plan)
-                },
-            )
-        })?;
-        retain_unapplied_edits(analysis, plan, plan_recovered)
+    let result = crate::planning::with_process(spec, || {
+        crate::decision_overrides::boundary(analysis, spec, || {
+            let plan = crate::bom::with_titles(analysis, spec, || {
+                layout::with_gutter(
+                    spec.sheet.frame_gutter.unwrap_or(layout::FRAME_GUTTER),
+                    || {
+                        let plan = plan_recovered_once(analysis, spec)?;
+                        let plan = balloon_fallback(analysis, spec, plan)?;
+                        let mut plan = manufacturing_fallback(analysis, spec, plan, |s| {
+                            plan_recovered_once(analysis, s)
+                        })?;
+                        crate::graphical_pmi::apply(analysis, &mut plan);
+                        crate::hole_exits::report(analysis, &mut plan);
+                        plan.record_callout_offsets();
+                        Ok(plan)
+                    },
+                )
+            })?;
+            retain_unapplied_edits(analysis, plan, plan_recovered)
+        })
     });
     result.map(|mut plan| {
         retain_edited_ink(analysis, spec, &mut plan, true);
@@ -6461,12 +6469,14 @@ pub fn plan_escalated(analysis: &Analysis, spec: &Spec) -> Result<Plan, Invalid>
     }
     let migration = crate::stable_ids::migrate(spec, analysis)?;
     let spec = &migration.spec;
-    let result = crate::decision_overrides::boundary(analysis, spec, || {
-        crate::bom::with_titles(analysis, spec, || {
-            let mut plan = plan_escalated_layout(analysis, spec)?;
-            crate::characteristics::apply(analysis, &mut plan);
-            crate::hole_exits::report(analysis, &mut plan);
-            Ok(plan)
+    let result = crate::planning::with_process(spec, || {
+        crate::decision_overrides::boundary(analysis, spec, || {
+            crate::bom::with_titles(analysis, spec, || {
+                let mut plan = plan_escalated_layout(analysis, spec)?;
+                crate::characteristics::apply(analysis, &mut plan);
+                crate::hole_exits::report(analysis, &mut plan);
+                Ok(plan)
+            })
         })
     });
     result.map(|mut plan| {
@@ -6755,22 +6765,25 @@ pub fn plan(analysis: &Analysis, spec: &Spec) -> Result<Plan, Invalid> {
     }
     let migration = crate::stable_ids::migrate(spec, analysis)?;
     let spec = &migration.spec;
-    let result = crate::decision_overrides::boundary(analysis, spec, || {
-        let plan = crate::bom::with_titles(analysis, spec, || {
-            layout::with_gutter(
-                spec.sheet.frame_gutter.unwrap_or(layout::FRAME_GUTTER),
-                || {
-                    let plan = plan_once(analysis, spec)?;
-                    let mut plan =
-                        manufacturing_fallback(analysis, spec, plan, |s| plan_once(analysis, s))?;
-                    crate::graphical_pmi::apply(analysis, &mut plan);
-                    crate::hole_exits::report(analysis, &mut plan);
-                    plan.record_callout_offsets();
-                    Ok(plan)
-                },
-            )
-        })?;
-        retain_unapplied_edits(analysis, plan, self::plan)
+    let result = crate::planning::with_process(spec, || {
+        crate::decision_overrides::boundary(analysis, spec, || {
+            let plan = crate::bom::with_titles(analysis, spec, || {
+                layout::with_gutter(
+                    spec.sheet.frame_gutter.unwrap_or(layout::FRAME_GUTTER),
+                    || {
+                        let plan = plan_once(analysis, spec)?;
+                        let mut plan = manufacturing_fallback(analysis, spec, plan, |s| {
+                            plan_once(analysis, s)
+                        })?;
+                        crate::graphical_pmi::apply(analysis, &mut plan);
+                        crate::hole_exits::report(analysis, &mut plan);
+                        plan.record_callout_offsets();
+                        Ok(plan)
+                    },
+                )
+            })?;
+            retain_unapplied_edits(analysis, plan, self::plan)
+        })
     });
     result.map(|mut plan| {
         retain_edited_ink(analysis, spec, &mut plan, false);

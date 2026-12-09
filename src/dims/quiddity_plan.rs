@@ -13,6 +13,7 @@ use crate::process::{self, Process};
 use haecceity::Part;
 use quiddity::dimensioning::{Datum, Input, Kind, Policy, Required};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 
 /// The largest inclination, in degrees, at which the planner treats a face as drafted rather
 /// than as a face of its own to locate: 5° for moulded and cast parts, whose faces carry draft;
@@ -77,7 +78,22 @@ pub(crate) fn build(
         recognition: recognition_key(&recognition.fingerprints),
         refused: built.as_ref().err().cloned(),
         input: built.ok(),
+        holes: a
+            .features
+            .iter()
+            .filter(|f| f.kind == "hole")
+            .map(|f| (f.id.clone(), feature_key(f)))
+            .collect(),
     }
+}
+
+/// The key of a feature as it stands: a SHA-256 of its JSON.
+fn feature_key(f: &crate::bridge::Feature) -> String {
+    // Invariant: features are plain data; serialising them performs no I/O and cannot fail.
+    Sha256::digest(serde_json::to_vec(f).unwrap())
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
 }
 
 /// Why *a*'s stored planner input may not be planned, if it may not: another quiddity built
@@ -110,6 +126,8 @@ pub(crate) fn input(a: &Analysis, spec: &Spec) -> Option<Result<Input, String>> 
     };
     let mut input = input.clone();
     input.policy.draft_angle_max_deg = policy(a, spec).draft_angle_max_deg;
+    #[cfg(test)]
+    tests::SEEN.with(|s| s.borrow_mut().push(input.policy.draft_angle_max_deg));
     // Datums are passed through unchanged when they carry no stated plane (as [`datums`]'
     // never do), so the Analysis's current PMI (an authored PMI model's, say) replaces them.
     input.datums = datums(a);
@@ -142,12 +160,9 @@ pub(crate) fn overall(input: &Input, required: &[Required]) -> [Option<f64>; 3] 
     out
 }
 
-/// draftwright's feature IDs by their faces, for naming what the planner supports. Used only
-/// by tests until a drawing names the planner's holes (#578's hole PRs).
-#[cfg(test)]
+/// draftwright's feature IDs by their faces, for naming what the planner supports.
 pub(crate) struct FeatureIds(std::collections::BTreeMap<Vec<usize>, String>);
 
-#[cfg(test)]
 impl FeatureIds {
     pub(crate) fn new(a: &Analysis) -> Self {
         Self(
@@ -167,10 +182,147 @@ impl FeatureIds {
     }
 }
 
+/// A hole's sizes as quiddity's plan states them, by draftwright's parameter names (the
+/// planner's roles: `bore.diameter`, `bore.depth`, `counterbore.depth`, `far_steps.0.diameter`,
+/// `mouth_chamfer.size`, …). A member of a pattern or of a group of identical holes has the
+/// sizes its owner states for all of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HoleSizes {
+    pub sizes: BTreeMap<String, f64>,
+    /// The plan states no depth because the hole's bottom is unknown: its bore's extent is not
+    /// an established blind drilling depth (quiddity's rule; decided for #578).
+    pub unknown_bottom: bool,
+    /// The direction the planner drills it, in the part's frame: its `mouth_chamfer` is at the
+    /// end this points in from, `far_mouth_chamfer` at the other.
+    pub direction: [f64; 3],
+}
+
+/// The sizes quiddity's plan states for each of *a*'s holes, by draftwright's feature ID, under
+/// *process* (a Spec's, else the file's or the material's); *threaded* names the holes
+/// (draftwright's IDs) a thread owns, which the planner then gives the threaded drilling depth
+/// (`Input::threaded`). None when *a* has no planner input or quiddity refused to build one:
+/// the holes keep draftwright's own sizes.
+pub(crate) fn hole_sizes(
+    a: &Analysis,
+    process: Option<Process>,
+    threaded: &std::collections::BTreeSet<&str>,
+) -> Option<BTreeMap<String, HoleSizes>> {
+    let spec = Spec {
+        process,
+        ..Spec::default()
+    };
+    let mut input = input(a, &spec)?.ok()?;
+    let ids = FeatureIds::new(a);
+    input.threaded = input
+        .holes
+        .iter()
+        .filter(|h| ids.of(&h.support).is_some_and(|id| threaded.contains(id)))
+        .map(|h| h.support.feature.clone())
+        .collect();
+    let (required, conveyed) = quiddity::dimensioning::plan(&input);
+    let stated: BTreeMap<&str, &Required> = required
+        .iter()
+        .filter(|r| matches!(r.kind, Kind::Size { .. }))
+        .map(|r| (r.id.as_str(), r))
+        .collect();
+    let by: BTreeMap<&str, &quiddity::dimensioning::Conveyed> =
+        conveyed.iter().map(|c| (c.id.as_str(), c)).collect();
+    // A size's nominal: its own requirement's, or the one requirement that conveys it (a
+    // pattern's or a group's size states each member's), followed to the size stated.
+    let nominal = |id: &str| {
+        let mut id = id;
+        for _ in 0..8 {
+            if let Some(r) = stated.get(id) {
+                return Some(r.nominal);
+            }
+            match by.get(id).map(|c| c.by.as_slice()) {
+                Some([one]) => id = one,
+                _ => return None,
+            }
+        }
+        None
+    };
+    // A hole changed since the input was built (a Spec's correction, an edited Analysis) keeps
+    // its own sizes: the plan was made from the hole as recognised.
+    let recognised = a.planner_input.as_ref().map(|p| &p.holes);
+    let unchanged = |id: &str| {
+        recognised.is_none_or(|r| {
+            r.is_empty()
+                || a.features
+                    .iter()
+                    .find(|f| f.id == id)
+                    .is_some_and(|f| r.get(id) == Some(&feature_key(f)))
+        })
+    };
+    let mut out = BTreeMap::new();
+    for h in &input.holes {
+        let Some(id) = ids.of(&h.support).filter(|id| unchanged(id)) else {
+            continue;
+        };
+        let prefix = format!("dim:{}/", h.support.feature);
+        let mut sizes = HoleSizes::default();
+        for size in stated.keys().copied().chain(by.keys().copied()) {
+            // A size's role; a location from the hole (`…/to/…`) is not one.
+            let Some(role) = size.strip_prefix(&prefix).filter(|r| !r.contains('/')) else {
+                continue;
+            };
+            if let Some(v) = nominal(size) {
+                sizes.sizes.insert(role.to_string(), v);
+            }
+        }
+        sizes.unknown_bottom = by
+            .get(format!("{prefix}bore.depth").as_str())
+            .is_some_and(|c| c.by.is_empty() && c.why.starts_with("bottom is unknown"));
+        let f = &input.frame;
+        sizes.direction = [0, 1, 2]
+            .map(|i| h.direction[0] * f.x[i] + h.direction[1] * f.y[i] + h.direction[2] * f.z[i]);
+        out.insert(id.to_string(), sizes);
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
+
+    thread_local! {
+        /// The draft limits the planner's inputs were given, in order.
+        pub(super) static SEEN: std::cell::RefCell<Vec<f64>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// A moulded Spec reaches the planner on the drawing's own path, through the dimension
+    /// inventory cached per Analysis: planned after a machined drawing of the same Analysis in
+    /// one retained session, its planner input has the 5° draft limit, and the machined drawing's
+    /// has none.
+    #[test]
+    fn a_moulded_spec_reaches_the_planner_when_drawing() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/pmi/step/bracket_positions.step.gz");
+        let (_, a) = crate::model::analyse_native(&path).unwrap();
+        let moulded = Spec {
+            process: Some(Process::Moulded),
+            ..Spec::default()
+        };
+        for (spec, deg, fresh) in [
+            (&Spec::default(), 0., true),
+            (&moulded, 5., true),
+            (&Spec::default(), 0., false),
+        ] {
+            SEEN.with(|s| s.borrow_mut().clear());
+            crate::planning::with_retained(&a, || crate::model::plan(&a, spec)).unwrap();
+            let seen = SEEN.with(|s| s.take());
+            assert!(
+                !fresh || !seen.is_empty(),
+                "{:?}: the planner was not asked",
+                spec.process
+            );
+            assert!(
+                seen.iter().all(|&d| d == deg),
+                "{:?}: {seen:?}",
+                spec.process
+            );
+        }
+    }
 
     #[test]
     fn only_moulded_and_cast_parts_allow_draft() {

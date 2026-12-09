@@ -617,6 +617,42 @@ impl<'a> Hole<'a> {
         crate::dims::toward_viewer(self.direction)
     }
 
+    /// Its near steps from the bore outward, each with its role: the counterbore, the outer
+    /// steps innermost first (`outer_steps.{i}`, *i* quiddity's index, outermost first), then
+    /// the spotface. Each counterbore-class step's depth is from the face (the mouth): its own
+    /// height and those of the steps outside it and the spotface's (the spotface lies at the
+    /// mouth; maintainer decision, 2026-11-25); the spotface keeps its own.
+    pub fn steps_from_face(&self) -> Vec<(String, Recess)> {
+        let from_face = |r: &Recess, n: usize| {
+            let outside: Option<f64> = self.outer_steps[..n]
+                .iter()
+                .chain(&self.spotface)
+                .map(|o| o.depth)
+                .sum();
+            Recess {
+                depth: r.depth.zip(outside).map(|(d, o)| d + o),
+                ..*r
+            }
+        };
+        self.counterbore
+            .map(|r| {
+                (
+                    "counterbore".to_string(),
+                    from_face(&r, self.outer_steps.len()),
+                )
+            })
+            .into_iter()
+            .chain(
+                self.outer_steps
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .map(|(i, r)| (format!("outer_steps.{i}"), from_face(r, i))),
+            )
+            .chain(self.spotface.map(|r| ("spotface".to_string(), r)))
+            .collect()
+    }
+
     /// Its recesses from the bore outward: the counterbore, the outer steps innermost first,
     /// then the spotface.
     pub fn recesses(&self) -> impl Iterator<Item = Recess> + '_ {

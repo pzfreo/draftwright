@@ -1031,15 +1031,18 @@ fn a_hole_position_frame_stays_with_its_taller_size_label() {
     assert_eq!(label.arrows.len(), 1);
     let view = plan.views.iter().find(|v| v.id == size.view).unwrap();
     // frame laid out as CAD's TOLERANCE (Paul 2026-11-12): the 5 mm frame
-    // now fits beside the upper half of the hole, left of the outline. Prove
+    // fits beside the hole, left of the outline. Prove
     // both boxes and the shelf clear that outline, retaining the short outward route.
     let height = (a.envelope[1][2] - a.envelope[0][2]) * view.scale;
     let left = view.at[0] - 0.5 * (a.envelope[1][0] - a.envelope[0][0]) * view.scale;
     assert!(label.label_box[2].max(position.label_box[2]) < left);
     assert!(label.lines.last().unwrap()[1][0] < left);
     assert!((position.label_box[3] - position.label_box[1] - 5.0).abs() < 1e-6);
+    // #578 (decided: the unknown bottom's depth is left off) shortens the label to
+    // `⌀1.7 +0.06/0`; the pair now stands beside the lower half of the hole, so its leader
+    // runs down from the tip (it ran up to the upper half while the label said `↧ 5.4`).
     let tip = label.lines[0][0];
-    assert!(label.lines.iter().flatten().all(|p| p[1] >= tip[1] - 1e-6));
+    assert!(label.lines.iter().flatten().all(|p| p[1] <= tip[1] + 1e-6));
     let length: f64 = label
         .lines
         .iter()
