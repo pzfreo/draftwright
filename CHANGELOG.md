@@ -17,6 +17,9 @@ All notable changes to draftwright are recorded here, in the style of
     the basis names it as the tangent;
   - a hole or pattern on the axis of the part's round outline is not located from its tangent,
     as before (#104).
+  - draftwright's other locations from a box side on that axis (slots, notches, step levels)
+    move to the same origin (cadgenbench 245's slots in y from its back face), except NIST
+    CTC-04's step levels, which stay on its bottom face until the levels are adopted (step 5).
   A file's datums and a Spec's `origin/<axis>` still set the origin; the Spec's is passed to the
   planner. Where the plan states no location of a hole, where its frame is not the part's
   (#223's origins stay on linkrods and GRM-04), and for a turned part's axial locations,

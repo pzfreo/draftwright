@@ -893,9 +893,9 @@ mod tests {
 
     /// One origin per axis (decided for #578: length origins are the planner's): where the plan
     /// locates cadgenbench 245's holes in y from its back face, the slots' locations in y, which
-    /// draftwright measured from the front tangent, are measured from the back face too; and
-    /// NIST CTC-04 (rd)'s step levels in z follow its holes to the top face, as quiddity's own
-    /// plan measures those steps.
+    /// draftwright measured from the front tangent, are measured from the back face too. NIST
+    /// CTC-04 (rd) is the one known exception: its holes in z move to the top face, while its six
+    /// step levels stay on the bottom face (`holes::MIXED_Z_LEVELS`, reverted in #578's step 5).
     #[test]
     fn draftwright_families_follow_the_planned_origin_of_their_axis() {
         let Some(corpus) = corpus() else { return };
@@ -934,8 +934,24 @@ mod tests {
 
         let (_, a) =
             crate::model::analyse_native(&corpus.join("nist/nist_ctc_04_asme1_rd.stp")).unwrap();
-        let top = a.envelope[1][2];
+        let [bottom, top] = [a.envelope[0][2], a.envelope[1][2]];
         let (wants, ..) = super::super::wants(&a);
+        let holes: Vec<_> = wants
+            .iter()
+            .filter(|w| {
+                w.measurements
+                    .iter()
+                    .any(|m| m.feature.starts_with("f:hole") && m.parameter.starts_with("location"))
+            })
+            .filter_map(|w| match w.shape {
+                crate::dims::Shape::Linear { a: p, axis: 2, .. } => Some((&w.id, p[2])),
+                _ => None,
+            })
+            .collect();
+        assert!(!holes.is_empty());
+        for (id, from) in holes {
+            assert!((from - top).abs() < 1e-6, "{id}: from {from}");
+        }
         let levels: Vec<_> = wants
             .iter()
             .filter(|w| {
@@ -950,7 +966,7 @@ mod tests {
             .collect();
         assert_eq!(levels.len(), 6, "{levels:?}");
         for (id, from) in levels {
-            assert!((from - top).abs() < 1e-6, "{id}: from {from}");
+            assert!((from - bottom).abs() < 1e-6, "{id}: from {from}");
         }
     }
 
