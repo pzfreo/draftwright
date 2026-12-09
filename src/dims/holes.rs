@@ -1455,11 +1455,16 @@ impl Origin {
     fn planned(analysis: &Analysis, o: &super::quiddity_plan::PlannedOrigin, k: usize) -> Self {
         let [lo, hi] = analysis.envelope;
         // On a box side, the box's own station: the planner's, mapped back from its frame,
-        // can differ from it in the last bits.
+        // can differ from it in the last bits. A plane within quiddity's half resolution
+        // (0.005 mm) of a side is that side's face, measured where it lies.
         let (side, at) = if (o.at - lo[k]).abs() < 1e-4 {
             (Some(LOW[k]), lo[k])
         } else if (o.at - hi[k]).abs() < 1e-4 {
             (Some(HIGH[k]), hi[k])
+        } else if (o.at - lo[k]).abs() < 0.005 {
+            (Some(LOW[k]), o.at)
+        } else if (o.at - hi[k]).abs() < 0.005 {
+            (Some(HIGH[k]), o.at)
         } else {
             (None, o.at)
         };
