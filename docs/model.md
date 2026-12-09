@@ -149,6 +149,21 @@ edited.
   the file's axes. A part further off its axes is drawn in the file's axes as before. The
   frame is worked out only when some plane normal or cylinder axis is off the file's axes. No
   Spec field turns squaring off yet: the Analysis is made before any Spec is read.
+- **quiddity's planner input** (#578; no schema bump, `planner_input` is optional): with Rust
+  quiddity's recognition, the input of quiddity's dimensioning planner
+  (`quiddity::dimensioning::Input`), built once from the same recognition as the features and
+  `fingerprints` (`Input::from_recognition_with`, so the part is not recognised again), so a plan
+  made from a saved Analysis needs no STEP file. `producer` names the quiddity that built it and
+  `recognition` is a SHA-256 of the fingerprints of the recognition it was built from;
+  `plan` refuses an Analysis whose input another quiddity built or whose fingerprints are not the
+  ones it was built from (analyse again). Spec corrections change features, not fingerprints, so
+  the input stays; the planner sees quiddity's own recognition, not the corrections. When the plan
+  is made, the input's draft limit is set by the part's process (5° moulded or cast, else 0°) and
+  its datums are those of the Analysis's PMI. The overall sizes (width, depth, height) are the
+  plan's overall extents where they equal the envelope's but for rounding; elsewhere, for now,
+  the envelope's (a question for quiddity, #578). Absent with `--features` or `--no-features` and in analyses made before
+  it, whose overall sizes are the envelope's, as before; quiddity's refusal to build it is kept in
+  `refused`.
 - **Assemblies: one chosen part** (draftwright-rust #8, slice 3; no schema bump, every field is
   optional and absent for a file of one part, whose Analysis is byte-identical). A STEP file's
   distinct parts are listed by `draftwright parts part.step` (serve/MCP `parts`):

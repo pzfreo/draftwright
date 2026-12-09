@@ -6,6 +6,13 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- The overall sizes (width, depth, height) of a part that is not turned whole come from
+  quiddity's dimensioning planner (#578, the second step of its adoption). A native Analysis
+  carries the planner's input (`planner_input`), built once from the recognition its features
+  come from; `plan` refuses an Analysis whose input another quiddity or another recognition made
+  (analyse again). Drawings are unchanged: where the planner states no overall extent on an
+  axis, or another value, the envelope's is kept for now.
+
 - Following quiddity's recognition changes (quiddity 0.7.1):
   - A revision of a symmetric part asks which twin is which instead of carrying the twin the
     alignment happened to choose. On a part saved turned and otherwise unchanged, the features
