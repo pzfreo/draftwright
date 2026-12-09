@@ -1159,16 +1159,25 @@ fn retained_leader_crossings_have_no_clear_route(path: &Path) {
         .flat_map(|p| p.subjects.iter().map(String::as_str))
         .filter(|s| callouts.contains(s))
         .collect();
-    // The local slot-group layout now clears cgb245's formerly retained
-    // crossings. Preserve that positive result and the actual radius callout.
+    // The local slot-group layout now clears cgb245's formerly retained slot
+    // crossings. Preserve that positive result and the actual radius callout. The
+    // one retained crossing is between its two ⌀5 hole callouts since #578 step 4
+    // located its holes from the back face, recorded as known in
+    // known_leaders.json (#604); it must still have no clear route (below).
     if path.ends_with("cgb245.step") {
-        assert!(retained.is_empty(), "{retained:?}");
+        let known = BTreeSet::from([
+            "d:f:hole:f16/bore.diameter",
+            "d:f:hole_pattern:f17/bore.diameter",
+        ]);
+        assert!(retained.is_empty() || retained == known, "{retained:?}");
         assert!(
             plan.dimensions
                 .iter()
                 .any(|d| d.id == "d:f:slot:f13/slot_end_radius.radius" && d.placed.is_some())
         );
-        return;
+        if retained.is_empty() {
+            return;
+        }
     }
     // CTC-04 still keeps crossings (its strips are full), so the exhaustive
     // clear-route audit below remains nonvacuous.

@@ -215,5 +215,12 @@
     "crossing": "line:d:f:boss:f160/boss.diameter",
     "verdict": "rust-wrong",
     "reason": "On connector109 the two equal 6 wide grooves are one counted callout since #220 (2× 6 WIDE × ø122, claiming both), and the three ø130.94 lands are the overall diameter's, so the front view's left column loses four crowded callouts and the bounded leader search no longer caps (the previous annotation_leader_search_capped is gone). The counted callout leaves from its first groove's right-hand site, and its leader's root crosses the ø122 boss diameter's extension line where that line runs up the silhouette past the groove. A placement residual at the leader's root: every callout remains drawn, the label is clear, and the sheet is otherwise less crowded than before (scratchpad renders compared)."
+  },
+  {
+    "part": "cgb245 (native)",
+    "callout": "d:f:hole:f16/bore.diameter",
+    "crossing": "line:d:f:hole_pattern:f17/bore.diameter",
+    "verdict": "rust-wrong",
+    "reason": "#578 hole locations (step 4): cgb245's holes and hole pattern are located in y from its back face, so the plan view's location ink changes. In the leader solve that places them (A2 1:2 with the A0 preference), each of the two callouts has a single candidate left, both carrying hard penalties: the 2x ø5 THRU leader runs from (38.48, 184.95) up to its elbow at (37.5, 243.65) and the 4x ø5 THRU leader from (38.54, 210.40) to (39.5, 243.65), shoulders out opposite ways, and the two leaders meet where they run side by side. No assignment can separate them; a new route needs new candidates in that column. Recorded as known for #578 step 4 with the other leader-search residuals of #604; restore the earlier routes when #604 is fixed. Reported as annotation_leader_crossing."
   }
 ]
