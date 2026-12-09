@@ -1454,12 +1454,14 @@ impl Origin {
     /// (a datum's plane inside the part) the plane at its station.
     fn planned(analysis: &Analysis, o: &super::quiddity_plan::PlannedOrigin, k: usize) -> Self {
         let [lo, hi] = analysis.envelope;
-        let side = if (o.at - lo[k]).abs() < 1e-4 {
-            Some(LOW[k])
+        // On a box side, the box's own station: the planner's, mapped back from its frame,
+        // can differ from it in the last bits.
+        let (side, at) = if (o.at - lo[k]).abs() < 1e-4 {
+            (Some(LOW[k]), lo[k])
         } else if (o.at - hi[k]).abs() < 1e-4 {
-            Some(HIGH[k])
+            (Some(HIGH[k]), hi[k])
         } else {
-            None
+            (None, o.at)
         };
         let named = match side {
             Some(side) if o.plane => format!("the part's {side} face"),
@@ -1470,7 +1472,7 @@ impl Origin {
                 AXES[k]
             ),
         };
-        Self { at: o.at, named }
+        Self { at, named }
     }
 }
 
