@@ -302,6 +302,10 @@ fn bore_evidence(part: &haecceity::Part, a: &Analysis, cameras: &mut Vec<Project
         let Ok(hole) = holes::Hole::read(feature, &frame) else {
             continue;
         };
+        // A blind hole is seen from its entry. A through hole has no entry end: which end
+        // quiddity presents is a gauge (an entry field is quiddity#546), so both ends are kept,
+        // the presented one first, and the planner falls back to the other where the first
+        // cannot state the hole's location ([`crate::auxiliary::retain_dimensioned`]).
         let mut ends = Vec::new();
         for toward in [direction, direction.map(|x| -x)]
             .into_iter()
@@ -315,10 +319,6 @@ fn bore_evidence(part: &haecceity::Part, a: &Analysis, cameras: &mut Vec<Project
                     edges: witnesses(a, feature, view, curves),
                     profile_ends: profile_ends(a, &hole, view, curves),
                 });
-                // Keep the preferred side if it has the ordinary in-face pair.
-                if crate::lint::auxiliary_geometry::has_face_pair(a, feature, toward) {
-                    break;
-                }
             }
         }
         evidence.insert(feature.id.clone(), ends);

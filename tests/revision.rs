@@ -166,20 +166,130 @@ fn a_resized_boss_is_one_changed_callout() {
     assert_eq!(r.report.verdict, "problems");
 }
 
-#[test]
-fn symmetric_repeats_are_asked_not_guessed() {
-    let r = revised("plate_thickened", spec(json!({})));
+/// The two ⌀7 holes of `symmetric_holes.py`'s plate, one at each end: a half turn about the
+/// plate's centre takes each onto the other.
+fn twins_asked(r: &Revised) {
+    // quiddity broke the tie (none of its own entries is ambiguous): draftwright asks.
     assert!(
-        r.report
+        r.correspondence
             .features
             .iter()
-            .any(|f| f.class == "ambiguous" && f.candidates.len() > 1)
+            .all(|e| e.class != quiddity::correspondence::Class::Ambiguous)
     );
+    let holes: Vec<_> = r
+        .report
+        .features
+        .iter()
+        .filter(|f| f.kind == "hole")
+        .collect();
+    assert_eq!(holes.len(), 2, "{:?}", r.report.features);
+    for f in holes {
+        assert_eq!(f.class, "ambiguous", "{f:?}");
+        assert_eq!(f.candidates.len(), 2, "{f:?}");
+    }
     assert_eq!(r.report.verdict, "decide");
+    assert!(r.report.question.is_none(), "each tie is asked by itself");
     assert!(
         r.markdown("plate", None)
             .contains("can't tell which it is now")
     );
+}
+
+#[test]
+fn symmetric_repeats_are_asked_not_guessed() {
+    // The plate changed (6 → 9 thick) and is symmetric: the half turn fits it as well as the
+    // identity, so which hole is which is a tie, told from quiddity's other motions.
+    let r = revised("symmetric_thickened", spec(json!({})));
+    assert!(r.correspondence.alignment.symmetric);
+    twins_asked(&r);
+}
+
+#[test]
+fn a_symmetric_part_saved_turned_asks_which_twin_is_which() {
+    // Unchanged but saved turned a half turn: quiddity's face map under each alternative says
+    // which entries the alternatives map elsewhere.
+    let r = revised("symmetric_turned", spec(json!({})));
+    assert_eq!(
+        r.correspondence.verdict,
+        quiddity::correspondence::Verdict::Symmetric
+    );
+    twins_asked(&r);
+}
+
+#[test]
+fn a_tie_is_asked_of_every_twin() {
+    // One hole moved (x = 65 → 70): the identity keeps the other hole, the half turn keeps
+    // none better, so the twins are a tie. The unmoved hole is asked too, not carried to the
+    // new hole that is also its moved twin's candidate.
+    let r = revised("symmetric_hole_moved", spec(json!({})));
+    assert!(r.correspondence.alignment.symmetric);
+    // quiddity carried the unmoved hole and asked nothing: only closing the tie asks it.
+    let holes = |class| {
+        r.correspondence
+            .features
+            .iter()
+            .filter(|e| e.class == class && e.old.starts_with("holes/"))
+            .count()
+    };
+    assert_eq!(holes(quiddity::correspondence::Class::Carried), 1);
+    assert_eq!(holes(quiddity::correspondence::Class::Ambiguous), 0);
+    let holes: Vec<_> = r
+        .report
+        .features
+        .iter()
+        .filter(|f| f.kind == "hole" && f.old.is_some())
+        .collect();
+    assert_eq!(holes.len(), 2, "{:?}", r.report.features);
+    for f in &holes {
+        assert_eq!(f.class, "ambiguous", "{f:?}");
+    }
+    // Each one's candidates include the other's.
+    for f in &holes {
+        for g in &holes {
+            for c in &g.candidates {
+                assert!(f.candidates.contains(c), "{f:?} lacks {c} of {g:?}");
+            }
+        }
+    }
+    // No new hole is carried as a match while it is another entry's candidate.
+    let candidates: Vec<&String> = r
+        .report
+        .features
+        .iter()
+        .flat_map(|f| &f.candidates)
+        .collect();
+    for f in &r.report.features {
+        if f.class == "adapted"
+            && let Some(n) = &f.new
+        {
+            assert!(!candidates.contains(&n), "{n} carried and asked");
+        }
+    }
+    assert_eq!(r.report.verdict, "decide");
+}
+
+#[test]
+fn a_thickened_plate_carries_its_holes_deepened() {
+    // quiddity#427 aligns plate_thickened at the identity, and the plate is not symmetric (its
+    // holes are not placed symmetrically), so nothing is a tie: each hole is adapted, only
+    // deeper.
+    let r = revised("plate_thickened", spec(json!({})));
+    assert!(!r.correspondence.alignment.symmetric);
+    let holes: Vec<_> = r
+        .report
+        .features
+        .iter()
+        .filter(|f| f.kind == "hole")
+        .collect();
+    assert!(!holes.is_empty());
+    for f in holes {
+        assert_eq!(f.class, "adapted", "{f:?}");
+        assert_eq!(f.new, f.old);
+        let depth = &f.changes["sizes.depth"];
+        assert!((depth.old.as_f64().unwrap() - 10.).abs() < 1e-6, "{f:?}");
+        assert!((depth.new.as_f64().unwrap() - 12.).abs() < 1e-6, "{f:?}");
+    }
+    assert_eq!(r.report.verdict, "ok");
 }
 
 #[test]
