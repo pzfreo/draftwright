@@ -1595,7 +1595,7 @@ fn round_whole(analysis: &Analysis, view: usize, k: usize, axis: P3) -> bool {
 /// recesses, step levels) on each axis where quiddity's plan locates the holes, from the plan's
 /// origin there, so that one axis has one origin (decided for #578: length origins are the
 /// planner's). Only locations from a box side move; those from another feature stay.
-/// Datum-controlled parts, Spec origins and a turned part's axial axis keep theirs
+/// Axes a datum controls, Spec origins and a turned part's axial axis keep theirs
 /// ([`super::pmi_policy`], [`super::turned::axial_datum`]).
 ///
 /// Step levels in z (`step_height.*`, `step_position.*`) keep draftwright's origin until #578's
@@ -1611,11 +1611,16 @@ pub(super) fn planned_origins(
     wants: &mut Vec<Want>,
     problems: &mut Vec<Problem>,
 ) {
-    if super::pmi_policy::controls_origins(analysis) {
-        return;
-    }
     let Some(planned) = super::quiddity_plan::hole_locations(analysis, spec) else {
         return;
+    };
+    // On a part whose PMI controls its origins, an axis a datum controls is measured from that
+    // datum ([`super::pmi_policy::origins`]); on its other axes the holes follow the plan
+    // ([`wants`]), and so do these.
+    let datum_axes = if super::pmi_policy::controls_origins(analysis) {
+        super::pmi_policy::datum_axes(analysis, spec)
+    } else {
+        [false; 3]
     };
     let fmt = |v| crate::dims::fmt_in(v, spec.units);
     let [lo, hi] = analysis.envelope;
@@ -1636,7 +1641,7 @@ pub(super) fn planned_origins(
         let Some(o) = planned.origins[k].as_ref() else {
             continue;
         };
-        if o.datum || axial == Some(k) || spec.origin.contains_key(AXES[k]) {
+        if o.datum || datum_axes[k] || axial == Some(k) || spec.origin.contains_key(AXES[k]) {
             continue;
         }
         let origin = Origin::planned(analysis, o, k);

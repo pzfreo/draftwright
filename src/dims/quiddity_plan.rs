@@ -12,9 +12,10 @@ use crate::pmi::{Category, Reading};
 use crate::process::{self, Process};
 use haecceity::Part;
 use quiddity::dimensioning::{Datum, Input, Kind, Origin, PatternRole, Policy, Required};
-const AXES: [&str; 3] = ["x", "y", "z"];
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+
+const AXES: [&str; 3] = ["x", "y", "z"];
 
 /// The largest inclination, in degrees, at which the planner treats a face as drafted rather
 /// than as a face of its own to locate: 5° for moulded and cast parts, whose faces carry draft;
@@ -189,8 +190,6 @@ fn spec_origins(a: &Analysis, spec: &Spec, input: &mut Input) {
 pub(crate) struct PlannedOrigin {
     /// Its station along the part's axis.
     pub at: f64,
-    /// The planner's support it is (`plane:…`, `end:…`, `datum:…`).
-    pub feature: String,
     /// It is a plane (a curved end's tangent is not).
     pub plane: bool,
     /// It is a datum's: the file's (its faces) or the Spec's stated origin (`origin/<axis>`).
@@ -319,7 +318,6 @@ fn hole_locations_uncached(a: &Analysis, spec: &Spec) -> Option<HoleLocations> {
         };
         let origin = PlannedOrigin {
             at: input.frame.to_world(from.at)[w],
-            feature: from.feature.clone(),
             plane: from.plane,
             datum: from.feature.starts_with("datum:")
                 || input
