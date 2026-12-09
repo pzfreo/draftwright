@@ -726,9 +726,10 @@ fn linework_overrides_leave_sections_and_cutting_plane_rules_intact() {
 }
 
 /// `linkrods.step.gz` (OCCT sample data): a ø1.5 boss's round face is the part's left and front
-/// box sides. Its ⌀0.440 hole is located from the ⌀1.034 hole's axis on that boss (3.875 and
-/// 0.125), not 4.625 and 0.625 from the boss's tangents, and the ⌀1.034 hole is located by
-/// those dimensions' witnesses on its centre; `origin/<axis>: min` keeps the box sides (#223).
+/// box sides, and no side of the part is flat along x or y. Both holes are located from the
+/// boss's tangents, quiddity's planner's origins (decided for #578: "a curved end's tangent
+/// point"; until then from the ⌀1.034 hole's axis, #223): the ⌀0.440 hole 4.625 and 0.625, the
+/// ⌀1.034 hole on the boss's axis 0.75 and 0.75. `origin/<axis>: min` keeps the box sides.
 #[test]
 fn a_hole_beside_a_round_boss_is_located_from_its_axis() {
     use std::io::Read;
@@ -769,17 +770,19 @@ fn a_hole_beside_a_round_boss_is_located_from_its_axis() {
 
     let p = model::plan_recovered(&a, &Spec::default()).unwrap();
     let found = locations(&p);
-    assert_eq!(found.len(), 2, "{found:?}");
+    assert_eq!(found.len(), 4, "{found:?}");
     for (k, axis) in ["x", "y"].iter().enumerate() {
-        let (_, value, claims) = found
-            .iter()
-            .find(|(id, ..)| *id == format!("d:f:hole:f11/location.length.{axis}"))
-            .unwrap();
-        assert!(
-            (value - (beside[k] - origin[k]).abs()).abs() < 1e-6,
-            "{axis}: {value}"
-        );
-        assert!(claims.contains(&format!("f:hole:f10 location.length.{axis}")));
+        for (feature, hole) in [("f:hole:f10", origin), ("f:hole:f11", beside)] {
+            let (_, value, claims) = found
+                .iter()
+                .find(|(id, ..)| *id == format!("d:{feature}/location.length.{axis}"))
+                .unwrap();
+            assert!(
+                (value - (hole[k] - a.envelope[0][k])).abs() < 1e-6,
+                "{feature} {axis}: {value}"
+            );
+            assert_eq!(claims, &[format!("{feature} location.length.{axis}")]);
+        }
     }
     let d = model::render(&part, &a, &p, &font).unwrap();
     assert!(

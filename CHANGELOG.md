@@ -6,6 +6,19 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- Hole and hole-pattern locations are measured from quiddity's dimensioning planner's origins
+  (#578, the fourth step of its adoption). Requirement IDs, views and wording are unchanged
+  where the origin is. What changes on drawings:
+  - where the part's low side along an axis is not flat but its high side is, its holes are
+    located from the high side (cadgenbench 245's holes in y from its back face);
+  - where neither side is flat, they are located from the low side's round face at its
+    tangent, no longer from the axis of a round feature there (#223's linkrods);
+  - a hole or pattern on the axis of the part's round outline is not located from its tangent,
+    as before (#104).
+  A file's datums and a Spec's `origin/<axis>` still set the origin; the Spec's is passed to the
+  planner. Where the plan states no location of a hole, and for a turned part's axial
+  locations, draftwright's origin is kept.
+
 - Hole sizes come from quiddity's dimensioning planner (#578, the third step of its adoption):
   bore diameters and depths, counterbore, spotface and countersink sizes, far steps and mouth
   chamfers. Callout wording, views, hole tables and requirement IDs are unchanged, and lint

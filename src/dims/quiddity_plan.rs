@@ -11,7 +11,8 @@ use crate::model::{Analysis, PlannerInput, Spec};
 use crate::pmi::{Category, Reading};
 use crate::process::{self, Process};
 use haecceity::Part;
-use quiddity::dimensioning::{Datum, Input, Kind, Policy, Required};
+use quiddity::dimensioning::{Datum, Input, Kind, Origin, PatternRole, Policy, Required};
+const AXES: [&str; 3] = ["x", "y", "z"];
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
@@ -131,7 +132,215 @@ pub(crate) fn input(a: &Analysis, spec: &Spec) -> Option<Result<Input, String>> 
     // Datums are passed through unchanged when they carry no stated plane (as [`datums`]'
     // never do), so the Analysis's current PMI (an authored PMI model's, say) replaces them.
     input.datums = datums(a);
+    spec_origins(a, spec, &mut input);
     Some(Ok(input))
+}
+
+/// The planner's axis and sense for the part's axis *w*: the axis of the input's frame along
+/// it, and whether it runs the other way. None when no axis of the planner's frame is the part's.
+fn planning_axis(input: &Input, w: usize) -> Option<(usize, bool)> {
+    let rows = [input.frame.x, input.frame.y, input.frame.z];
+    (0..3)
+        .find(|&j| (rows[j][w].abs() - 1.).abs() < 1e-9)
+        .map(|j| (j, rows[j][w] < 0.))
+}
+
+/// The Spec's stated origins (`origin/<axis>`) as the planner's: `min` and `max` as its
+/// `Origin::Minimum` and `Origin::Maximum`, any other reference (a face, an axis) as a datum
+/// given by its plane, `origin-<axis>`, named by `Origin::Datum`. A reference the Analysis
+/// cannot resolve leaves the planner's own origin; the drawing's origin pass reports it.
+fn spec_origins(a: &Analysis, spec: &Spec, input: &mut Input) {
+    for (w, axis) in AXES.iter().enumerate() {
+        let Some(reference) = spec.origin.get(*axis) else {
+            continue;
+        };
+        let Some((j, reversed)) = planning_axis(input, w) else {
+            continue;
+        };
+        input.policy.origins[j] = match (reference.as_str(), reversed) {
+            ("min", false) | ("max", true) => Origin::Minimum,
+            ("max", false) | ("min", true) => Origin::Maximum,
+            _ => {
+                let Some(v) = super::pmi_policy::origin(a, reference, w) else {
+                    continue;
+                };
+                let mut at = a.envelope[0];
+                at[w] = v;
+                let label = format!("origin-{axis}");
+                let faces = reference
+                    .strip_prefix("face:")
+                    .and_then(|f| f.parse().ok())
+                    .into_iter()
+                    .collect();
+                input.datums.push(Datum::with_plane(
+                    label.clone(),
+                    faces,
+                    input.frame.to_local(at),
+                    quiddity::dimensioning::axis_direction(j),
+                ));
+                Origin::Datum(label)
+            }
+        };
+    }
+}
+
+/// Where quiddity's plan measures a part's locations from along one of the part's axes.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PlannedOrigin {
+    /// Its station along the part's axis.
+    pub at: f64,
+    /// The planner's support it is (`plane:…`, `end:…`, `datum:…`).
+    pub feature: String,
+    /// It is a plane (a curved end's tangent is not).
+    pub plane: bool,
+    /// It is a datum's: the file's (its faces) or the Spec's stated origin (`origin/<axis>`).
+    pub datum: bool,
+}
+
+/// What quiddity's plan states of the locations of holes and hole patterns.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct HoleLocations {
+    /// By draftwright's feature ID (a hole's, or a pattern's) and the part's axis: the origin
+    /// the plan locates it from, by a location of its own or by another that conveys it; or
+    /// the reason the plan gives where it states no location (`zero length: …`, `on the axis:
+    /// …`, `no physical support: …`). A feature and axis not listed the plan does not mention.
+    pub located: BTreeMap<(String, usize), Result<PlannedOrigin, String>>,
+    /// The origin the plan's hole and pattern locations measure from, by the part's axis.
+    pub origins: [Option<PlannedOrigin>; 3],
+}
+
+/// What quiddity's plan states of the locations of *a*'s holes and hole patterns under *spec*
+/// (its process and stated origins). None when *a* has no planner input or quiddity refused to
+/// build one: the locations keep draftwright's own origins.
+pub(crate) fn hole_locations(a: &Analysis, spec: &Spec) -> Option<HoleLocations> {
+    // Invariant: the key's parts are plain data; serialising them performs no I/O.
+    let key = serde_json::to_vec(&(spec.process, &spec.origin)).unwrap();
+    crate::planning::memo(a, "quiddity-hole-locations", key, || {
+        hole_locations_uncached(a, spec)
+    })
+}
+
+/// A plan of *a* by quiddity's planner under *spec* (its process and stated origins), with its
+/// input; None as [`input`] gives none or an error. Planned once per planning session.
+pub(crate) type Planned =
+    std::rc::Rc<(Input, Vec<Required>, Vec<quiddity::dimensioning::Conveyed>)>;
+
+pub(crate) fn planned(a: &Analysis, spec: &Spec) -> Option<Planned> {
+    // Invariant: the key's parts are plain data; serialising them performs no I/O.
+    let key = serde_json::to_vec(&(spec.process, &spec.origin)).unwrap();
+    crate::planning::memo(a, "quiddity-plan", key, || {
+        let input = input(a, spec)?.ok()?;
+        let (required, conveyed) = quiddity::dimensioning::plan(&input);
+        Some(std::rc::Rc::new((input, required, conveyed)))
+    })
+}
+
+fn hole_locations_uncached(a: &Analysis, spec: &Spec) -> Option<HoleLocations> {
+    let planned = planned(a, spec)?;
+    let (input, required, conveyed) = &*planned;
+    let ids = FeatureIds::new(a);
+    // The planner's hole IDs as draftwright's.
+    let holes: BTreeMap<&str, &str> = input
+        .holes
+        .iter()
+        .filter_map(|h| Some((h.support.feature.as_str(), ids.of(&h.support)?)))
+        .collect();
+    // The planner's pattern IDs, and its line patterns' members, as draftwright's patterns.
+    let ours = a
+        .recognition
+        .as_ref()
+        .map_or(&[][..], |r| r.patterns.as_slice());
+    let mut patterns: BTreeMap<String, &str> = BTreeMap::new();
+    let mut members: BTreeMap<&str, &str> = BTreeMap::new();
+    for p in &input.patterns {
+        let mut p = p.clone();
+        p.members.sort();
+        let mut mapped: Vec<&str> = p
+            .members
+            .iter()
+            .filter_map(|m| holes.get(m.as_str()).copied())
+            .collect();
+        mapped.sort_unstable();
+        let Some(dw) = ours.iter().find(|q| {
+            let mut m: Vec<&str> = q.members.iter().map(String::as_str).collect();
+            m.sort_unstable();
+            m == mapped
+        }) else {
+            continue;
+        };
+        if matches!(p.arrangement, quiddity::dimensioning::Arrangement::Line) {
+            members.extend(mapped.iter().map(|&h| (h, dw.id.as_str())));
+        }
+        patterns.insert(p.id(), dw.id.as_str());
+    }
+    // The part's axis a principal location of the planner's measures along.
+    let part_axis =
+        |j: usize| (0..3).find(|&w| planning_axis(input, w).is_some_and(|(k, _)| k == j));
+    // The owner (draftwright's ID) a location to the planner's *to* with *role* locates.
+    let owner = |to: &str, role: Option<&PatternRole>| -> Option<&str> {
+        if let Some(p) = patterns.get(to) {
+            return Some(p);
+        }
+        let hole = holes.get(to).copied()?;
+        if role == Some(&PatternRole::FirstMember) {
+            return members.get(hole).copied();
+        }
+        Some(hole)
+    };
+    let mut out = HoleLocations::default();
+    // The origin of the plan's hole and pattern locations along each part axis.
+    let mut origins: [Option<PlannedOrigin>; 3] = [None, None, None];
+    for r in required {
+        let Kind::Location { from, to, .. } = &r.kind else {
+            continue;
+        };
+        if matches!(r.pattern, Some(PatternRole::Pitch { .. })) {
+            continue;
+        }
+        let (Some(w), Some(id)) = (
+            r.kind.axis().and_then(part_axis),
+            owner(&to.feature, r.pattern.as_ref()),
+        ) else {
+            continue;
+        };
+        let origin = PlannedOrigin {
+            at: input.frame.to_world(from.at)[w],
+            feature: from.feature.clone(),
+            plane: from.plane,
+            datum: from.feature.starts_with("datum:")
+                || input
+                    .datums
+                    .iter()
+                    .any(|d| !d.faces.is_empty() && d.faces.iter().all(|f| from.faces.contains(f))),
+        };
+        origins[w].get_or_insert_with(|| origin.clone());
+        out.located.insert((id.to_string(), w), Ok(origin));
+    }
+    for c in conveyed {
+        // `dim:<from>/to/<to>/<axis>`: the planner's feature IDs carry no `/`.
+        let Some((to, j)) =
+            c.id.split_once("/to/")
+                .and_then(|(_, rest)| rest.rsplit_once('/'))
+        else {
+            continue;
+        };
+        let (Some(w), Some(id)) = (j.parse().ok().and_then(part_axis), owner(to, None)) else {
+            continue;
+        };
+        let located = if c.by.is_empty() {
+            Err(c.why.clone())
+        } else {
+            // Conveyed by another location (a coincident one, a pattern's): from the same
+            // origin.
+            let Some(origin) = origins[w].clone() else {
+                continue;
+            };
+            Ok(origin)
+        };
+        out.located.entry((id.to_string(), w)).or_insert(located);
+    }
+    out.origins = origins;
+    Some(out)
 }
 
 /// The overall extents quiddity's plan states, by the Analysis's axis: the length of each
@@ -554,5 +763,106 @@ mod tests {
             .map(|d| (d.label.clone(), d.faces.clone()))
             .collect();
         assert_eq!(got, expected);
+    }
+
+    /// The hole locations of *a*'s drawing inventory along part axis *k*: (ID, origin station,
+    /// value).
+    fn located(wants: &[crate::dims::Want], k: usize) -> Vec<(String, f64, f64)> {
+        let parameter = format!("location.length.{}", AXES[k]);
+        wants
+            .iter()
+            .filter(|w| w.id.ends_with(&format!("/{parameter}")))
+            .filter_map(|w| match w.shape {
+                crate::dims::Shape::Linear { a, axis, .. } if axis == k => {
+                    Some((w.id.clone(), a[k], w.value))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// cadgenbench 245's front (its low y side) is only the tangent of a round end and its back
+    /// is flat: quiddity's planner measures its hole locations in y from the back face (decided
+    /// for #578: "the other end"), where draftwright measured them from the tangent; x stays on
+    /// the left face. A Spec's `origin/y: min` reaches the planner as its minimum and keeps the
+    /// front.
+    #[test]
+    fn hole_locations_move_to_the_planners_origin_and_a_spec_origin_is_kept() {
+        let Some(corpus) = corpus() else { return };
+        let (_, a) =
+            crate::model::analyse_native(&corpus.join("cadgenbench_inputs/cgb245.step")).unwrap();
+        let [lo, hi] = a.envelope;
+        let planned = hole_locations(&a, &Spec::default()).unwrap();
+        let y = planned.origins[1].as_ref().unwrap();
+        assert!(y.plane && !y.datum, "{y:?}");
+        assert!((y.at - hi[1]).abs() < 1e-6, "{} vs {}", y.at, hi[1]);
+        let x = planned.origins[0].as_ref().unwrap();
+        assert!(x.plane && (x.at - lo[0]).abs() < 1e-6, "{x:?}");
+
+        let (wants, ..) = super::super::wants(&a);
+        let ys = located(&wants, 1);
+        assert!(!ys.is_empty());
+        for (id, from, value) in &ys {
+            assert!((from - hi[1]).abs() < 1e-6, "{id}: from {from}");
+            let w = wants.iter().find(|w| &w.id == id).unwrap();
+            let crate::dims::Shape::Linear { b, .. } = w.shape else {
+                unreachable!()
+            };
+            assert!((value - (hi[1] - b[1])).abs() < 1e-9, "{id}: {value}");
+            assert!(w.basis.contains("from the part's back face"), "{}", w.basis);
+        }
+        for (id, from, _) in located(&wants, 0) {
+            assert!((from - lo[0]).abs() < 1e-6, "{id}: from {from}");
+        }
+
+        let spec: Spec =
+            serde_json::from_value(serde_json::json!({"origin": {"y": "min"}})).unwrap();
+        let input = input(&a, &spec).unwrap().unwrap();
+        let (j, reversed) = planning_axis(&input, 1).unwrap();
+        assert_eq!(
+            input.policy.origins[j],
+            if reversed {
+                Origin::Maximum
+            } else {
+                Origin::Minimum
+            }
+        );
+        let kept = hole_locations(&a, &spec).unwrap();
+        assert!((kept.origins[1].as_ref().unwrap().at - lo[1]).abs() < 1e-6);
+        let (wants, ..) = super::super::pmi_policy::wants(&a, &spec);
+        let ys = located(&wants, 1);
+        assert!(!ys.is_empty());
+        for (id, from, _) in ys {
+            assert!((from - lo[1]).abs() < 1e-6, "{id}: from {from}");
+        }
+    }
+
+    /// bracket_positions' semantic PMI places datums A, B and C: they reach the planner, its
+    /// hole locations measure from them, and the drawing's origin pass measures them from the
+    /// same datums, as before.
+    #[test]
+    fn a_pmi_parts_datums_own_its_hole_location_origins() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/pmi/step/bracket_positions.step.gz");
+        let (_, a) = crate::model::analyse_native(&path).unwrap();
+        let planned = hole_locations(&a, &Spec::default()).unwrap();
+        let datum: Vec<usize> = (0..3)
+            .filter(|&k| planned.origins[k].as_ref().is_some_and(|o| o.datum))
+            .collect();
+        assert!(!datum.is_empty(), "{:?}", planned.origins);
+        let spec = Spec::default();
+        let point = super::super::pmi_policy::origin_point(&a, &spec);
+        for &k in &datum {
+            let o = planned.origins[k].as_ref().unwrap();
+            assert!((o.at - point[k]).abs() < 1e-6, "{k}: {o:?} vs {}", point[k]);
+        }
+        let (wants, ..) = super::super::pmi_policy::wants(&a, &spec);
+        for &k in &datum {
+            for (id, from, _) in located(&wants, k) {
+                assert!((from - point[k]).abs() < 1e-6, "{id}: from {from}");
+                let w = wants.iter().find(|w| w.id == id).unwrap();
+                assert!(w.basis.contains("measured from datum"), "{}", w.basis);
+            }
+        }
     }
 }
