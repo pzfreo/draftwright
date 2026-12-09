@@ -27,7 +27,7 @@ All notable changes to draftwright are recorded here, in the style of
   (analyse again). Drawings are unchanged: where the planner states no overall extent on an
   axis, or another value, the envelope's is kept for now.
 
-- Following quiddity's recognition changes (quiddity 0.7.1-rc.3):
+- Following quiddity's recognition changes (quiddity 0.7.1):
   - A revision of a symmetric part asks which twin is which instead of carrying the twin the
     alignment happened to choose. On a part saved turned and otherwise unchanged, the features
     and faces another equally good alignment maps elsewhere are reported `ambiguous` with their
