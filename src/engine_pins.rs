@@ -1074,19 +1074,31 @@ fn plan_uncached(a: &Analysis, spec: &Spec, recovered: bool) -> Result<Plan, Inv
         persist(a, &mut result, Some(&reference))
     });
     // Pins written before drawn origins were recorded cannot show whether a location's origin
-    // moved: their locations were re-planned as before (#611), and are named here, once per file.
-    // The same set the drawn origins were just recorded for, so a location whose origin is
-    // never recorded (no linear want regenerates it) is not reported on every reload.
+    // moved: their locations were re-planned as before (#611), and are named here, once per file;
+    // those given an origin now are not named again.
+    // Also named: any pinned location this load records no drawn origin for (no linear want
+    // regenerates it, as for a merged or authored one). Its origin cannot be checked on any
+    // load, so it is reported on every load, by id, with no guess (#611).
     let recorded = result.spec.engine_pins.as_ref().map(|p| &p.annotations);
+    let drawn = |id: &str| {
+        recorded
+            .and_then(|r| r.get(id)?.basis.as_ref())
+            .is_some_and(|b| b.from.is_some())
+    };
+    let location = |id: &str| {
+        result.dimensions.iter().any(|d| {
+            d.id == id
+                && d.measurements
+                    .first()
+                    .is_some_and(|m| crate::dims::pmi_policy::location_role(&m.parameter))
+        })
+    };
     let unknown: Vec<String> = filtered
         .annotations
         .iter()
         .filter(|(id, p)| {
-            !p.omit
-                && p.basis.as_ref().is_none_or(|b| b.from.is_none())
-                && recorded
-                    .and_then(|r| r.get(*id)?.basis.as_ref())
-                    .is_some_and(|b| b.from.is_some())
+            let old = p.basis.as_ref().is_none_or(|b| b.from.is_none());
+            !p.omit && ((old && drawn(id)) || (location(id) && !drawn(id)))
         })
         .map(|(id, _)| id.clone())
         .collect();
@@ -1096,7 +1108,7 @@ fn plan_uncached(a: &Analysis, spec: &Spec, recovered: bool) -> Result<Plan, Inv
             "engine_pins_origin_unknown",
             "warning",
             unknown,
-            "These pins predate recorded drawn origins, so whether a pinned location is still measured from the origin it was drawn from cannot be checked. They were planned as before (a pinned datum basis is still held; otherwise the planner's origin is used), and the origins they are drawn from now are recorded; check these locations against the pinned drawing.",
+            "Whether these pinned locations are still measured from the origin they were drawn from cannot be checked: their pins predate recorded drawn origins, or no drawn origin can be recorded for them (no single-origin location is planned for them, as for one measured from an edge or merged from several). They were planned as before, with no guess (a pinned datum basis is still held; otherwise the planner's origin is used); check these locations against the pinned drawing.",
         );
     }
     if !dropped.is_empty() {

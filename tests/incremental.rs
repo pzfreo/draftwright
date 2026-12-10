@@ -28,6 +28,7 @@ fn source(name: &str) -> Vec<u8> {
         "ctc" => "tests/fixtures/pmi/step/nist_ctc_01_asme1_ap242-e1.stp.gz",
         "linkrods" => "tests/fixtures/parts/linkrods.step.gz",
         "plate" => "tests/fixtures/parts/plate.step",
+        "plate_pin" => "tests/fixtures/pmi/step/assembly_plate_pin.step.gz",
         _ => panic!("unknown fixture"),
     };
     let mut bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
@@ -2602,4 +2603,54 @@ fn an_old_format_cgb245_pin_file_reports_its_unknown_origins_by_id() {
     assert!((f293.value - 129.490).abs() < 1e-3, "{}", f293.value);
     // The origins it is drawn from are recorded now.
     assert_eq!(recorded(&again).len(), expected.len());
+}
+
+#[test]
+fn a_pinned_location_with_no_drawn_origin_is_reported_unknown_on_every_load() {
+    // The plate-and-pin fixture locates hole f23 from two of its plate's edges. No single-origin
+    // location is planned for those dimensions, so no drawn origin is recorded: whether they
+    // keep their origin cannot be checked, and each load says so by id, with no guess (#611).
+    let bytes = source("plate_pin");
+    let pinned = pin_bytes("plate_pin", &bytes);
+    let ids = [
+        "d:f:hole:f23/location.length.f2.e5",
+        "d:f:hole:f23/location.length.f2.e7",
+    ];
+    let pins = pinned.spec().engine_pins.as_ref().unwrap();
+    for id in ids {
+        let pin = pins.annotations.get(id).expect("the location is pinned");
+        assert!(!pin.omit, "{id}");
+        assert!(pin.basis.as_ref().is_none_or(|b| b.from.is_none()), "{id}");
+    }
+    // Reported on the reload, and again after it is saved, since no origin can be recorded.
+    let mut spec = pinned.spec().clone();
+    for _ in 0..2 {
+        let again = reopen_bytes("plate_pin", &bytes, spec);
+        let problems = pin_problems(&again);
+        let unknown: Vec<_> = problems
+            .iter()
+            .filter(|p| p.code == "engine_pins_origin_unknown")
+            .collect();
+        assert_eq!(unknown.len(), 1, "{problems:?}");
+        let mut refs = unknown[0].refs.clone();
+        refs.sort();
+        assert_eq!(refs, ids);
+        assert!(
+            problems
+                .iter()
+                .all(|p| p.code == "engine_pins_origin_unknown"),
+            "{problems:?}"
+        );
+        // Planned as before: nothing moved.
+        for d in &pinned.plan().dimensions {
+            let a = again
+                .plan()
+                .dimensions
+                .iter()
+                .find(|a| a.id == d.id)
+                .unwrap();
+            assert_eq!(value(&d.terms), value(&a.terms), "{}", d.id);
+        }
+        spec = again.spec().clone();
+    }
 }

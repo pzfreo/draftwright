@@ -3131,7 +3131,11 @@ both values, with a fix that appends it to `engine_pins/rebase` to measure it fr
 origin. Where a datum now gives it, the basis is kept with `incremental_basis_kept`, as below. Pins written
 before `from` was recorded still load: their locations are planned as before (a `basis`
 without `from` is held as a datum basis, as it always was), one `engine_pins_origin_unknown`
-(warning) per drawing lists them, and the origins they are drawn from now are recorded.
+(warning) per drawing lists them, and the origins they are drawn from now are recorded. A
+pinned location for which no drawn origin can be recorded, because no single-origin location
+is planned for it (one measured from edges, such as the plate-and-pin fixture's hole f23, or a
+turned part's profile locations), is listed in the same finding by id on every load, old file
+or new: it is planned as before, with no guess, and its origin cannot be checked.
 
 `commit: false` returns the same result as committing from that state. No automatic full-plan
 fallback exists. Unsupported furniture/view intent and multi-sheet edits require the explicit
