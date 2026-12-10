@@ -1576,7 +1576,9 @@ fn place_with_obstacles_uncached(
                 .sum();
             at.score() + i64::from(others + c.map_or(0, |c| conflict(at, c))) * CROSSING
         };
-        let mut best: Option<(i64, usize, Vec<(usize, usize)>)> = None;
+        // The best clear site: its total, its index, and the neighbours' answers to it.
+        type Site = (i64, usize, Vec<(usize, usize)>);
+        let mut best: Option<Site> = None;
         for (n, c) in inventories[k].iter().enumerate() {
             if on_stack(c) {
                 continue;
