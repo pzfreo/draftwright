@@ -16,11 +16,18 @@ All notable changes to draftwright are recorded here, in the style of
   - an axis the plan locates only through its levels moves draftwright's other locations from a
     box side to the same origin (the sloped-profile pad's y location from the back face);
   - a height or shoulder takes the plan's value at its station: cadgenbench 207's heights
-    12.001 → 12, measured from its base face 1 µm above the box; mfcadpp 10047's shoulder
-    18.61 → 18.610, the faces' exact bound;
+    12.001 → 12, measured from its base face 1 µm above the box; a level printed rounded drops
+    its trailing zeros (mfcadpp 10047's shoulder, 18.609665 at the faces' exact bound, still
+    prints 18.61) and is reported rounded (`nominal_rounded`);
   - a whole turned part's axial levels and holes are measured from the end the plan measures that
     axis from (its low end when a plane lies there), no longer from the larger flat end: gramel's
-    string post from its low end (7.2, 8.3, 13.8 and the cross hole at 11.05).
+    string post from its low end (7.2, 8.3 and the cross hole at 11.05). Where that end is not
+    the larger flat end, the band at the larger end keeps its own length (the post's 1 mm head),
+    and the last rung, which the overall length less that band states, is reference ((13.8)).
+- A callout label carrying a deviation (stacked, or inline as `+0.06/0`) that the leader
+  search leaves on a linear dimension's lines or arrowheads moves off them, its neighbours
+  making room (NIST CTC-04's `3× ⌀14 H7` beside the y stack; the tapped string post's cross-hole
+  callout back beside the hole, left of the outline).
   A file's datums and a Spec's `origin/<axis>` still set the origin. Where the plan states no
   level at a station, draftwright's level is kept, measured from the same origin.
 
