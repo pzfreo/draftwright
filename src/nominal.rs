@@ -115,6 +115,11 @@ pub(crate) fn report(plan: &mut crate::model::Plan) {
                 .split(|c: char| !c.is_ascii_digit() && c != '.' && c != '-')
                 .find(|token| {
                     *token == printed
+                        // A metric label may drop the rounded value's trailing zeros (a plan
+                        // level's 18.61 for 18.609665): still the same rounded value.
+                        || (units.is_mm()
+                            && printed.contains('.')
+                            && *token == printed.trim_end_matches('0').trim_end_matches('.'))
                         || ((angular
                             || (m.feature.starts_with("f:modelled_thread:")
                                 && m.parameter == "thread"))

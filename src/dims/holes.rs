@@ -1732,9 +1732,9 @@ pub(super) fn planned_origins(
                 // The plan's level: its station (a repeat's first rung from the origin) and value.
                 if repeat {
                     b[k] = l.at;
-                    w.terms = vec![format!("{}×", l.count), fmt(l.nominal)];
+                    w.terms = vec![format!("{}×", l.count), level_text(l.nominal)];
                 } else {
-                    w.terms = vec![fmt(l.nominal)];
+                    w.terms = vec![level_text(l.nominal)];
                 }
                 w.value = l.nominal;
                 for m in &mut w.measurements {
@@ -1799,6 +1799,19 @@ pub(super) fn planned_origins(
             }
             true
         });
+    }
+}
+
+/// A plan level's label text: draftwright's three-place nominal ([`crate::dims::fmt`]) without trailing
+/// zeros, as ISO 129-1 prints metric values. The plan's nominal is the faces' exact station, so
+/// a level off the thousandth grid prints rounded (18.609665 as 18.61) and is still reported as
+/// rounded (`nominal_rounded`).
+fn level_text(v: f64) -> String {
+    let t = crate::dims::fmt(v);
+    if t.contains('.') {
+        t.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        t
     }
 }
 

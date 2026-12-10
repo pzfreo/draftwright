@@ -455,12 +455,7 @@ fn shoulders_on_slot_walls_are_references_when_the_slot_is_stated() {
         label(&p, "d:f:slot:f5/location_slot_across.length"),
         "20.877"
     );
-    // The plan's station, the faces' exact bound (#578 step 5); the riser evidence's 0.001 mm
-    // rounding gave 18.61.
-    assert_eq!(
-        label(&p, "d:step_level/step_position.length.f5"),
-        "(18.610)"
-    );
+    assert_eq!(label(&p, "d:step_level/step_position.length.f5"), "(18.61)");
     assert_eq!(
         label(&p, "d:step_level/step_position.length.f7"),
         "(23.144)"
@@ -475,7 +470,7 @@ fn shoulders_on_slot_walls_are_references_when_the_slot_is_stated() {
     // Without the centre line only the farther shoulder closes the chain.
     let spec = model::edit(&references(), &json!([{"op":"set", "path":"dimensions/d:f:slot:f5~1location_slot_across.length/omit", "value":true}])).unwrap();
     let p = model::plan(&a, &spec).unwrap();
-    assert_eq!(label(&p, "d:step_level/step_position.length.f5"), "18.610");
+    assert_eq!(label(&p, "d:step_level/step_position.length.f5"), "18.61");
     assert_eq!(
         label(&p, "d:step_level/step_position.length.f7"),
         "(23.144)"
