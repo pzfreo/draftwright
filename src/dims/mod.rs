@@ -86,7 +86,7 @@ pub(crate) mod hole_marks;
 mod holes;
 pub(crate) mod quiddity_plan;
 pub(crate) mod size_datums;
-pub(crate) use holes::{grid_lattice, low_side_origin, opening_relative, toward_viewer};
+pub(crate) use holes::{grid_lattice, opening_relative, toward_viewer};
 pub(crate) mod inspection;
 pub(crate) mod interior;
 pub(crate) use interior::{finish_attached_openings, finish_openings, openings_need_settling};

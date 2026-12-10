@@ -123,11 +123,7 @@ pub fn wanted(analysis: &Analysis) -> Vec<Wanted<'_>> {
                 callout: format!("{} {word}", fmt(v)),
             });
         }
-        // From the origin the drawing measures them from: quiddity's planned origin where
-        // it is not the part's low side (#578).
-        let datum = [0, 1, 2]
-            .map(|k| crate::dims::low_side_origin(analysis, &crate::model::Spec::default(), k));
-        for (parameter, v) in locations(&p, datum) {
+        for (parameter, v) in locations(&p, analysis.envelope[0]) {
             let axis = parameter.rsplit('.').next().unwrap_or("?").to_string();
             out.push(Wanted {
                 feature: f,
@@ -160,9 +156,42 @@ pub fn coverage(analysis: &Analysis, marks: &[Mark]) -> Vec<LintIssue> {
         }
         s
     };
+    // A location may be measured from either end of the box along its direction: the drawing
+    // measures it from quiddity's planned origin, which on a part with a plane at its high end
+    // is that end (#578). A location its claiming marks state from the far end is read so.
+    let wanted: Vec<Wanted> = wanted(analysis)
+        .into_iter()
+        .map(|mut w| {
+            if !w.parameter.starts_with("location_pad.") {
+                return w;
+            }
+            let (Ok(near), Ok(p)) = (&w.values, placed(analysis, w.feature)) else {
+                return w;
+            };
+            let far = locations(&p, analysis.envelope[1])
+                .into_iter()
+                .find(|(parameter, _)| *parameter == w.parameter);
+            let claiming: Vec<&Mark> = marks
+                .iter()
+                .filter(|m| {
+                    m.claims
+                        .iter()
+                        .any(|c| c.feature == w.feature.id && c.parameter == w.parameter)
+                })
+                .collect();
+            let states = |v: f64| claiming.iter().any(|m| m.states_text(&m.text, v));
+            if let Some((_, v)) = far
+                && !near.iter().all(|&n| states(n))
+                && states(v)
+            {
+                w.values = Ok(vec![v]);
+            }
+            w
+        })
+        .collect();
     parameters::coverage(
         "pad",
-        &wanted(analysis),
+        &wanted,
         marks,
         noun,
         "the pad's sizes in the view that looks down on it and its height side-on, and linear \

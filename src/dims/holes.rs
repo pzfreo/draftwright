@@ -1816,18 +1816,6 @@ fn planned_origin(analysis: &Analysis, spec: &crate::model::Spec, k: usize) -> O
         .then(|| Origin::planned(analysis, o, k))
 }
 
-/// The station a location from the part's low box side along *k* is measured from on the
-/// drawing under *spec*: the planned origin where [`planned_origins`] moves it there (not
-/// within quiddity's resolution of that side), else the box side. For lint, which reads the
-/// drawing's values.
-pub(crate) fn low_side_origin(analysis: &Analysis, spec: &crate::model::Spec, k: usize) -> f64 {
-    let lo = analysis.envelope[0][k];
-    planned_origin(analysis, spec, k)
-        .map(|o| o.at)
-        .filter(|at| (at - lo).abs() >= ON_PLANE)
-        .unwrap_or(lo)
-}
-
 /// How far a level's station may lie from the plan's and still be that level, mm: the riser
 /// evidence draftwright's shoulders come from publishes its positions to 0.001 mm, which
 /// quiddity's planner snaps to the faces' exact bound (its `5e-4`).
