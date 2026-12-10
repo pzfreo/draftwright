@@ -83,7 +83,99 @@ pub(super) fn wants(
     super::restate(a, s, &mut result.0, &mut result.1);
     super::blends::count_equal(s, &mut result.0);
     super::gussets::apply(s, &mut result.0);
+    keep_pinned_origins(a, s, &mut result.0, &mut result.1);
     result
+}
+
+/// A pinned location keeps the origin it was drawn from (#611). Where the planner now measures
+/// it from another origin (quiddity's planned origin, a round end's axis), the pinned origin and
+/// value are kept and [`origin_changed`] reports it. On a part whose PMI controls its origins,
+/// [`origins`] has already kept it. A value never moves silently.
+fn keep_pinned_origins(a: &Analysis, s: &Spec, wants: &mut [Want], problems: &mut Vec<Problem>) {
+    if !crate::engine_pins::loading() {
+        return;
+    }
+    let fmt = |v| crate::dims::fmt_in(v, s.units);
+    for w in wants {
+        let Shape::Linear {
+            a: p, b: q, axis, ..
+        } = &mut w.shape
+        else {
+            continue;
+        };
+        let k = *axis;
+        if !w
+            .measurements
+            .first()
+            .is_some_and(|m| location_role(&m.parameter))
+        {
+            continue;
+        }
+        let Some(pin) = crate::engine_pins::drawn_origin(&w.id) else {
+            continue;
+        };
+        if pin.axis != k || (p[k] - pin.station).abs() < 1e-9 {
+            continue;
+        }
+        let (at, far) = (p[k], q[k]);
+        p[k] = pin.station;
+        w.value = (far - pin.station).abs();
+        w.terms = vec![fmt(w.value)];
+        for m in &mut w.measurements {
+            if location_role(&m.parameter) {
+                m.value = w.value;
+            }
+        }
+        let now = super::holes::origin_name(a, s, k, at);
+        w.basis += &format!(
+            "; measured from {}, as pinned (the planner now measures it from {now})",
+            pin.from.as_deref().unwrap_or_default()
+        );
+        problems.push(origin_changed(a, s, w, k, &pin, at, far));
+    }
+}
+
+/// `engine_pins_origin_changed` (#611): pinned location *w*, kept from *pin*'s origin, would now
+/// be measured along axis *k* from the origin at *at* to its feature at *far*. It names both
+/// origins and both values, and offers the re-base that measures it from the new origin, as a
+/// kept datum basis does ([`crate::incremental::basis_offers`]).
+fn origin_changed(
+    a: &Analysis,
+    s: &Spec,
+    w: &Want,
+    k: usize,
+    pin: &crate::engine_pins::Basis,
+    at: f64,
+    far: f64,
+) -> Problem {
+    let fmt = |v| crate::dims::fmt_in(v, s.units);
+    let now = super::holes::origin_name(a, s, k, at);
+    let was = pin.from.as_deref().unwrap_or_default();
+    Problem {
+        id: format!("p:engine_pins_origin_changed:{}", w.id),
+        code: "engine_pins_origin_changed".into(),
+        severity: "warning".into(),
+        message: format!(
+            "{} was pinned as {} from {was} (at {} in {}); the planner now measures it from {now} (at {} in {}), which gives {}. The pinned origin and value were kept; re-base it to measure from the new origin.",
+            crate::wording::capital(&super::wording_of(w)),
+            fmt(w.value),
+            fmt(pin.station),
+            AXES[k],
+            fmt(at),
+            AXES[k],
+            fmt((far - at).abs()),
+        ),
+        subjects: vec![w.id.clone()],
+        refs: vec![w.id.clone()],
+        fixes: vec![crate::fixes::Fix::new(
+            format!("Measure from {now}"),
+            vec![crate::items::Op::add(
+                "engine_pins/rebase",
+                serde_json::json!(w.id),
+            )],
+        )],
+        ..Default::default()
+    }
 }
 
 /// A semantic thread/knurl callout remains a source statement in strict mode; the engine's
@@ -185,7 +277,7 @@ pub(crate) fn validate(a: &Analysis, s: &Spec) -> Result<(), Invalid> {
     Ok(())
 }
 
-fn location_role(p: &str) -> bool {
+pub(crate) fn location_role(p: &str) -> bool {
     p.starts_with("location")
         || p.starts_with("seat_location.")
         || p.starts_with("step_position.length")
@@ -196,7 +288,10 @@ pub(super) fn datum_axes(a: &Analysis, s: &Spec) -> [bool; 3] {
     selected_origins(a, s).0.map(|o| o.is_some())
 }
 
-fn selected_origins(a: &Analysis, s: &Spec) -> ([Option<(f64, String)>; 3], Vec<Problem>) {
+pub(super) fn selected_origins(
+    a: &Analysis,
+    s: &Spec,
+) -> ([Option<(f64, String)>; 3], Vec<Problem>) {
     let mut selected: [Option<(f64, String)>; 3] = [None, None, None];
     let mut problems = Vec::new();
     let mut unusable = false;
@@ -361,6 +456,12 @@ pub(super) fn origins(a: &Analysis, s: &Spec, wants: &mut [Want]) -> Vec<Problem
             {
                 problems.extend(crate::incremental::basis_offers(a, &w.id, &w.measurements));
             }
+            // A recorded drawn origin the planner no longer gives on an axis no datum controls
+            // (quiddity's planned origin moved) is reported; a datum's is offered above (#611).
+            let moved = (pin.from.is_some()
+                && selected[*k].is_none()
+                && (p[*k] - pin.station).abs() >= 1e-9)
+                .then_some((p[*k], q[*k], *k));
             p[*k] = pin.station;
             w.value = (q[*k] - pin.station).abs();
             w.terms = vec![fmt(w.value)];
@@ -377,6 +478,9 @@ pub(super) fn origins(a: &Analysis, s: &Spec, wants: &mut [Want]) -> Vec<Problem
                 problems.push(Problem { id: format!("p:location_on_datum:{}",w.id), code:"location_on_datum".into(), severity:"info".into(),
                     message:"A feature lies on the selected datum; its location has no nonzero distance to draw.".into(),
                     subjects:w.measurements.iter().filter(|m| a.features.iter().any(|f| f.id == m.feature)).map(|m| m.feature.clone()).collect(), ..Default::default() });
+            }
+            if let Some((at, far, k)) = moved {
+                problems.push(origin_changed(a, s, w, k, &pin, at, far));
             }
             continue;
         }

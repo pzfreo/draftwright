@@ -195,6 +195,8 @@ catalogue! {
     dimensions_not_ported => Incomplete, Tidy, Feature, "An unimplemented dimension grammar is a drafting-quality hint for this feature.";
     duplicate_measurement => Advisory, Tidy, Code, "The same measurement is repeated on the drawing.";
     edges_not_drawn => Incomplete, Requirement, Code, "Failed projection left model edges absent from the drawing.";
+    engine_pins_origin_changed => Decision, Tidy, Code, "A pinned location's origin differs from the planner's now; the pinned origin and value were kept, and a re-base is offered.";
+    engine_pins_origin_unknown => Decision, Tidy, Code, "Pins written before drawn origins were recorded cannot show whether a pinned location's origin moved.";
     engine_pins_partly_retained => Decision, Tidy, Code, "Missing or changed annotation pins were released while surviving placements were retained.";
     engine_pins_replanned => Decision, Tidy, Code, "Stale or incompatible engine placement pins were released and the drawing was re-planned.";
     extension_off_centreline => Readability, FixBeforePrinting, Code, "An extension line lies just beside a centre line, so it reads as locating that centre.";

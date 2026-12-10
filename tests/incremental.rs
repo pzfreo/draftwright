@@ -26,6 +26,8 @@ fn source(name: &str) -> Vec<u8> {
         "bracket" => "tests/fixtures/samples/draftwright-demo-bracket.step.gz",
         "scattered" => "tests/fixtures/parts/scattered_holes.step",
         "ctc" => "tests/fixtures/pmi/step/nist_ctc_01_asme1_ap242-e1.stp.gz",
+        "linkrods" => "tests/fixtures/parts/linkrods.step.gz",
+        "plate" => "tests/fixtures/parts/plate.step",
         _ => panic!("unknown fixture"),
     };
     let mut bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
@@ -2180,4 +2182,424 @@ fn pre_declared_units_saved_pins_reopen_without_releasing_the_layout() {
                 .any(|p| p.code == "engine_pins_replanned")
         );
     }
+}
+
+// #611: a pin records the origin each location was drawn from, and a re-plan keeps it.
+
+/// Plan *bytes* with the default Spec and pin it.
+fn pin_bytes(name: &str, bytes: &[u8]) -> Session {
+    let (part, analysis) = model::analyse_native_bytes(name, bytes).unwrap();
+    let mut s = Session::new(part, analysis, Spec::default()).unwrap();
+    s.apply_incremental(&[], true).unwrap();
+    s
+}
+fn reopen_bytes(name: &str, bytes: &[u8], spec: Spec) -> Session {
+    let (part, analysis) = model::analyse_native_bytes(name, bytes).unwrap();
+    Session::new(part, analysis, spec).unwrap()
+}
+fn pin_problems(s: &Session) -> Vec<&draftwright::model::Problem> {
+    s.plan()
+        .problems
+        .iter()
+        .filter(|p| p.code.starts_with("engine_pins"))
+        .collect()
+}
+/// The pinned locations' recorded origins: id → (axis, station, from).
+fn recorded(s: &Session) -> Vec<(String, usize, f64, String)> {
+    s.spec()
+        .engine_pins
+        .as_ref()
+        .unwrap()
+        .annotations
+        .iter()
+        .filter_map(|(id, p)| {
+            let b = p.basis.as_ref()?;
+            Some((id.clone(), b.axis, b.station, b.from.clone()?))
+        })
+        .collect()
+}
+/// Re-planning a pinned Spec with nothing changed: no pin problem, the same pins, and every
+/// dimension with the same value, terms, measurements and ink. (Bases and callout hints are
+/// not compared: a pinned re-plan's state how the kept layout was obtained.)
+fn round_trip(name: &str, bytes: &[u8]) -> Session {
+    let pinned = pin_bytes(name, bytes);
+    let again = reopen_bytes(name, bytes, pinned.spec().clone());
+    assert!(
+        pin_problems(&again).is_empty(),
+        "{name}: {:?}",
+        pin_problems(&again)
+    );
+    assert_eq!(
+        value(&pinned.spec().engine_pins),
+        value(&again.spec().engine_pins),
+        "{name}: pins"
+    );
+    let dims = |s: &Session| {
+        s.plan()
+            .dimensions
+            .iter()
+            .map(|d| {
+                value((
+                    &d.id,
+                    d.value,
+                    &d.terms,
+                    &d.view,
+                    &d.placed,
+                    &d.measurements,
+                ))
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(dims(&pinned), dims(&again), "{name}: dimensions");
+    let ids = |s: &Session| {
+        let mut ids: Vec<_> = s.plan().problems.iter().map(|p| p.id.clone()).collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(ids(&pinned), ids(&again), "{name}: problems");
+    pinned
+}
+
+#[test]
+fn pinned_locations_record_their_drawn_origins_and_round_trip() {
+    // Plain parts and a PMI part with datums (NIST CTC-01). The scattered holes are located
+    // by their hole table, so it has no linear location to record.
+    for name in ["plate", "scattered", "ctc"] {
+        let s = round_trip(name, &source(name));
+        assert_eq!(recorded(&s).is_empty(), name == "scattered", "{name}");
+    }
+    let ctc = pin_bytes("ctc", &source("ctc"));
+    assert!(
+        recorded(&ctc)
+            .iter()
+            .any(|(.., from)| from.starts_with("datum ")),
+        "CTC-01's locations are drawn from its datums: {:?}",
+        recorded(&ctc)
+    );
+}
+
+#[test]
+fn round_end_origins_round_trip() {
+    // linkrods' holes are located from the axis of a round end (#223).
+    let s = round_trip("linkrods", &source("linkrods"));
+    assert!(
+        recorded(&s)
+            .iter()
+            .any(|(.., from)| from.starts_with("the axis of the round end")),
+        "{:?}",
+        recorded(&s)
+    );
+}
+
+#[test]
+fn a_pinned_location_keeps_its_origin_when_the_planner_moves_it() {
+    // cadgenbench 245, pinned before #578's planned origins: slot f293 was located in y from
+    // the front side, 38.866; the planner now measures it from the back face, 129.490.
+    let Some(dir) = crate::corpus::dir() else {
+        return;
+    };
+    let bytes = std::fs::read(dir.join("cadgenbench_inputs/cgb245.step")).unwrap();
+    let id = "d:f:slot:f293/location_slot_across.length";
+    let pinned = pin_bytes("cgb245", &bytes);
+    let lo = pinned.analysis().envelope[0][1];
+    let now = pinned
+        .plan()
+        .dimensions
+        .iter()
+        .find(|d| d.id == id)
+        .unwrap()
+        .value;
+    assert!((now - 129.490).abs() < 1e-3, "{now}");
+    // The same pins, recording the front side it was drawn from before.
+    let mut spec = pinned.spec().clone();
+    let basis = spec
+        .engine_pins
+        .as_mut()
+        .unwrap()
+        .annotations
+        .get_mut(id)
+        .unwrap()
+        .basis
+        .as_mut()
+        .unwrap();
+    assert_eq!(
+        (basis.axis, basis.from.as_deref()),
+        (1, Some("the part's back face"))
+    );
+    basis.station = lo;
+    basis.from = Some("the part's front side".into());
+    let again = reopen_bytes("cgb245", &bytes, spec);
+    let kept = again.plan().dimensions.iter().find(|d| d.id == id).unwrap();
+    assert!((kept.value - 38.866).abs() < 1e-3, "{}", kept.value);
+    assert!(
+        kept.basis
+            .contains("measured from the part's front side, as pinned")
+    );
+    let problem = pin_problems(&again)
+        .into_iter()
+        .find(|p| p.code == "engine_pins_origin_changed")
+        .expect("the change of origin is reported");
+    assert_eq!(problem.subjects, [id]);
+    for said in [
+        "38.866",
+        "129.49",
+        "the part's front side",
+        "the part's back face",
+    ] {
+        assert!(
+            problem.message.contains(said),
+            "{said}: {}",
+            problem.message
+        );
+    }
+    assert!(problem.fixes.iter().any(|f| {
+        f.ops
+            .iter()
+            .any(|op| value(op) == json!({"op": "add", "path": "engine_pins/rebase", "value": id}))
+    }));
+    // Its pin still records the kept origin.
+    let after = again.spec().engine_pins.as_ref().unwrap().annotations[id]
+        .basis
+        .clone()
+        .unwrap();
+    assert_eq!(
+        (after.station, after.from.as_deref()),
+        (lo, Some("the part's front side"))
+    );
+}
+
+#[test]
+fn pins_without_drawn_origins_load_and_report_them_unknown() {
+    // A pin file from before #611: no `from`, and no basis on the families' locations.
+    let pinned = pin_bytes("ctc", &source("ctc"));
+    let mut wire = value(pinned.spec());
+    let mut stripped = 0;
+    for (id, pin) in wire["engine_pins"]["annotations"]
+        .as_object_mut()
+        .unwrap()
+        .iter_mut()
+    {
+        let pin = pin.as_object_mut().unwrap();
+        if !pin.contains_key("basis") {
+            continue;
+        }
+        stripped += 1;
+        if id.contains("/location.length.") {
+            pin["basis"].as_object_mut().unwrap().remove("from");
+        } else {
+            pin.remove("basis");
+        }
+    }
+    assert!(stripped > 0);
+    let spec: Spec = serde_json::from_value(wire).unwrap();
+    let again = reopen_bytes("ctc", &source("ctc"), spec);
+    let problems = pin_problems(&again);
+    let unknown: Vec<_> = problems
+        .iter()
+        .filter(|p| p.code == "engine_pins_origin_unknown")
+        .collect();
+    assert_eq!(unknown.len(), 1, "one report per drawing: {problems:?}");
+    // Exactly the pinned locations whose origins are recorded, the slots' among them.
+    let mut expected: Vec<_> = recorded(&pinned).into_iter().map(|(id, ..)| id).collect();
+    let mut refs = unknown[0].refs.clone();
+    expected.sort();
+    refs.sort();
+    assert_eq!(refs, expected);
+    assert!(
+        refs.iter()
+            .any(|r| r == "d:f:slot:f77/location_slot.length"),
+        "{refs:?}"
+    );
+    assert!(problems.iter().all(|p| p.code != "engine_pins_replanned"));
+    // Its locations are planned as before, and their origins as drawn are recorded now.
+    for d in &pinned.plan().dimensions {
+        if let Some(a) = again.plan().dimensions.iter().find(|a| a.id == d.id) {
+            assert_eq!(value(&d.terms), value(&a.terms), "{}", d.id);
+        }
+    }
+    assert_eq!(recorded(&again).len(), recorded(&pinned).len());
+}
+
+/// Moves pinned location *id*'s recorded origin to *station*, as a pin written when the
+/// planner drew it from there would hold it.
+fn repin(spec: &mut Spec, id: &str, station: f64, from: &str) -> (usize, f64) {
+    let basis = spec
+        .engine_pins
+        .as_mut()
+        .unwrap()
+        .annotations
+        .get_mut(id)
+        .unwrap()
+        .basis
+        .as_mut()
+        .unwrap();
+    let old = basis.station;
+    basis.station = station;
+    basis.from = Some(from.into());
+    (basis.axis, old)
+}
+
+#[test]
+fn a_round_end_location_keeps_its_pinned_origin_when_the_planner_moves_it() {
+    // linkrods' holes are located from the axis of a round end (#223). Pinned as if drawn from
+    // the part's low box side, a re-plan keeps that side and reports the round end's axis.
+    let bytes = source("linkrods");
+    let pinned = pin_bytes("linkrods", &bytes);
+    let (id, ..) = recorded(&pinned)
+        .into_iter()
+        .find(|(.., from)| from.starts_with("the axis of the round end"))
+        .expect("a location from a round end's axis");
+    let before = pinned
+        .plan()
+        .dimensions
+        .iter()
+        .find(|d| d.id == id)
+        .unwrap()
+        .value;
+    let mut spec = pinned.spec().clone();
+    let k = recorded(&pinned).iter().find(|r| r.0 == id).unwrap().1;
+    let lo = pinned.analysis().envelope[0][k];
+    let (_, centre) = repin(&mut spec, &id, lo, "the part's low side");
+    let again = reopen_bytes("linkrods", &bytes, spec);
+    let kept = again
+        .plan()
+        .dimensions
+        .iter()
+        .find(|d| d.id == id)
+        .unwrap()
+        .value;
+    // From the low side to the feature, which lies *before* from the round end's axis.
+    let feature = [centre - before, centre + before];
+    assert!(
+        feature.iter().any(|f| ((f - lo).abs() - kept).abs() < 1e-6),
+        "{kept} from {lo}, feature at {feature:?}"
+    );
+    assert!((kept - before).abs() > 1e-6);
+    let problem = pin_problems(&again)
+        .into_iter()
+        .find(|p| p.code == "engine_pins_origin_changed")
+        .expect("the change of origin is reported");
+    assert_eq!(problem.subjects, [id.as_str()]);
+    assert!(
+        problem.message.contains("the part's low side"),
+        "{}",
+        problem.message
+    );
+    assert!(
+        problem.message.contains("the axis of the round end"),
+        "{}",
+        problem.message
+    );
+}
+
+#[test]
+fn a_pmi_part_reports_a_moved_origin_on_an_axis_no_datum_controls() {
+    // The bracket with a datum: its PMI controls its origins, and the kept-basis path holds a
+    // pinned location. On an axis no datum controls, a recorded origin the planner no longer
+    // gives is reported as well as kept.
+    let (pinned, bytes) = pinned_bracket();
+    let datum_axes: Vec<usize> = recorded(&pinned)
+        .iter()
+        .filter(|(.., from)| from.starts_with("datum "))
+        .map(|r| r.1)
+        .collect();
+    let [lo, hi] = pinned.analysis().envelope;
+    let value = |s: &Session, id: &str| {
+        s.plan()
+            .dimensions
+            .iter()
+            .find(|d| d.id == id)
+            .unwrap()
+            .value
+    };
+    // Not a feature midway across the part, which measures the same from either side.
+    let (id, k, station, _) = recorded(&pinned)
+        .into_iter()
+        .find(|(id, k, station, _)| {
+            !datum_axes.contains(k)
+                && ((station - lo[*k]).abs() < 1e-6 || (station - hi[*k]).abs() < 1e-6)
+                && (hi[*k] - lo[*k] - 2.0 * value(&pinned, id)).abs() > 1e-6
+        })
+        .expect("a location on an axis no datum controls");
+    let other = if (station - lo[k]).abs() < 1e-6 {
+        hi[k]
+    } else {
+        lo[k]
+    };
+    let before = value(&pinned, &id);
+    let mut spec = pinned.spec().clone();
+    repin(&mut spec, &id, other, "the part's other side");
+    let (part, analysis) = model::analyse_native_bytes("bracket", &bytes).unwrap();
+    let again = Session::new(part, analysis, spec).unwrap();
+    let kept = value(&again, &id);
+    // From the other side of the part: the rest of its width.
+    assert!(
+        (kept - (hi[k] - lo[k] - before)).abs() < 1e-6,
+        "{id}: {before} kept as {kept}"
+    );
+    let problem = pin_problems(&again)
+        .into_iter()
+        .find(|p| p.code == "engine_pins_origin_changed")
+        .expect("the change of origin is reported");
+    assert_eq!(problem.subjects, [id.as_str()]);
+    assert!(
+        problem.message.contains("the part's other side"),
+        "{}",
+        problem.message
+    );
+}
+
+#[test]
+fn an_old_format_cgb245_pin_file_reports_its_unknown_origins_by_id() {
+    // cadgenbench 245 as pinned before #611 (tests/fixtures/pins): no location records the
+    // origin it was drawn from.
+    let Some(dir) = crate::corpus::dir() else {
+        return;
+    };
+    let bytes = std::fs::read(dir.join("cadgenbench_inputs/cgb245.step")).unwrap();
+    let spec: Spec = serde_json::from_slice(
+        &std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/pins/cgb245-before-611.spec.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let again = reopen_bytes("cgb245", &bytes, spec);
+    let problems = pin_problems(&again);
+    assert!(
+        problems.iter().all(|p| p.code != "engine_pins_replanned"),
+        "{problems:?}"
+    );
+    let unknown: Vec<_> = problems
+        .iter()
+        .filter(|p| p.code == "engine_pins_origin_unknown")
+        .collect();
+    assert_eq!(unknown.len(), 1, "{problems:?}");
+    let mut refs = unknown[0].refs.clone();
+    refs.sort();
+    let mut expected = vec![
+        "d:f:slot:f13/location_slot.length".to_string(),
+        "d:f:slot:f21/location_slot.length".into(),
+        "d:f:slot:f293/location_slot.length".into(),
+        "d:f:slot:f293/location_slot_across.length".into(),
+    ];
+    expected.extend(
+        [
+            "f127", "f128", "f157", "f158", "f270", "f34", "f35", "f393", "f407", "f53", "f55",
+        ]
+        .map(|f| format!("d:step_level/step_height.length.{f}")),
+    );
+    expected.sort();
+    assert_eq!(refs, expected);
+    // Planned as before, from the back face; not guessed back to the front.
+    let f293 = again
+        .plan()
+        .dimensions
+        .iter()
+        .find(|d| d.id == "d:f:slot:f293/location_slot_across.length")
+        .unwrap();
+    assert!((f293.value - 129.490).abs() < 1e-3, "{}", f293.value);
+    // The origins it is drawn from are recorded now.
+    assert_eq!(recorded(&again).len(), expected.len());
 }
