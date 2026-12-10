@@ -1554,36 +1554,70 @@ fn place_with_obstacles_uncached(
         linear.iter().any(|&s| crosses(s, padded))
     };
     // Contained: only a label with a deviation (stacked, or inline as `+0.06/0`), whose figures
-    // read as part of a stack it sits on. The joint assignment is solved again with such a
-    // label's on-stack sites taken away, so its neighbours may make room for it as they would
-    // have for any site ([`assign`]).
+    // read as part of a stack it sits on. Each of its clear sites is costed as the joint
+    // assignment would cost it ([`assign`]: its score, plus [`CROSSING`] per conflict), with each
+    // label it conflicts with taking its own best answer to it, so a neighbour can make room.
     let deviation = |t: &String| t.contains('\n') || t.starts_with('+') || t.starts_with('±');
-    let mut kept: Vec<Option<Vec<usize>>> = vec![None; inventories.len()];
     for k in 0..inventories.len() {
         if inventories[k].get(choice[k]).is_none_or(|c| !on_stack(c))
             || !items[jobs[k].0].terms.iter().any(deviation)
         {
             continue;
         }
-        let clear: Vec<usize> = (0..inventories[k].len())
-            .filter(|&n| !on_stack(&inventories[k][n]))
-            .collect();
-        if !clear.is_empty() {
-            kept[k] = Some(clear);
+        // Job *j*'s cost at its candidate *m* beside *c* (none: as it stands), the others fixed.
+        let cost = |j: usize, m: usize, c: Option<&Candidate>| {
+            let at = &inventories[j][m];
+            let others: u32 = choice
+                .iter()
+                .enumerate()
+                .filter(|&(i, _)| i != j && i != k)
+                .filter_map(|(i, &n)| inventories[i].get(n))
+                .map(|other| conflict(at, other))
+                .sum();
+            at.score() + i64::from(others + c.map_or(0, |c| conflict(at, c))) * CROSSING
+        };
+        let mut best: Option<(i64, usize, Vec<(usize, usize)>)> = None;
+        for (n, c) in inventories[k].iter().enumerate() {
+            if on_stack(c) {
+                continue;
+            }
+            let mut total = c.score();
+            let mut moves = Vec::new();
+            for j in 0..inventories.len() {
+                if j == k
+                    || inventories[j]
+                        .get(choice[j])
+                        .is_none_or(|o| conflict(c, o) == 0)
+                {
+                    continue;
+                }
+                let (m, at) = (0..inventories[j].len())
+                    .map(|m| (m, cost(j, m, Some(c))))
+                    .min_by_key(|&(m, v)| (v, m))
+                    .unwrap_or((choice[j], 0));
+                total += at - cost(j, choice[j], None);
+                if m != choice[j] {
+                    moves.push((j, m));
+                }
+            }
+            if best.as_ref().is_none_or(|b| total < b.0) {
+                best = Some((total, n, moves));
+            }
         }
-    }
-    if kept.iter().any(Option::is_some) {
-        let narrowed: Vec<Vec<Candidate>> = inventories
-            .iter()
-            .zip(&kept)
-            .map(|(inv, keep)| match keep {
-                Some(keep) => keep.iter().map(|&n| inv[n].clone()).collect(),
-                None => inv.clone(),
-            })
-            .collect();
-        let (again, _) = assign(&narrowed);
-        for (k, n) in again.into_iter().enumerate() {
-            choice[k] = kept[k].as_ref().map_or(n, |keep| keep[n]);
+        if let Some((_, n, moves)) = best {
+            let before = defects(&inventories, &choice);
+            let kept = choice.clone();
+            choice[k] = n;
+            for (j, m) in moves {
+                choice[j] = m;
+            }
+            // An inline deviation moves only where the labels end with no more defects: its
+            // label is one line, and a move that costs the others ink is no gain
+            // (assembly_plate_pin's `6× ⌀6.6 +0.09/0 THRU` otherwise took an A2 sheet).
+            let stacked = items[jobs[k].0].terms.iter().any(|t| t.contains('\n'));
+            if !stacked && defects(&inventories, &choice) > before {
+                choice = kept;
+            }
         }
     }
     let mut problems = Vec::new();
