@@ -1741,7 +1741,8 @@ pub(super) fn planned_origins(
                     m.value = l.nominal;
                 }
                 if !moved {
-                    a[k] = origin.at;
+                    // On the same face within quiddity's resolution: the witnesses stay where
+                    // they stand.
                     return true;
                 }
             }
