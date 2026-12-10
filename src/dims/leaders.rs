@@ -77,7 +77,7 @@
 
 use std::cell::OnceCell;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 use super::PlannedDimension;
 use super::footprints::Footprints;
@@ -1558,9 +1558,31 @@ fn place_with_obstacles_uncached(
     // joint assignment would cost them ([`assign`]: score, plus [`CROSSING`] per conflict), with
     // each label it conflicts with taking its own best answer, so a neighbour can make room.
     let deviation = |t: &String| super::tolerance::is_deviation_term(t);
+    // A datum feature's callout keeps the search's site: its datum feature symbol is placed
+    // against it afterwards, and moving the callout moves the symbol with no cause the drawing
+    // shows (NIST CTC-01's datum holes B and C).
+    let datum_faces: BTreeSet<usize> = match &analysis.pmi {
+        Some(crate::pmi::Reading::Read(r)) => r
+            .records
+            .iter()
+            .filter(|r| r.category == crate::pmi::Category::Datum)
+            .flat_map(|r| r.faces.iter().copied())
+            .collect(),
+        _ => BTreeSet::new(),
+    };
+    let datum_feature = |w: &Want| {
+        w.measurements.iter().any(|m| {
+            analysis
+                .features
+                .iter()
+                .find(|f| f.id == m.feature)
+                .is_some_and(|f| f.faces.iter().any(|x| datum_faces.contains(x)))
+        })
+    };
     for k in 0..inventories.len() {
         if inventories[k].get(choice[k]).is_none_or(|c| !on_stack(c))
             || !items[jobs[k].0].terms.iter().any(deviation)
+            || datum_feature(&items[jobs[k].0])
         {
             continue;
         }
