@@ -20,6 +20,11 @@ All notable changes to draftwright are recorded here, in the style of
   - pins written before this load as before, with one `engine_pins_origin_unknown` (warning)
     listing their locations, whose origins as now drawn are then recorded.
   Un-pinned plans are unchanged.
+- A pinned location for which no drawn origin can be recorded, such as one measured from a
+  plate's edges or a turned part's profile, is now listed by id in `engine_pins_origin_unknown`
+  on every load, with no guess, instead of being neither kept nor reported (#611). On the public
+  corpus and PMI fixtures this adds the finding to four pinned parts (12 locations); un-pinned
+  plans are unchanged.
 
 - Hole and hole-pattern locations are measured from quiddity's dimensioning planner's origins
   (#578, the fourth step of its adoption). Requirement IDs, views and wording are unchanged

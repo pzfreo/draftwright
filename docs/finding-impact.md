@@ -146,7 +146,7 @@ requirement-family codes and refuses an unclassified or undocumented emitted cod
 | `duplicate_measurement` | advisory | tidy | The same measurement is repeated on the drawing. |
 | `edges_not_drawn` | incomplete | fix_before_printing (information when severity=info) | Failed projection left model edges absent from the drawing. |
 | `engine_pins_origin_changed` | decision | tidy | A pinned location's origin differs from the planner's now; the pinned origin and value were kept, and a re-base is offered. |
-| `engine_pins_origin_unknown` | decision | tidy | Pins written before drawn origins were recorded cannot show whether a pinned location's origin moved. |
+| `engine_pins_origin_unknown` | decision | tidy | A pinned location whose drawn origin is not recorded (pins written before origins were, or a location no single-origin plan covers) cannot show whether its origin moved; listed by id. |
 | `engine_pins_partly_retained` | decision | tidy | Missing or changed annotation pins were released while surviving placements were retained. |
 | `engine_pins_replanned` | decision | tidy | Stale or incompatible engine placement pins were released and the drawing was re-planned. |
 | `extension_off_centreline` | readability | fix_before_printing | An extension line lies just beside a centre line, so it reads as locating that centre. |
