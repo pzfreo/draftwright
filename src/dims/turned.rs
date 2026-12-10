@@ -1088,9 +1088,13 @@ fn baseline(
     // step 5). The overall length then does not carry its far shoulder, and the last rung, which
     // the overall length less that band states again, is reference. Whether the plan should
     // state the band is a question for quiddity, whose turned profiles are planned only as their
-    // planes.
-    if moved && ordered.len() > 2 {
-        let near = want_id(&ordered[ordered.len() - 2].0.id, "step_position.length");
+    // planes. With two bands the last rung is the first: the datum band's own length.
+    if moved {
+        let near = if ordered.len() > 2 {
+            want_id(&ordered[ordered.len() - 2].0.id, "step_position.length")
+        } else {
+            want_id(&ordered[0].0.id, "step.length")
+        };
         if let Some(w) = out.iter_mut().find(|w| w.id == near) {
             w.terms = vec![format!("({})", w.terms.join(" "))];
             w.basis += "; reference: the overall length less the far band's own length states it";
