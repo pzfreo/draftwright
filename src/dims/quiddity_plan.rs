@@ -1139,7 +1139,14 @@ mod tests {
             .collect();
         positions.sort_by(|a, b| a.1.total_cmp(&b.1));
         let terms: Vec<&str> = positions.iter().map(|(t, _)| t.as_str()).collect();
-        assert_eq!(terms, ["8.3", "13.8"]);
+        // The last rung is reference: the head band at draftwright's own (larger flat) end keeps
+        // its 1 mm length (Paul, #578 step 5), and the overall length less it states 13.8.
+        assert_eq!(terms, ["8.3", "(13.8)"]);
+        let head = wants
+            .iter()
+            .find(|w| w.id == "d:f:turned_step:f9/step.length")
+            .expect("the head band's own length");
+        assert_eq!(head.terms, ["1"]);
     }
 
     /// A pattern the plan locates through a member other than its first, or conveys by a
