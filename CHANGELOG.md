@@ -28,6 +28,9 @@ All notable changes to draftwright are recorded here, in the style of
   search leaves on a linear dimension's lines or arrowheads moves off them, its neighbours
   making room (NIST CTC-04's `3× ⌀14 H7` beside the y stack; the tapped string post's cross-hole
   callout back beside the hole, left of the outline).
+- A pinned uniform staircase's counted rise records the origin it was drawn from and keeps it,
+  with its count and rise, when the planner measures from another end; the move is reported
+  (`engine_pins_origin_changed`), as for a pinned location (#611).
   A file's datums and a Spec's `origin/<axis>` still set the origin. Where the plan states no
   level at a station, draftwright's level is kept, measured from the same origin.
 
