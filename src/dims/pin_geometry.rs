@@ -268,3 +268,73 @@ fn native_labels(out: &mut Vec<Placed>) {
         }
     }
 }
+
+/// The origin each of *dims*' linear locations is drawn from (#611): its axis, its station and
+/// how a basis names it. A location runs from its origin, its want's *a*, to its feature, *b*,
+/// in the wants regenerated under the loaded engine pins. A station a re-plan would hold for
+/// it (*held*) comes first when it gives the drawn value; then the want's, when its value is the drawn
+/// one; else (an incremental plan kept the dimension's earlier basis) the station the drawn
+/// value measures from, the named one within the part.
+pub(crate) fn drawn_origins(
+    a: &Analysis,
+    spec: &Spec,
+    views: &[PlannedView],
+    dims: &[PlannedDimension],
+    held: &dyn Fn(&str, usize) -> Vec<f64>,
+) -> BTreeMap<String, crate::engine_pins::Basis> {
+    let recipes = Recipes::new(a, spec, views);
+    let mut out = BTreeMap::new();
+    for d in dims {
+        let Some(w) = recipes.wants.iter().find(|w| w.id == d.id) else {
+            continue;
+        };
+        let Shape::Linear {
+            a: p,
+            b: q,
+            axis: k,
+            ..
+        } = &w.shape
+        else {
+            continue;
+        };
+        let k = *k;
+        if !w
+            .measurements
+            .first()
+            .is_some_and(|m| pmi_policy::location_role(&m.parameter))
+        {
+            continue;
+        }
+        let fits = |c: f64| ((q[k] - c).abs() - d.value).abs() < 1e-6;
+        let station = if let Some(c) = held(&d.id, k).into_iter().find(|&c| fits(c)) {
+            c
+        } else if (w.value - d.value).abs() < 1e-6 {
+            p[k]
+        } else {
+            // The station the drawn value measures from: within the part, a named origin (a
+            // box side, a datum, a planned face) before another feature's plane, the want's
+            // side of the feature first.
+            let mut candidates = [q[k] - d.value, q[k] + d.value];
+            if p[k] > q[k] {
+                candidates.reverse();
+            }
+            let [lo, hi] = a.envelope;
+            let inside = |c: f64| c > lo[k] - 1e-6 && c < hi[k] + 1e-6;
+            let named = |c: f64| !holes::origin_name(a, spec, k, c).starts_with("the plane at");
+            candidates
+                .into_iter()
+                .find(|&c| inside(c) && named(c))
+                .or_else(|| candidates.into_iter().find(|&c| inside(c)))
+                .unwrap_or(candidates[0])
+        };
+        out.insert(
+            d.id.clone(),
+            crate::engine_pins::Basis {
+                axis: k,
+                station,
+                from: Some(holes::origin_name(a, spec, k, station)),
+            },
+        );
+    }
+    out
+}

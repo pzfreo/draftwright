@@ -139,6 +139,12 @@ pub enum Route {
 pub struct Basis {
     pub axis: usize,
     pub station: f64,
+    /// The origin the location was drawn from, as its basis names it ("the part's back face",
+    /// "datum A (…)", "the axis of the round end at the part's left side"). Recorded for every
+    /// pinned location, families included (#611); absent in pins written before, whose
+    /// origins are unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
 }
 thread_local! {
     static LOADING:RefCell<Option<EnginePins>> = const { RefCell::new(None) };
@@ -232,13 +238,29 @@ pub(crate) fn kept_origin(id: &str, axis: usize) -> Option<Basis> {
         if p.rebase.iter().any(|v| v == id) {
             return None;
         }
+        let pinned = p.annotations.get(id).and_then(|p| p.basis.clone());
+        pinned.or(Some(Basis {
+            axis,
+            station: p.origins[axis],
+            from: None,
+        }))
+    })
+}
+/// The origin a pinned location was drawn from, when the pins record it (#611): its axis,
+/// station and name. None for an item without a live pin, one released for re-basing, or a pin
+/// written before drawn origins were recorded.
+pub(crate) fn drawn_origin(id: &str) -> Option<Basis> {
+    LOADING.with(|p| {
+        let p = p.borrow();
+        let p = p.as_ref()?;
+        if p.rebase.iter().any(|v| v == id) {
+            return None;
+        }
         p.annotations
             .get(id)
-            .and_then(|p| p.basis.clone())
-            .or(Some(Basis {
-                axis,
-                station: p.origins[axis],
-            }))
+            .filter(|a| !a.omit)
+            .and_then(|a| a.basis.clone())
+            .filter(|b| b.from.is_some())
     })
 }
 pub(crate) fn pinned_ink(id: &str) -> bool {
@@ -301,7 +323,11 @@ fn basis(a: &Analysis, before: &Plan, id: &str) -> Option<Basis> {
     {
         station = a.envelope[1][axis];
     }
-    Some(Basis { axis, station })
+    Some(Basis {
+        axis,
+        station,
+        from: None,
+    })
 }
 fn exact_offset(point: [f64; 2], base: [f64; 2]) -> bool {
     [0, 1]
@@ -335,6 +361,45 @@ fn abs_lines(lines: &[[[f64; 2]; 2]], base: [f64; 2]) -> Vec<[[f64; 2]; 2]> {
         .collect()
 }
 pub(crate) fn persist(a: &Analysis, plan: &mut Plan, before: Option<&Plan>) {
+    let previous = before.unwrap_or(plan);
+    let mut origins = previous
+        .spec
+        .engine_pins
+        .as_ref()
+        .map_or(a.envelope[0], |p| p.origins);
+    if previous.spec.engine_pins.is_none() {
+        for d in &previous.dimensions {
+            if let Some(b) = basis(a, previous, &d.id) {
+                origins[b.axis] = b.station;
+            }
+        }
+    }
+    // Each location's origin as drawn (#611). Where a re-plan would hold an origin anyway (an
+    // earlier pin's, or on a part whose PMI or Spec controls its origins, the basis or origin
+    // frame [`kept_origin`] holds) and it gives the drawn value, it is that one.
+    let spec = plan.resolved_spec().into_owned();
+    let controlled = crate::dims::pmi_policy::carries(a) || !spec.origin.is_empty();
+    let held = |id: &str, k: usize| -> Vec<f64> {
+        let pinned = previous
+            .spec
+            .engine_pins
+            .as_ref()
+            .filter(|p| !p.rebase.iter().any(|r| r == id))
+            .and_then(|p| p.annotations.get(id)?.basis.clone());
+        let kept = controlled.then(|| {
+            basis(a, previous, id).map_or(origins[k], |b| {
+                if b.axis == k { b.station } else { f64::NAN }
+            })
+        });
+        pinned
+            .filter(|b| b.axis == k)
+            .map(|b| b.station)
+            .into_iter()
+            .chain(kept)
+            .collect()
+    };
+    let drawn =
+        crate::dims::pin_geometry::drawn_origins(a, &spec, &plan.views, &plan.dimensions, &held);
     let mut annotations = BTreeMap::new();
     for d in &plan.dimensions {
         if let Some(p) = &d.placed {
@@ -389,7 +454,10 @@ pub(crate) fn persist(a: &Analysis, plan: &mut Plan, before: Option<&Plan>) {
                         );
                         [b[2] - b[0], b[3] - b[1]]
                     }),
-                    basis: basis(a, before.unwrap_or(plan), &d.id),
+                    basis: drawn
+                        .get(&d.id)
+                        .cloned()
+                        .or_else(|| basis(a, previous, &d.id)),
                     omit: false,
                     region: d.region,
                     absolute: absolute_pin,
@@ -533,19 +601,6 @@ pub(crate) fn persist(a: &Analysis, plan: &mut Plan, before: Option<&Plan>) {
         );
     }
     furniture::persist(plan, &mut annotations);
-    let previous = before.unwrap_or(plan);
-    let mut origins = previous
-        .spec
-        .engine_pins
-        .as_ref()
-        .map_or(a.envelope[0], |p| p.origins);
-    if previous.spec.engine_pins.is_none() {
-        for d in &previous.dimensions {
-            if let Some(b) = basis(a, previous, &d.id) {
-                origins[b.axis] = b.station;
-            }
-        }
-    }
     for (id, pin) in &mut annotations {
         pin.introduced = if let Some(previous) = &previous.spec.engine_pins {
             previous
@@ -1014,7 +1069,36 @@ fn plan_uncached(a: &Analysis, spec: &Spec, recovered: bool) -> Result<Plan, Inv
     if spec.units.is_auto() {
         result = crate::units::record_default(a, result);
     }
-    persist(a, &mut result, Some(&reference));
+    // The result was drawn with the filtered pins loaded: record its origins as drawn there.
+    with_pins(filtered.clone(), || {
+        persist(a, &mut result, Some(&reference))
+    });
+    // Pins written before drawn origins were recorded cannot show whether a location's origin
+    // moved: their locations were re-planned as before (#611), and are named here, once per file.
+    let unknown: Vec<String> = result
+        .dimensions
+        .iter()
+        .filter(|d| {
+            d.kind == "linear"
+                && d.measurements
+                    .first()
+                    .is_some_and(|m| crate::dims::pmi_policy::location_role(&m.parameter))
+                && filtered
+                    .annotations
+                    .get(&d.id)
+                    .is_some_and(|p| !p.omit && p.basis.as_ref().is_none_or(|b| b.from.is_none()))
+        })
+        .map(|d| d.id.clone())
+        .collect();
+    if !unknown.is_empty() {
+        pin_finding(
+            &mut result,
+            "engine_pins_origin_unknown",
+            "warning",
+            unknown,
+            "These pins predate recorded drawn origins, so whether a pinned location is still measured from the origin it was drawn from cannot be checked. Its value was re-planned as before, from the origin the planner gives now, and that origin is now recorded; check these locations against the pinned drawing.",
+        );
+    }
     if !dropped.is_empty() {
         pin_finding(
             &mut result,

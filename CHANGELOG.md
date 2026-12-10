@@ -6,6 +6,18 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- Engine pins record the origin each pinned location was drawn from, families included
+  (`basis.from`, with its axis and station), and a re-plan keeps it on every part (#611). A
+  spec pinned before #578's planned origins kept the same ID for cadgenbench 245's
+  `d:f:slot:f293/location_slot_across.length` while its value moved from 38.866 to 129.490,
+  measured from the back face, with nothing reported. Now:
+  - where the planner measures a pinned location from another origin, the pinned origin and
+    value are kept and `engine_pins_origin_changed` (warning) names both origins and both
+    values, with a re-base fix;
+  - pins written before this load as before, with one `engine_pins_origin_unknown` (warning)
+    listing their locations, whose origins as now drawn are then recorded.
+  Un-pinned plans are unchanged.
+
 - Hole and hole-pattern locations are measured from quiddity's dimensioning planner's origins
   (#578, the fourth step of its adoption). Requirement IDs, views and wording are unchanged
   where the origin is. What changes on drawings:

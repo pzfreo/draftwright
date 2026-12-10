@@ -2554,6 +2554,10 @@
                 },
                 "station": {
                   "type": "number"
+                },
+                "from": {
+                  "type": "string",
+                  "description": "The origin a location was drawn from, as its basis names it; absent in pins written before drawn origins were recorded."
                 }
               },
               "additionalProperties": false,

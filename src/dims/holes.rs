@@ -1485,6 +1485,67 @@ impl Origin {
     }
 }
 
+/// How a pinned location's basis names the origin at *station* along the part's axis *k* it
+/// was drawn from (#611): a datum or the Spec's stated origin, a turned part's inspection end,
+/// quiddity's planned origin, a box side, the axis of a round end ([`round_origins`]), or else
+/// the plane at that station (another feature's).
+pub(super) fn origin_name(
+    analysis: &Analysis,
+    spec: &crate::model::Spec,
+    k: usize,
+    station: f64,
+) -> String {
+    let near = |v: f64| (v - station).abs() < 1e-9;
+    if let Some((v, name)) = &super::pmi_policy::selected_origins(analysis, spec).0[k]
+        && near(*v)
+    {
+        return name.clone();
+    }
+    if let Some((axis, end)) = super::turned::axial_datum(analysis)
+        && axis == k
+        && near(end)
+    {
+        return "the profile's common inspection end".into();
+    }
+    if let Some(o) = super::quiddity_plan::hole_locations(analysis, spec)
+        .and_then(|l| l.origins[k].clone())
+        .map(|o| Origin::planned(analysis, &o, k))
+        && near(o.at)
+    {
+        return o.named;
+    }
+    let [lo, hi] = analysis.envelope;
+    if near(lo[k]) {
+        return format!("the part's {} side", LOW[k]);
+    }
+    if near(hi[k]) {
+        return format!("the part's {} side", HIGH[k]);
+    }
+    let round = analysis.edge_ink.as_ref().and_then(|ink| {
+        ink.curved.iter().find_map(|c| {
+            let y = c.cylinder.as_ref()?;
+            if (y.origin[k] - station).abs() >= ON_AXIS {
+                return None;
+            }
+            if (y.origin[k] - y.radius - lo[k]).abs() < 1e-4 {
+                Some(LOW[k])
+            } else if (y.origin[k] + y.radius - hi[k]).abs() < 1e-4 {
+                Some(HIGH[k])
+            } else {
+                None
+            }
+        })
+    });
+    match round {
+        Some(side) => format!("the axis of the round end at the part's {side} side"),
+        None => format!(
+            "the plane at {} in {}",
+            crate::dims::fmt_in(station, crate::units::Units::Mm),
+            AXES[k]
+        ),
+    }
+}
+
 /// How far a hole or boss axis may lie from a round face's axis and still stand on it, mm:
 /// quiddity's 0.01 mm record rounding.
 const ON_AXIS: f64 = 0.01;
