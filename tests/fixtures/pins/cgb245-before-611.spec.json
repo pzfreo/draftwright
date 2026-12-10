@@ -1,0 +1,1122 @@
+{
+  "schema": "draftwright.spec/4",
+  "engine_pins": {
+    "written_by": "engine",
+    "source_sha256": "034d4dec7b699002d09eb45de66bd5e6971a91304589e67b105df0cbb7e40084",
+    "layout_sha256": "728b6293dc15c7290523dd0bf24f037414d18a547fc8d5d97c67faf6152fb157",
+    "sheet": {
+      "units": "mm",
+      "size": "A3",
+      "scale": "1:5"
+    },
+    "views": {
+      "v:front": {
+        "at": [
+          82.5,
+          67.7226046878205
+        ],
+        "direction": [
+          0.0,
+          -1.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": 0.2,
+        "area": [
+          23.0,
+          44.00001000001202,
+          211.0,
+          86.109199375629
+        ],
+        "furniture_at": [
+          72.5,
+          84.16437608782051
+        ],
+        "translations": [
+          [
+            10.0,
+            -16.4417714
+          ]
+        ]
+      },
+      "v:iso": {
+        "at": [
+          350.34670602262725,
+          120.14477325660823
+        ],
+        "direction": [
+          1.0,
+          -1.0,
+          1.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": 0.2,
+        "area": [
+          315.5731138452074,
+          98.09758205027416,
+          388.30713397915144,
+          140.99387514972588
+        ],
+        "furniture_at": [
+          34.77359217741985,
+          29.047191206334077
+        ],
+        "translations": [
+          [
+            280.5731138452074,
+            80.53935345027415
+          ],
+          [
+            35.0,
+            10.5582286
+          ]
+        ]
+      },
+      "v:plan": {
+        "at": [
+          82.5,
+          150.9448232878085
+        ],
+        "direction": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "up": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "scale": 0.2,
+        "area": [
+          23.0,
+          112.60919937562903,
+          211.0,
+          259.280447199988
+        ],
+        "furniture_at": [
+          72.5,
+          128.2225946878085
+        ],
+        "translations": [
+          [
+            0.0,
+            12.164000000000001
+          ],
+          [
+            10.0,
+            10.5582286
+          ]
+        ]
+      },
+      "v:side": {
+        "at": [
+          253.33562391217947,
+          67.7226046878205
+        ],
+        "direction": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "up": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": 0.2,
+        "area": [
+          236.0,
+          50.00001000001202,
+          290.17124782435894,
+          99.44519937562902
+        ],
+        "furniture_at": [
+          218.33562391217947,
+          84.16437608782051
+        ],
+        "translations": [
+          [
+            35.0,
+            -16.4417714
+          ]
+        ]
+      }
+    },
+    "annotations": {
+      "d:envelope/depth.length": {
+        "place": {
+          "view": "v:side",
+          "side": "below",
+          "lane": 0
+        },
+        "initial": 0
+      },
+      "d:envelope/height.length": {
+        "place": {
+          "view": "v:front",
+          "side": "right",
+          "lane": 11
+        },
+        "initial": 0,
+        "variant": 2
+      },
+      "d:envelope/width.length": {
+        "place": {
+          "view": "v:front",
+          "side": "below",
+          "lane": 0
+        },
+        "initial": 0
+      },
+      "d:f:fillet:f2/fillet.radius": {
+        "place": {
+          "view": "v:side",
+          "offset": [
+            15.130266483003027,
+            5.592021346547156
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "dimension",
+          "lines": [
+            [
+              [
+                9.736599999999896,
+                0.8463999999995053
+              ],
+              [
+                11.289266483003018,
+                6.642021346547153
+              ],
+              [
+                14.289266483003018,
+                6.642021346547153
+              ]
+            ]
+          ],
+          "arrows": [
+            [
+              [
+                9.736599999999896,
+                0.8463999999995053
+              ],
+              [
+                10.435299917351301,
+                3.454429605945947
+              ]
+            ]
+          ]
+        },
+        "space": [
+          9.990000000000009,
+          2.165999999999997
+        ]
+      },
+      "d:f:fillet:f242/fillet.radius": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            46.69569944119726,
+            -2.3476125498914655
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "dimension",
+          "lines": [
+            [
+              [
+                37.89888176738157,
+                -4.631033948008422
+              ],
+              [
+                42.88769944119727,
+                -1.2976125498914541
+              ],
+              [
+                45.88769944119727,
+                -1.2976125498914541
+              ]
+            ]
+          ],
+          "arrows": [
+            [
+              [
+                37.89888176738157,
+                -4.631033948008422
+              ],
+              [
+                40.14384972059864,
+                -3.130994318855784
+              ]
+            ]
+          ]
+        },
+        "space": [
+          9.912000000000006,
+          2.165999999999997
+        ]
+      },
+      "d:f:fillet:f276/fillet.radius": {
+        "place": {
+          "view": "v:side",
+          "offset": [
+            4.441154989196264,
+            -8.903619846906167
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "dimension",
+          "lines": [
+            [
+              [
+                -3.319919901404404,
+                -3.3425810020325173
+              ],
+              [
+                0.6361549891962568,
+                -7.85361984690617
+              ],
+              [
+                3.636154989196257,
+                -7.85361984690617
+              ]
+            ]
+          ],
+          "arrows": [
+            [
+              [
+                -3.319919901404404,
+                -3.3425810020325173
+              ],
+              [
+                -1.539686200634094,
+                -5.37254848222566
+              ]
+            ]
+          ]
+        },
+        "space": [
+          10.040999999999997,
+          2.166000000000004
+        ]
+      },
+      "d:f:fillet:f277/fillet.radius": {
+        "place": {
+          "view": "v:side",
+          "offset": [
+            25.605448206296614,
+            1.9485549223303877
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "dimension",
+          "lines": [
+            [
+              [
+                16.368211757100482,
+                0.34482278101634734
+              ],
+              [
+                21.74944820629662,
+                2.998554922330385
+              ],
+              [
+                24.74944820629662,
+                2.998554922330385
+              ]
+            ]
+          ],
+          "arrows": [
+            [
+              [
+                16.368211757100482,
+                0.34482278101634734
+              ],
+              [
+                18.789768159238747,
+                1.5390022446076586
+              ]
+            ]
+          ]
+        },
+        "space": [
+          10.016999999999996,
+          2.165999999999997
+        ]
+      },
+      "d:f:hole:f10/bore.diameter": {
+        "place": {
+          "view": "v:plan",
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f10/location.length.x": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f10/location.length.y": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f11/bore.diameter": {
+        "place": {
+          "view": "v:plan",
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f11/location.length.x": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f11/location.length.y": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f12/location.length.x": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f14/location.length.x": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f14/location.length.y": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f15/location.length.x": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f15/location.length.y": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f16/bore.diameter": {
+        "place": {
+          "view": "v:plan",
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f16/location.length.y": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f20/location.length.x": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f22/location.length.x": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f8/bore.diameter": {
+        "place": {
+          "view": "v:plan",
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f8/location.length.x": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f8/location.length.y": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole:f9/location.length.x": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole_pattern:f17/bore.diameter": {
+        "place": {
+          "view": "v:plan",
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole_pattern:f17/grid_pitch.length.col": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole_pattern:f17/grid_pitch.length.row": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:hole_pattern:f17/location.length.y": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:slot:f13/location_slot.length": {
+        "place": {
+          "view": "v:plan",
+          "side": "above",
+          "lane": 1
+        },
+        "initial": 0
+      },
+      "d:f:slot:f13/location_slot_across.length": {
+        "place": {
+          "pinned": true
+        },
+        "omit": true
+      },
+      "d:f:slot:f13/slot_width.length": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            19.7927,
+            -19.8356
+          ]
+        },
+        "initial": 0,
+        "variant": 16
+      },
+      "d:f:slot:f21/location_slot.length": {
+        "place": {
+          "view": "v:plan",
+          "side": "above",
+          "lane": 0
+        },
+        "initial": 0,
+        "variant": 2
+      },
+      "d:f:slot:f293/location_slot.length": {
+        "place": {
+          "view": "v:plan",
+          "side": "above",
+          "lane": 2
+        },
+        "initial": 0
+      },
+      "d:f:slot:f293/location_slot_across.length": {
+        "place": {
+          "view": "v:plan",
+          "side": "left",
+          "lane": 1
+        },
+        "initial": 0
+      },
+      "d:f:slot:f293/slot_length.length": {
+        "place": {
+          "view": "v:plan",
+          "side": "below",
+          "lane": 0
+        },
+        "initial": 0,
+        "variant": 2
+      },
+      "d:f:slot:f293/slot_width.length": {
+        "place": {
+          "view": "v:plan",
+          "side": "left",
+          "lane": 0
+        },
+        "initial": 0,
+        "variant": 2
+      },
+      "d:step_level/step_height.length.f127": {
+        "place": {
+          "view": "v:front",
+          "side": "right",
+          "lane": 2
+        },
+        "initial": 0,
+        "variant": 3
+      },
+      "d:step_level/step_height.length.f128": {
+        "place": {
+          "view": "v:front",
+          "side": "right",
+          "lane": 3
+        },
+        "initial": 0,
+        "variant": 3
+      },
+      "d:step_level/step_height.length.f157": {
+        "place": {
+          "view": "v:front",
+          "side": "right",
+          "lane": 6
+        },
+        "initial": 0,
+        "variant": 3
+      },
+      "d:step_level/step_height.length.f158": {
+        "place": {
+          "view": "v:front",
+          "side": "right",
+          "lane": 4
+        },
+        "initial": 0,
+        "variant": 3
+      },
+      "d:step_level/step_height.length.f270": {
+        "place": {
+          "view": "v:front",
+          "side": "right",
+          "lane": 10
+        },
+        "initial": 0,
+        "variant": 3
+      },
+      "d:step_level/step_height.length.f34": {
+        "place": {
+          "view": "v:front",
+          "side": "right",
+          "lane": 0
+        },
+        "initial": 0,
+        "variant": 3
+      },
+      "d:step_level/step_height.length.f35": {
+        "place": {
+          "view": "v:front",
+          "side": "right",
+          "lane": 1
+        },
+        "initial": 0,
+        "variant": 3
+      },
+      "d:step_level/step_height.length.f393": {
+        "place": {
+          "view": "v:front",
+          "side": "right",
+          "lane": 5
+        },
+        "initial": 0,
+        "variant": 3
+      },
+      "d:step_level/step_height.length.f407": {
+        "place": {
+          "view": "v:front",
+          "side": "right",
+          "lane": 7
+        },
+        "initial": 0,
+        "variant": 3
+      },
+      "d:step_level/step_height.length.f53": {
+        "place": {
+          "view": "v:front",
+          "side": "right",
+          "lane": 9
+        },
+        "initial": 0,
+        "variant": 3
+      },
+      "d:step_level/step_height.length.f55": {
+        "place": {
+          "view": "v:front",
+          "side": "right",
+          "lane": 8
+        },
+        "initial": 0,
+        "variant": 3
+      },
+      "hole_schedule_plan": {
+        "place": {
+          "view": "v:plan",
+          "pinned": true
+        },
+        "route": {
+          "kind": "blocks",
+          "offsets": [
+            [
+              296.261,
+              160.97500000000002
+            ]
+          ]
+        }
+      },
+      "hole_schedule_plan/origin": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            36.01471862576143,
+            125.62391800139045
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "marker",
+          "leader": [
+            [
+              44.5,
+              134.109199375629
+            ],
+            [
+              36.01471862576143,
+              125.62391800139045
+            ]
+          ],
+          "bounds": [
+            35.11471862576143,
+            124.12391800139045,
+            36.914718625761424,
+            127.12391800139045
+          ]
+        },
+        "absolute": true
+      },
+      "hole_schedule_plan/origin/x": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            46.01471862576143,
+            125.62391800139045
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "marker",
+          "leader": [
+            [
+              43.01471862576143,
+              125.62391800139045
+            ],
+            [
+              38.01471862576143,
+              125.62391800139045
+            ]
+          ],
+          "bounds": [
+            45.114718625761434,
+            124.12391800139045,
+            46.91471862576143,
+            127.12391800139045
+          ]
+        },
+        "absolute": true
+      },
+      "hole_schedule_plan/origin/y": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            36.01471862576143,
+            135.62391800139045
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "marker",
+          "leader": [
+            [
+              36.01471862576143,
+              132.62391800139045
+            ],
+            [
+              36.01471862576143,
+              127.62391800139045
+            ]
+          ],
+          "bounds": [
+            35.11471862576143,
+            134.12391800139045,
+            36.914718625761424,
+            137.12391800139045
+          ]
+        },
+        "absolute": true
+      },
+      "hole_schedule_plan/tag/A1": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            67.40026126995986,
+            135.71735273556138
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "marker",
+          "leader": [
+            [
+              61.75612127709306,
+              139.34359674773404
+            ],
+            [
+              65.26373207672262,
+              137.09002885691913
+            ]
+          ],
+          "bounds": [
+            65.60026126995984,
+            134.21735273556138,
+            69.20026126995984,
+            137.21735273556138
+          ]
+        },
+        "absolute": true
+      },
+      "hole_schedule_plan/tag/A2": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            96.5172362984941,
+            158.47860270156983
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "marker",
+          "leader": null,
+          "bounds": [
+            94.7172362984941,
+            156.97860270156983,
+            98.3172362984941,
+            159.97860270156983
+          ]
+        },
+        "absolute": true
+      },
+      "hole_schedule_plan/tag/A3": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            74.54361336969542,
+            157.91896996154784
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "marker",
+          "leader": null,
+          "bounds": [
+            72.74361336969542,
+            156.41896996154784,
+            76.34361336969542,
+            159.41896996154784
+          ]
+        },
+        "absolute": true
+      },
+      "hole_schedule_plan/tag/A4": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            96.87894135241197,
+            142.75425522594657
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "marker",
+          "leader": [
+            [
+              103.15617575347959,
+              140.25414404987237
+            ],
+            [
+              99.05055173342014,
+              141.8893413105583
+            ]
+          ],
+          "bounds": [
+            95.07894135241197,
+            141.25425522594657,
+            98.67894135241197,
+            144.25425522594657
+          ]
+        },
+        "absolute": true
+      },
+      "hole_schedule_plan/tag/B1": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            125.76549696282262,
+            144.22063726214387
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "marker",
+          "leader": null,
+          "bounds": [
+            121.26549696282262,
+            142.72063726214387,
+            130.26549696282262,
+            145.72063726214387
+          ]
+        },
+        "absolute": true
+      },
+      "hole_schedule_plan/tag/B2": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            39.028932188134526,
+            149.95074601851422
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "marker",
+          "leader": [
+            [
+              45.69038403974048,
+              145.28772972239005
+            ],
+            [
+              41.499482099199284,
+              148.2213610807689
+            ]
+          ],
+          "bounds": [
+            34.528932188134526,
+            148.45074601851422,
+            43.528932188134526,
+            151.45074601851422
+          ]
+        },
+        "absolute": true
+      },
+      "hole_schedule_plan/tag/B4": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            41.88262329426611,
+            155.9608084880729
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "marker",
+          "leader": null,
+          "bounds": [
+            40.082623294266114,
+            154.4608084880729,
+            43.68262329426611,
+            157.4608084880729
+          ]
+        },
+        "absolute": true
+      },
+      "hole_schedule_plan/tag/B6": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            123.11737670573389,
+            154.40008591194388
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "marker",
+          "leader": null,
+          "bounds": [
+            121.31737670573389,
+            152.90008591194388,
+            124.91737670573389,
+            155.90008591194388
+          ]
+        },
+        "absolute": true
+      },
+      "hole_schedule_plan/tag/C1": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            78.18454476622578,
+            144.98031752027453
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "marker",
+          "leader": null,
+          "bounds": [
+            76.38454476622579,
+            143.48031752027453,
+            79.98454476622578,
+            146.48031752027453
+          ]
+        },
+        "absolute": true
+      },
+      "hole_schedule_plan/tag/C2": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            83.35839741687097,
+            168.69222253506163
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "marker",
+          "leader": null,
+          "bounds": [
+            81.55839741687097,
+            167.19222253506163,
+            85.15839741687097,
+            170.19222253506163
+          ]
+        },
+        "absolute": true
+      },
+      "hole_schedule_plan/tag/D1": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            47.82207544564291,
+            169.2749069627558
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "marker",
+          "leader": null,
+          "bounds": [
+            46.02207544564291,
+            167.7749069627558,
+            49.622075445642906,
+            170.7749069627558
+          ]
+        },
+        "absolute": true
+      },
+      "hole_schedule_plan/tag/D2": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            55.94572387526183,
+            150.83237983408966
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "marker",
+          "leader": [
+            [
+              58.538531699919375,
+              144.82317169177094
+            ],
+            [
+              56.751399948230144,
+              148.96510869593965
+            ]
+          ],
+          "bounds": [
+            54.14572387526183,
+            149.33237983408966,
+            57.745723875261824,
+            152.33237983408966
+          ]
+        },
+        "absolute": true
+      },
+      "hole_schedule_plan/tag/D3": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            120.6220754456429,
+            169.2749069627558
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "marker",
+          "leader": null,
+          "bounds": [
+            118.82207544564291,
+            167.7749069627558,
+            122.4220754456429,
+            170.7749069627558
+          ]
+        },
+        "absolute": true
+      },
+      "hole_schedule_plan/tag/D4": {
+        "place": {
+          "view": "v:plan",
+          "offset": [
+            109.05427612473817,
+            150.83237983408966
+          ],
+          "pinned": true
+        },
+        "route": {
+          "kind": "marker",
+          "leader": [
+            [
+              106.46146830008063,
+              144.82317169177094
+            ],
+            [
+              108.24860005176986,
+              148.96510869593965
+            ]
+          ],
+          "bounds": [
+            107.25427612473817,
+            149.33237983408966,
+            110.85427612473816,
+            152.33237983408966
+          ]
+        },
+        "absolute": true
+      }
+    },
+    "origins": [
+      -190.0,
+      -84.17811956089683,
+      -18.61297343904
+    ]
+  },
+  "sheet": {}
+}
