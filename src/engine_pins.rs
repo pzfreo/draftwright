@@ -1090,7 +1090,7 @@ fn plan_uncached(a: &Analysis, spec: &Spec, recovered: bool) -> Result<Plan, Inv
             d.id == id
                 && d.measurements
                     .first()
-                    .is_some_and(|m| crate::dims::pmi_policy::location_role(&m.parameter))
+                    .is_some_and(|m| crate::dims::pmi_policy::planned_location_role(&m.parameter))
         })
     };
     let unknown: Vec<String> = filtered

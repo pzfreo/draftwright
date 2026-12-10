@@ -1674,12 +1674,8 @@ pub(super) fn planned_origins(
     };
     let fmt = |v| crate::dims::fmt_in(v, spec.units);
     let [lo, hi] = analysis.envelope;
-    let role = |p: &str| {
-        p.starts_with("location")
-            || p.starts_with("seat_location.")
-            || p.starts_with("step_position.length")
-            || p.starts_with("step_height.length")
-    };
+    // The same locations a pin keeps the drawn origin of, so none moves unprotected (#611).
+    let role = super::pmi_policy::planned_location_role;
     let hole = |m: &Measurement| {
         m.feature.starts_with("f:hole:") || m.feature.starts_with("f:hole_pattern:")
     };

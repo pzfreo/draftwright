@@ -301,7 +301,7 @@ pub(crate) fn drawn_origins(
         if !w
             .measurements
             .first()
-            .is_some_and(|m| pmi_policy::location_role(&m.parameter))
+            .is_some_and(|m| pmi_policy::planned_location_role(&m.parameter))
         {
             continue;
         }
