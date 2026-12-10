@@ -13,7 +13,10 @@ All notable changes to draftwright are recorded here, in the style of
   measured from the back face, with nothing reported. Now:
   - where the planner measures a pinned location from another origin, the pinned origin and
     value are kept and `engine_pins_origin_changed` (warning) names both origins and both
-    values, with a re-base fix;
+    values, with a re-base fix (a datum's still gives `incremental_basis_kept`);
+  - on PMI parts, pinned family locations no longer move to the box minimum on re-plan (NIST
+    CTC-02's seat location f469 in y stayed 526 instead of becoming 326; bracket_positions'
+    step levels);
   - pins written before this load as before, with one `engine_pins_origin_unknown` (warning)
     listing their locations, whose origins as now drawn are then recorded.
   Un-pinned plans are unchanged.

@@ -3125,9 +3125,10 @@ a basis names it (a box side, quiddity's planned face, `datum A (…)`, `origin/
 profile's inspection end, the axis of a round end, or the plane at a station):
 `"basis": {"axis": 1, "station": 84.178, "from": "the part's back face"}` (cadgenbench 245's slot f293 in y). A re-plan with those
 pins keeps that origin on every part, with or without PMI. Where the planner now measures the
-location from another origin, the pinned origin and value are kept and
-`engine_pins_origin_changed` (warning) names the item, both origins and both values, with a
-fix that appends it to `engine_pins/rebase` to measure it from the new origin. Pins written
+location from another origin (quiddity's planned origin, a round end's axis), the pinned origin
+and value are kept and `engine_pins_origin_changed` (warning) names the item, both origins and
+both values, with a fix that appends it to `engine_pins/rebase` to measure it from the new
+origin. Where a datum now gives it, the basis is kept with `incremental_basis_kept`, as below. Pins written
 before `from` was recorded still load: their locations are planned as before (a `basis`
 without `from` is held as a datum basis, as it always was), one `engine_pins_origin_unknown`
 (warning) per drawing lists them, and the origins they are drawn from now are recorded.
