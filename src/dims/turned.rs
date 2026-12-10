@@ -957,14 +957,29 @@ fn derived_chain(analysis: &Analysis, p: &[&Banded]) -> bool {
         })
 }
 
-/// PMI has first say; otherwise measure from the larger flat end. Equal ends use the low
-/// station, giving a deterministic inspection origin independent of feature numbering.
+/// PMI has first say; otherwise the end quiddity's plan measures the axis's levels from (#578:
+/// length origins are the planner's; its low end when a plane lies on it, else its high end);
+/// otherwise the larger flat end. Equal ends use the low station, giving a deterministic
+/// inspection origin independent of feature numbering.
 fn profile_datum(analysis: &Analysis, p: &[&Banded]) -> Option<(bool, String)> {
     if derived_chain(analysis, p) {
         return None;
     }
     datum_end(analysis, p).or_else(|| {
-        let high = p.last()?.1.diameter > p.first()?.1.diameter + 1e-6;
+        let k = p[0].1.axis;
+        let [lo, hi] = analysis.envelope;
+        let planned =
+            super::quiddity_plan::hole_locations(analysis, &crate::model::Spec::default())
+                .and_then(|l| l.level_origins[k].clone())
+                .filter(|o| o.plane)
+                .and_then(|o| [lo[k], hi[k]].iter().position(|e| (o.at - e).abs() < 1e-4));
+        // Where the plan locates no level along the axis (its frame is not the part's, or it
+        // states none), draftwright's larger flat end is kept: a question for quiddity, whose
+        // turned profiles are planned only as their planes.
+        let high = match planned {
+            Some(end) => end == 1,
+            None => p.last()?.1.diameter > p.first()?.1.diameter + 1e-6,
+        };
         Some((
             high,
             format!("the {} flat end", if high { "high" } else { "low" }),
