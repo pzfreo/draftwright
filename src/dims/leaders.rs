@@ -1554,14 +1554,46 @@ fn place_with_obstacles_uncached(
         linear.iter().any(|&s| crosses(s, padded))
     };
     // Contained: only a label with a deviation (stacked, or inline as `+0.06/0`), whose figures
-    // read as part of a stack it sits on. Each of its clear sites is costed as the joint
-    // assignment would cost it ([`assign`]: its score, plus [`CROSSING`] per conflict), with each
-    // label it conflicts with taking its own best answer to it, so a neighbour can make room.
+    // read as part of a stack it sits on. An inline deviation's clear sites are costed as the
+    // joint assignment would cost them ([`assign`]: score, plus [`CROSSING`] per conflict), with
+    // each label it conflicts with taking its own best answer, so a neighbour can make room.
     let deviation = |t: &String| t.contains('\n') || t.starts_with('+') || t.starts_with('±');
     for k in 0..inventories.len() {
         if inventories[k].get(choice[k]).is_none_or(|c| !on_stack(c))
             || !items[jobs[k].0].terms.iter().any(deviation)
         {
+            continue;
+        }
+        let stacked = items[jobs[k].0].terms.iter().any(|t| t.contains('\n'));
+        if stacked {
+            // A stacked deviation takes its best clear site with the others as they stand, each
+            // conflict it adds charged at [`CROSSING`] (CTC-04's H7 bore label; letting its
+            // neighbours answer left it on the y stack in a later pass).
+            let conflicts = |c: &Candidate| {
+                c.hard
+                    + c.crossings
+                    + choice
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, _)| *j != k)
+                        .filter_map(|(j, &n)| inventories[j].get(n))
+                        .map(|other| conflict(c, other))
+                        .sum::<u32>()
+            };
+            let ceiling = conflicts(&inventories[k][choice[k]]);
+            if let Some((n, _)) = inventories[k]
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| !on_stack(c))
+                .min_by_key(|(n, c)| {
+                    (
+                        c.score() + i64::from(conflicts(c).saturating_sub(ceiling)) * CROSSING,
+                        *n,
+                    )
+                })
+            {
+                choice[k] = n;
+            }
             continue;
         }
         // Job *j*'s cost at its candidate *m* beside *c* (none: as it stands), the others fixed.
@@ -1583,7 +1615,8 @@ fn place_with_obstacles_uncached(
             if on_stack(c) {
                 continue;
             }
-            let mut total = c.score();
+            // Its own hard findings and crossings count as conflicts too.
+            let mut total = c.score() + i64::from(c.hard + c.crossings) * CROSSING;
             let mut moves = Vec::new();
             for j in 0..inventories.len() {
                 if j == k
@@ -1616,8 +1649,7 @@ fn place_with_obstacles_uncached(
             // An inline deviation moves only where the labels end with no more defects: its
             // label is one line, and a move that costs the others ink is no gain
             // (assembly_plate_pin's `6× ⌀6.6 +0.09/0 THRU` otherwise took an A2 sheet).
-            let stacked = items[jobs[k].0].terms.iter().any(|t| t.contains('\n'));
-            if !stacked && defects(&inventories, &choice) > before {
+            if defects(&inventories, &choice) > before {
                 choice = kept;
             }
         }
