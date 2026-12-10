@@ -1075,20 +1075,20 @@ fn plan_uncached(a: &Analysis, spec: &Spec, recovered: bool) -> Result<Plan, Inv
     });
     // Pins written before drawn origins were recorded cannot show whether a location's origin
     // moved: their locations were re-planned as before (#611), and are named here, once per file.
-    let unknown: Vec<String> = result
-        .dimensions
+    // The same set the drawn origins were just recorded for, so a location whose origin is
+    // never recorded (no linear want regenerates it) is not reported on every reload.
+    let recorded = result.spec.engine_pins.as_ref().map(|p| &p.annotations);
+    let unknown: Vec<String> = filtered
+        .annotations
         .iter()
-        .filter(|d| {
-            d.kind == "linear"
-                && d.measurements
-                    .first()
-                    .is_some_and(|m| crate::dims::pmi_policy::location_role(&m.parameter))
-                && filtered
-                    .annotations
-                    .get(&d.id)
-                    .is_some_and(|p| !p.omit && p.basis.as_ref().is_none_or(|b| b.from.is_none()))
+        .filter(|(id, p)| {
+            !p.omit
+                && p.basis.as_ref().is_none_or(|b| b.from.is_none())
+                && recorded
+                    .and_then(|r| r.get(*id)?.basis.as_ref())
+                    .is_some_and(|b| b.from.is_some())
         })
-        .map(|d| d.id.clone())
+        .map(|(id, _)| id.clone())
         .collect();
     if !unknown.is_empty() {
         pin_finding(
@@ -1096,7 +1096,7 @@ fn plan_uncached(a: &Analysis, spec: &Spec, recovered: bool) -> Result<Plan, Inv
             "engine_pins_origin_unknown",
             "warning",
             unknown,
-            "These pins predate recorded drawn origins, so whether a pinned location is still measured from the origin it was drawn from cannot be checked. Its value was re-planned as before, from the origin the planner gives now, and that origin is now recorded; check these locations against the pinned drawing.",
+            "These pins predate recorded drawn origins, so whether a pinned location is still measured from the origin it was drawn from cannot be checked. They were planned as before (a pinned datum basis is still held; otherwise the planner's origin is used), and the origins they are drawn from now are recorded; check these locations against the pinned drawing.",
         );
     }
     if !dropped.is_empty() {

@@ -306,6 +306,10 @@ pub(crate) fn drawn_origins(
             continue;
         }
         let fits = |c: f64| ((q[k] - c).abs() - d.value).abs() < 1e-6;
+        // A held station may lie on the far side of the feature from the want's origin (NIST
+        // CTC-01's step level f2, midway between its bottom and datum A): a re-plan holds it
+        // there, so it is the one drawn. Requiring the want's side records the other, and the
+        // reload then drops the boss height that level shares (`compact_native_…_reload`).
         let station = if let Some(c) = held(&d.id, k).into_iter().find(|&c| fits(c)) {
             c
         } else if (w.value - d.value).abs() < 1e-6 {
