@@ -105,7 +105,9 @@ fn short_native_dimensions_keep_their_text_on_their_span() {
         ("mfcadpp/1000.step", vec!["6.925", "8.854", "10.854"]),
         ("mfcadpp/10020.step", vec!["2.845", "3.886"]),
         ("mfcadpp/10007.step", vec!["14.031"]),
-        ("gramel/string_post.step", vec!["3.75", "6.5", "7.6"]),
+        // From the low end, quiddity's origin of the axis (#578 step 5); they were 3.75, 6.5
+        // and 7.6 from the high end.
+        ("gramel/string_post.step", vec!["11.05", "8.3", "13.8"]),
     ] {
         let Some(p) = plan(name) else {
             eprintln!("SKIPPED: the corpus is not found");
@@ -206,7 +208,9 @@ fn precise_labels_keep_their_span_after_the_final_inventory_settles() {
         ),
         (
             "cadgenbench_inputs/cgb207.step",
-            vec![("d:step_level/step_height.length.f156", "12.001")],
+            // The plan's height from the base face, 1 µm above the box's minimum (#578 step 5;
+            // it was 12.001 from the box).
+            vec![("d:step_level/step_height.length.f156", "12")],
         ),
     ] {
         let Some(p) = plan(file) else { return };

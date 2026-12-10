@@ -1672,17 +1672,8 @@ pub(super) fn planned_origins(
     let Some(planned) = super::quiddity_plan::hole_locations(analysis, spec) else {
         return;
     };
-    // On a part whose PMI controls its origins, an axis a datum controls is measured from that
-    // datum ([`super::pmi_policy::origins`]); on its other axes the holes follow the plan
-    // ([`wants`]), and so do these.
-    let datum_axes = if super::pmi_policy::controls_origins(analysis) {
-        super::pmi_policy::datum_axes(analysis, spec)
-    } else {
-        [false; 3]
-    };
     let fmt = |v| crate::dims::fmt_in(v, spec.units);
     let [lo, hi] = analysis.envelope;
-    let axial = super::turned::axial_datum(analysis).map(|(k, _)| k);
     let role = |p: &str| {
         p.starts_with("location")
             || p.starts_with("seat_location.")
@@ -1696,13 +1687,9 @@ pub(super) fn planned_origins(
         m.parameter.starts_with("step_height.") || m.parameter.starts_with("step_position.")
     };
     for k in 0..3 {
-        let Some(o) = planned.axis_origin(k) else {
+        let Some(origin) = planned_origin(analysis, spec, k) else {
             continue;
         };
-        if o.datum || datum_axes[k] || axial == Some(k) || spec.origin.contains_key(AXES[k]) {
-            continue;
-        }
-        let origin = Origin::planned(analysis, o, k);
         let whose = if planned.origins[k].is_some() {
             "the holes' locations"
         } else {
@@ -1812,6 +1799,32 @@ pub(super) fn planned_origins(
             true
         });
     }
+}
+
+/// The planned origin [`planned_origins`] measures draftwright's families from along the part's
+/// axis *k*, if it restates them there: none on an axis a datum controls
+/// ([`super::pmi_policy::origins`]: on a PMI part's other axes the holes follow the plan, and so
+/// do these), on a Spec's stated origin, or on a turned part's axial axis.
+fn planned_origin(analysis: &Analysis, spec: &crate::model::Spec, k: usize) -> Option<Origin> {
+    let planned = super::quiddity_plan::hole_locations(analysis, spec)?;
+    let o = planned.axis_origin(k)?;
+    let datum_axis = super::pmi_policy::controls_origins(analysis)
+        && super::pmi_policy::datum_axes(analysis, spec)[k];
+    let axial = super::turned::axial_datum(analysis).is_some_and(|(a, _)| a == k);
+    (!o.datum && !datum_axis && !axial && !spec.origin.contains_key(AXES[k]))
+        .then(|| Origin::planned(analysis, o, k))
+}
+
+/// The station a location from the part's low box side along *k* is measured from on the
+/// drawing under *spec*: the planned origin where [`planned_origins`] moves it there (not
+/// within quiddity's resolution of that side), else the box side. For lint, which reads the
+/// drawing's values.
+pub(crate) fn low_side_origin(analysis: &Analysis, spec: &crate::model::Spec, k: usize) -> f64 {
+    let lo = analysis.envelope[0][k];
+    planned_origin(analysis, spec, k)
+        .map(|o| o.at)
+        .filter(|at| (at - lo).abs() >= ON_PLANE)
+        .unwrap_or(lo)
 }
 
 /// How far a level's station may lie from the plan's and still be that level, mm: the riser

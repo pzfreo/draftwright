@@ -23,8 +23,11 @@ fn string_post_prefers_complete_larger_principals_without_a_detail() {
         ("A4", "5:1")
     );
     assert!(plan.views.iter().all(|v| v.detail.is_none()));
+    // #578 step 5: the baseline runs from the low end, quiddity's origin of the axis (the
+    // minimum end, a plane), so its first rung is the low band f10 (7.2); it was the high band
+    // f9 (1), from the larger flat end.
     assert!(plan.dimensions.iter().any(|d| d.view == "v:front"
-        && d.id == "d:f:turned_step:f9/step.length"
+        && d.id == "d:f:turned_step:f10/step.length"
         && d.placed.is_some()));
     let dir = corpus::dir().unwrap();
     let (part, _) = model::analyse_native(&dir.join("gramel/string_post.step")).unwrap();
@@ -154,7 +157,7 @@ fn an_omitted_detail_seed_cannot_leak_into_an_ordinary_candidate() {
     assert!(
         p.dimensions
             .iter()
-            .any(|d| d.id == "d:f:turned_step:f9/step.length"
+            .any(|d| d.id == "d:f:turned_step:f10/step.length"
                 && d.view == "v:front"
                 && d.placed.is_some())
     );
@@ -279,7 +282,8 @@ fn string_post_heights_share_one_origin_and_extension_lines_clear_text() {
     assert!(
         heights
             .iter()
-            .any(|(d, _)| d.id.contains("location.length.z") && (d.value - 3.75).abs() < 1e-6)
+            // From the low end (#578 step 5): 11.05; it was 3.75 from the high end.
+            .any(|(d, _)| d.id.contains("location.length.z") && (d.value - 11.05).abs() < 1e-6)
     );
 }
 
@@ -426,7 +430,7 @@ fn omitting_an_automatic_detail_does_not_rename_it() {
     assert!(
         p.dimensions
             .iter()
-            .any(|d| d.id == "d:f:turned_step:f9/step.length" && d.view == "v:front")
+            .any(|d| d.id == "d:f:turned_step:f10/step.length" && d.view == "v:front")
     );
 }
 

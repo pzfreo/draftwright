@@ -123,7 +123,11 @@ pub fn wanted(analysis: &Analysis) -> Vec<Wanted<'_>> {
                 callout: format!("{} {word}", fmt(v)),
             });
         }
-        for (parameter, v) in locations(&p, analysis.envelope[0]) {
+        // From the origin the drawing measures them from: quiddity's planned origin where
+        // it is not the part's low side (#578).
+        let datum = [0, 1, 2]
+            .map(|k| crate::dims::low_side_origin(analysis, &crate::model::Spec::default(), k));
+        for (parameter, v) in locations(&p, datum) {
             let axis = parameter.rsplit('.').next().unwrap_or("?").to_string();
             out.push(Wanted {
                 feature: f,
