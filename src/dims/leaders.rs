@@ -1557,7 +1557,7 @@ fn place_with_obstacles_uncached(
     // read as part of a stack it sits on. An inline deviation's clear sites are costed as the
     // joint assignment would cost them ([`assign`]: score, plus [`CROSSING`] per conflict), with
     // each label it conflicts with taking its own best answer, so a neighbour can make room.
-    let deviation = |t: &String| t.contains('\n') || t.starts_with('+') || t.starts_with('±');
+    let deviation = |t: &String| super::tolerance::is_deviation_term(t);
     for k in 0..inventories.len() {
         if inventories[k].get(choice[k]).is_none_or(|c| !on_stack(c))
             || !items[jobs[k].0].terms.iter().any(deviation)
