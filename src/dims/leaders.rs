@@ -1525,6 +1525,67 @@ fn place_with_obstacles_uncached(
             break;
         }
     }
+    // A label the search left within [`LABEL_CLEAR`] of a linear dimension's line or arrowhead is
+    // moved to a candidate that keeps clear of them all, where one exists: the stack's
+    // strokes are fixed by now, and a label on them is read as part of the stack. A proved
+    // assignment can still choose such a label (CTC-04's H7 bore callout did), so this holds for
+    // every search, not only one stopped at its bound ([`NODE_BUDGET`]).
+    let linear: Vec<[P2; 2]> = placed
+        .iter()
+        .zip(items)
+        .filter(|(_, w)| matches!(w.shape, Shape::Linear { .. }))
+        .filter_map(|(p, _)| p.as_ref())
+        .chain(
+            obstacles
+                .iter()
+                .filter(|d| d.kind == "linear")
+                .filter_map(|d| d.placed.as_ref()),
+        )
+        .flat_map(dimension_strokes)
+        .collect();
+    let on_stack = |c: &Candidate| {
+        let b = c.label_box;
+        let padded = [
+            b[0] - LABEL_CLEAR,
+            b[1] - LABEL_CLEAR,
+            b[2] + LABEL_CLEAR,
+            b[3] + LABEL_CLEAR,
+        ];
+        linear.iter().any(|&s| crosses(s, padded))
+    };
+    // Contained: only a label with a deviation (stacked, or inline as `+0.06/0`), whose figures
+    // read as part of a stack it sits on. The joint assignment is solved again with such a
+    // label's on-stack sites taken away, so its neighbours may make room for it as they would
+    // have for any site ([`assign`]).
+    let deviation = |t: &String| t.contains('\n') || t.starts_with('+') || t.starts_with('±');
+    let mut kept: Vec<Option<Vec<usize>>> = vec![None; inventories.len()];
+    for k in 0..inventories.len() {
+        if inventories[k].get(choice[k]).is_none_or(|c| !on_stack(c))
+            || !items[jobs[k].0].terms.iter().any(deviation)
+        {
+            continue;
+        }
+        let clear: Vec<usize> = (0..inventories[k].len())
+            .filter(|&n| !on_stack(&inventories[k][n]))
+            .collect();
+        if !clear.is_empty() {
+            kept[k] = Some(clear);
+        }
+    }
+    if kept.iter().any(Option::is_some) {
+        let narrowed: Vec<Vec<Candidate>> = inventories
+            .iter()
+            .zip(&kept)
+            .map(|(inv, keep)| match keep {
+                Some(keep) => keep.iter().map(|&n| inv[n].clone()).collect(),
+                None => inv.clone(),
+            })
+            .collect();
+        let (again, _) = assign(&narrowed);
+        for (k, n) in again.into_iter().enumerate() {
+            choice[k] = kept[k].as_ref().map_or(n, |keep| keep[n]);
+        }
+    }
     let mut problems = Vec::new();
     for ((i, job), (inv, c)) in jobs.iter().zip(inventories.iter().zip(choice)) {
         let Some(chosen) = inv.get(c) else { continue };
@@ -7036,6 +7097,27 @@ fn conflict(a: &Candidate, b: &Candidate) -> u32 {
 /// more leaders across lines than it clears off labels (`docs/quality-2026-10-09.md`, "Accepted
 /// regressions").
 const TEXT_CONFLICT: u32 = 2;
+
+/// The paper a callout's label keeps from a linear dimension's lines and arrowheads, mm.
+const LABEL_CLEAR: f64 = 2.0;
+
+/// A placed linear dimension's strokes: its lines, and each arrowhead's three sides (2.7 mm wide
+/// at its 6 mm tail, as drawn).
+fn dimension_strokes(p: &Placed) -> Vec<[P2; 2]> {
+    let mut out = p.lines.clone();
+    for &[tip, tail] in &p.arrows {
+        let n = [tail[1] - tip[1], tip[0] - tail[0]];
+        let len = n[0].hypot(n[1]);
+        if len < 1e-12 {
+            continue;
+        }
+        let k = (2.7 / 6.0) / len;
+        let a = [tail[0] + k * n[0], tail[1] + k * n[1]];
+        let b = [tail[0] - k * n[0], tail[1] - k * n[1]];
+        out.extend([[tip, a], [a, b], [b, tip]]);
+    }
+    out
+}
 
 /// The joint assignment: one candidate index per inventory (none for an empty one), minimising the
 /// sum of the chosen candidates' scores plus [`CROSSING`] per crossing between the chosen
