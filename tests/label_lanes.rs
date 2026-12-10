@@ -106,8 +106,12 @@ fn short_native_dimensions_keep_their_text_on_their_span() {
         ("mfcadpp/10020.step", vec!["2.845", "3.886"]),
         ("mfcadpp/10007.step", vec!["14.031"]),
         // From the low end, quiddity's origin of the axis (#578 step 5); they were 3.75, 6.5
-        // and 7.6 from the high end.
-        ("gramel/string_post.step", vec!["11.05", "8.3", "13.8"]),
+        // and 7.6 from the high end. The last rung is reference beside the 1 mm head band,
+        // which keeps its own length (Paul, #578 step 5).
+        (
+            "gramel/string_post.step",
+            vec!["11.05", "8.3", "(13.8)", "1"],
+        ),
     ] {
         let Some(p) = plan(name) else {
             eprintln!("SKIPPED: the corpus is not found");
