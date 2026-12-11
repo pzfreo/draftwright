@@ -134,13 +134,7 @@ fn keep_pinned_origins(a: &Analysis, s: &Spec, wants: &mut [Want], problems: &mu
             q[k] = pin.station + into * w.value;
         } else {
             p[k] = pin.station;
-            w.value = (far - pin.station).abs();
-            w.terms = vec![fmt(w.value)];
-            for m in &mut w.measurements {
-                if location_role(&m.parameter) {
-                    m.value = w.value;
-                }
-            }
+            restate(w, (far - pin.station).abs(), fmt);
         }
         let now = super::holes::origin_name(a, s, k, at);
         w.basis += &format!(
@@ -149,6 +143,24 @@ fn keep_pinned_origins(a: &Analysis, s: &Spec, wants: &mut [Want], problems: &mu
         );
         if !crate::engine_pins::pinned_without_ink(&w.id) {
             problems.push(origin_changed(a, s, w, k, &pin, at, far));
+        }
+    }
+}
+
+/// Pinned location *w* restated as *value* from its kept origin: its terms and its location
+/// measurements. A reference (drawn in brackets, `(13.8)`) stays a reference: the pin keeps
+/// how it was drawn, and a bare value would state the size twice (#624).
+fn restate(w: &mut Want, value: f64, fmt: impl Fn(f64) -> String) {
+    let reference = super::is_parenthesised_reference(&w.terms);
+    w.value = value;
+    w.terms = vec![if reference {
+        format!("({})", fmt(value))
+    } else {
+        fmt(value)
+    }];
+    for m in &mut w.measurements {
+        if location_role(&m.parameter) {
+            m.value = value;
         }
     }
 }
@@ -490,13 +502,8 @@ pub(super) fn origins(a: &Analysis, s: &Spec, wants: &mut [Want]) -> Vec<Problem
                 && (p[*k] - pin.station).abs() >= 1e-9)
                 .then_some((p[*k], q[*k], *k));
             p[*k] = pin.station;
-            w.value = (q[*k] - pin.station).abs();
-            w.terms = vec![fmt(w.value)];
-            for m in &mut w.measurements {
-                if location_role(&m.parameter) {
-                    m.value = w.value;
-                }
-            }
+            let value = (q[*k] - pin.station).abs();
+            restate(w, value, fmt);
             if w.value < 1e-9
                 && selected[*k]
                     .as_ref()

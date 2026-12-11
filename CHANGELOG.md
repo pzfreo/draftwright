@@ -24,6 +24,8 @@ All notable changes to draftwright are recorded here, in the style of
     string post from its low end (7.2, 8.3 and the cross hole at 11.05). Where that end is not
     the larger flat end, the band at the larger end keeps its own length (the post's 1 mm head),
     and the last rung, which the overall length less that band states, is reference ((13.8)).
+- On a pinned re-plan, a reference location stays a reference: the tapped string post's
+  (13.8) rung was redrawn as 13.8, a controlling size the overall length already states (#624).
 - A callout label carrying a deviation (stacked, or inline as `+0.06/0`) that the leader
   search leaves on a linear dimension's lines or arrowheads moves off them, its neighbours
   making room (NIST CTC-04's `3× ⌀14 H7` beside the y stack; the tapped string post's cross-hole

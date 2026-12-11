@@ -32,6 +32,7 @@ fn source(name: &str) -> Vec<u8> {
         "ctc02" => "tests/fixtures/pmi/step/nist_ctc_02_asme1_ap242-e2.stp.gz",
         "bracket_positions" => "tests/fixtures/pmi/step/bracket_positions.step.gz",
         "bolt" => "tests/fixtures/pmi/step/bolt_thread_knurl.step.gz",
+        "string_post" => "tests/fixtures/pmi/step/string_post_tapped.step.gz",
         _ => panic!("unknown fixture"),
     };
     let mut bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
@@ -3036,4 +3037,38 @@ fn old_pins_never_drop_a_merged_location_silently() {
             pin_problems(&again)
         );
     }
+}
+
+#[test]
+fn a_reference_rung_stays_reference_on_a_pinned_re_plan() {
+    // The tapped string post's profile has one reference rung, (13.8): the overall length less
+    // the far band's own length states it (#620). Re-planned with its pins, it is still drawn in
+    // brackets, and no other dimension changes its reference state or label (#624).
+    let bytes = source("string_post");
+    let pinned = pin_bytes("string_post", &bytes);
+    let again = reopen_bytes("string_post", &bytes, pinned.spec().clone());
+    let states = |s: &Session| {
+        s.plan()
+            .dimensions
+            .iter()
+            .map(|d| (d.id.clone(), d.reference, d.label.clone()))
+            .collect::<Vec<_>>()
+    };
+    let rung = |s: &Session| {
+        s.plan()
+            .dimensions
+            .iter()
+            .find(|d| (d.value - 13.8).abs() < 1e-6 && d.reference)
+            .map(|d| (d.id.clone(), d.label.clone()))
+    };
+    let (id, label) = rung(&pinned).expect("the pinned plan draws the 13.8 rung as reference");
+    assert_eq!(label, "(13.8)");
+    let kept = again.plan().dimensions.iter().find(|d| d.id == id).unwrap();
+    assert!(
+        kept.reference,
+        "{id} lost its reference state: {}",
+        kept.label
+    );
+    assert_eq!(kept.label, "(13.8)");
+    assert_eq!(states(&pinned), states(&again));
 }
