@@ -417,7 +417,6 @@ pub(crate) fn persist(a: &Analysis, plan: &mut Plan, before: Option<&Plan>) {
         &spec,
         &plan.views,
         &plan.dimensions,
-        &plan.hole_tables,
         &covered,
         &held,
     );

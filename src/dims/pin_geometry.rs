@@ -284,24 +284,16 @@ pub(crate) fn drawn_origins(
     spec: &Spec,
     views: &[PlannedView],
     dims: &[PlannedDimension],
-    tables: &[crate::hole_table::HoleTable],
     covered: &[String],
     held: &dyn Fn(&str, usize) -> Vec<f64>,
 ) -> BTreeMap<String, crate::engine_pins::Basis> {
     let recipes = Recipes::new(a, spec, views);
-    // A covered location's drawn value: the measurement a dimension or a hole table carries for
-    // it.
+    // A covered location's drawn value: the measurement a dimension carries for it.
     let merged = |w: &Want| {
         let first = w.measurements.first()?;
         dims.iter()
             .filter(|d| d.id != w.id)
             .flat_map(|d| &d.measurements)
-            .chain(tables.iter().flat_map(|t| {
-                t.rows
-                    .iter()
-                    .flat_map(|r| &r.measurements)
-                    .chain(&t.covered)
-            }))
             .find(|m| m.feature == first.feature && m.parameter == first.parameter)
             .map(|m| m.value)
     };

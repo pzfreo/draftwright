@@ -3141,8 +3141,7 @@ A location merged into another dimension (its measurement carried there, as seat
 under seat f469's on NIST CTC-02, or the bracket's hole locations under its
 PMI basic dimensions) is pinned without ink (`omit`), and that pin records the origin it was
 drawn from in its `basis` too, so a re-plan keeps the merged measurement as drawn, agreeing
-with its label. A hole table's row locations are recorded the same way. It is kept without a report of its
-own: only the dimension it was merged into draws it. In pins written before these were
+with its label. It is kept without a report of its own: only the dimension it was merged into draws it. In pins written before these were
 recorded, a location merged into a pinned dimension states the value the planner gives it, as
 when it was pinned (not one from the pins' origin frame, which can be another origin), with no
 report; the reload records its origin.
