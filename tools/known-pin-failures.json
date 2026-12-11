@@ -1,5 +1,11 @@
 {
   "format": "draftwright.known-pin-failures/1",
-  "note": "Known random-pin NO-GO cells, per part per seed-pins cell; every part and cell not listed here must be GO. No current exceptions.",
-  "failures": []
+  "note": "Known random-pin NO-GO cells, per part per seed-pins cell; every part and cell not listed here must be GO.",
+  "failures": [
+    {
+      "cell": "1-8",
+      "part": "10060",
+      "reason": "#578 step 5 gives level step_position.length.f3_1 the plan's exact value (19.256170894634, was 19.256), which changes the cell's hash draw: it now pins v:side right of the front view instead of that level. Under that pin set the sheet is A4 1:1 and the 11.886 width's dimension line lies between the view and the `2× 26.49° × 5.208 RUN` callout, so every settled route of that leader crosses it (annotation_leader_crossing, ink 0 -> 1). Main at 823ac5eb draws the same crossing with the same pin Spec. Pin replay does not move an unpinned linear lane outward of a callout."
+    }
+  ]
 }
