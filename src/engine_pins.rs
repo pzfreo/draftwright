@@ -1035,17 +1035,33 @@ fn plan_uncached(a: &Analysis, spec: &Spec, recovered: bool) -> Result<Plan, Inv
         .annotations
         .iter()
         .any(|(id, p)| id.starts_with("d:") && p.omit && p.place.view.is_some());
-    let mut reference = with_pins(filtered.clone(), || {
-        if scheduled {
-            model::plan_escalated(a, &forced)
-        } else if unplaced {
-            model::plan_recovered(a, &forced)
-        } else {
-            model::plan(a, &forced)
-        }
-    })?;
+    let solve = |filtered: &EnginePins| {
+        with_pins(filtered.clone(), || {
+            if scheduled {
+                model::plan_escalated(a, &forced)
+            } else if unplaced {
+                model::plan_recovered(a, &forced)
+            } else {
+                model::plan(a, &forced)
+            }
+        })
+    };
+    let mut reference = solve(&filtered)?;
+    // A covered item follows the dimension it was merged into (#616). Re-basing that dimension
+    // releases the covered item's recorded origin too; a covered item this plan no longer covers
+    // (its pin recorded no origin, and its owner's moved) is released and drawn as new ink, and
+    // reported, rather than left unplaced under its omitted pin. One more solve, only then.
+    let (follow, uncovered) = released_covers(&filtered, &reference);
+    if !follow.is_empty() || !uncovered.is_empty() {
+        filtered
+            .rebase
+            .extend(follow.iter().chain(&uncovered).cloned());
+        filtered.annotations.retain(|id, _| !uncovered.contains(id));
+        reference = solve(&filtered)?;
+    }
     with_pins(filtered.clone(), || views(&mut reference.views));
     let mut dropped = with_pins(filtered.clone(), || apply(&mut reference, &filtered, a));
+    dropped.extend(uncovered);
     dropped.extend(
         pins.views
             .keys()
@@ -1147,6 +1163,36 @@ fn plan_uncached(a: &Analysis, spec: &Spec, recovered: bool) -> Result<Plan, Inv
         );
     }
     Ok(result)
+}
+
+/// Covered items to release on a pinned re-plan (#616): those merged into a dimension released
+/// for re-basing, which keep a recorded origin of their own; and those pinned as covered (omitted,
+/// with no view) that *plan* draws as dimensions again.
+fn released_covers(pins: &EnginePins, plan: &Plan) -> (Vec<String>, Vec<String>) {
+    let follow = plan
+        .omitted
+        .iter()
+        .filter(|o| {
+            matches!(&o.state, crate::items::State::Covered { by } if pins.rebase.contains(by))
+                && !pins.rebase.contains(&o.id)
+                && pins
+                    .annotations
+                    .get(&o.id)
+                    .is_some_and(|p| p.basis.is_some())
+        })
+        .map(|o| o.id.clone())
+        .collect();
+    let uncovered = plan
+        .dimensions
+        .iter()
+        .filter(|d| {
+            pins.annotations
+                .get(&d.id)
+                .is_some_and(|p| p.omit && p.place.view.is_none())
+        })
+        .map(|d| d.id.clone())
+        .collect();
+    (follow, uncovered)
 }
 
 /// Full editing releases layout pins for deliberate composition changes; annotation edits

@@ -374,11 +374,16 @@ pub(crate) fn merged_as_planned(
     pins: &crate::engine_pins::EnginePins,
     plan: &mut crate::model::Plan,
 ) {
-    let old = |id: &str| {
-        pins.annotations
-            .get(id)
-            .is_some_and(|p| p.omit && p.basis.is_none())
-    };
+    // A file from before #616: no pin without ink records an origin. A newer file records one
+    // for every covered or unplaced location it can, so its pins without one are not locations.
+    if pins
+        .annotations
+        .values()
+        .any(|p| p.omit && p.basis.is_some())
+    {
+        return;
+    }
+    let old = |id: &str| pins.annotations.get(id).is_some_and(|p| p.omit);
     let merged = |d: &PlannedDimension| {
         pins.annotations.get(&d.id).is_some_and(|p| !p.omit)
             && d.measurements

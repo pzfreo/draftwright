@@ -2929,3 +2929,111 @@ fn pins_without_covered_origins_load_as_drawn_with_no_report() {
         assert_eq!(covered_origins(&again), covered_origins(&pinned), "{name}");
     }
 }
+
+/// CTC-02's pins with seat f469's y location and seat f473's, merged into it, both recorded 10
+/// from where they were drawn (as if datum K had been 802).
+fn ctc02_seat_origins_moved(pinned: &Session, also_merged: bool) -> serde_json::Value {
+    let mut wire = value(pinned.spec());
+    let annotations = &mut wire["engine_pins"]["annotations"];
+    for id in [
+        "d:f:section_recess:f469/seat_location.location.y",
+        "d:f:section_recess:f473/seat_location.location.y",
+    ]
+    .into_iter()
+    .take(if also_merged { 2 } else { 1 })
+    {
+        let station = &mut annotations[id]["basis"]["station"];
+        *station = json!(station.as_f64().unwrap() - 10.0);
+    }
+    wire
+}
+
+#[test]
+fn rebasing_a_dimension_re_bases_the_locations_merged_into_it() {
+    // The review's probe (#616): f469 and its merged f473 kept from a moved origin read 516; once
+    // f469 is re-based, the label returns to 526 from datum K and f473's merged location with it.
+    let seat = "d:f:section_recess:f469/seat_location.location.y";
+    let bytes = source("ctc02");
+    let pinned = pin_bytes("ctc02", &bytes);
+    let mut wire = ctc02_seat_origins_moved(&pinned, true);
+    let kept = reopen_bytes(
+        "ctc02",
+        &bytes,
+        serde_json::from_value(wire.clone()).unwrap(),
+    );
+    let d = kept
+        .plan()
+        .dimensions
+        .iter()
+        .find(|d| d.id == seat)
+        .unwrap();
+    assert!((d.value - 516.0).abs() < 1e-6, "{}", d.value);
+    merged_locations_agree("ctc02 kept", &kept);
+    wire["engine_pins"]["rebase"] = json!([seat]);
+    let rebased = reopen_bytes("ctc02", &bytes, serde_json::from_value(wire).unwrap());
+    let d = rebased
+        .plan()
+        .dimensions
+        .iter()
+        .find(|d| d.id == seat)
+        .unwrap();
+    assert!((d.value - 526.0).abs() < 1e-6, "{}", d.value);
+    assert!(!merged_locations(d).is_empty(), "{:?}", d.measurements);
+    for m in &d.measurements {
+        assert!(
+            (m.value - d.value).abs() < 1e-6,
+            "{} {}: {} under {}",
+            m.feature,
+            m.parameter,
+            m.value,
+            d.value
+        );
+    }
+    merged_locations_agree("ctc02 re-based", &rebased);
+}
+
+#[test]
+fn old_pins_never_drop_a_merged_location_silently() {
+    // An old pin file (no covered origins) whose label's recorded origin moved: seat f473's
+    // merged y location no longer agrees with f469's label, so it is not merged. It must be drawn
+    // and reported, not left unplaced under its omitted pin (#616).
+    let bytes = source("ctc02");
+    let pinned = pin_bytes("ctc02", &bytes);
+    let mut wire = ctc02_seat_origins_moved(&pinned, false);
+    for pin in wire["engine_pins"]["annotations"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        let pin = pin.as_object_mut().unwrap();
+        if pin.get("omit") == Some(&json!(true)) {
+            pin.remove("basis");
+        }
+    }
+    let again = reopen_bytes("ctc02", &bytes, serde_json::from_value(wire).unwrap());
+    merged_locations_agree("ctc02 old", &again);
+    let merged = "d:f:section_recess:f473/seat_location.location.y";
+    let carried = again.plan().dimensions.iter().any(|d| {
+        d.id != merged
+            && d.measurements.iter().any(|m| {
+                m.feature == "f:section_recess:f473" && m.parameter == "seat_location.location.y"
+            })
+    });
+    let drawn = again
+        .plan()
+        .dimensions
+        .iter()
+        .find(|d| d.id == merged)
+        .is_some_and(|d| d.placed.is_some());
+    assert!(carried || drawn, "f473's y location vanished");
+    if drawn {
+        assert!(
+            pin_problems(&again)
+                .iter()
+                .any(|p| p.code == "engine_pins_partly_retained"
+                    && p.refs.iter().any(|s| s == merged)),
+            "{:?}",
+            pin_problems(&again)
+        );
+    }
+}

@@ -41,7 +41,10 @@ All notable changes to draftwright are recorded here, in the style of
   while seat f473's location merged into it read 326, and bracket_positions' five merged hole
   locations in y moved by 0.001 (15 → 15.001) under unchanged labels. In pins written before
   this, such a location states the value the planner gives it, as when pinned, with no new
-  finding, and the reload records its origin. Un-pinned plans are unchanged.
+  finding, and the reload records its origin. Re-basing a dimension (`engine_pins/rebase`)
+  re-bases the locations merged into it too. A covered item that a re-plan no longer covers is
+  drawn and listed under `engine_pins_partly_retained`, not left without ink. Un-pinned plans
+  are unchanged.
 - Engine pins record the origin each pinned location was drawn from, families included
   (`basis.from`, with its axis and station), and a re-plan keeps it on every part (#611). A
   spec pinned before #578's planned origins kept the same ID for cadgenbench 245's

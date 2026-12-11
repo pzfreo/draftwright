@@ -3141,10 +3141,15 @@ A location merged into another dimension (its measurement carried there, as seat
 under seat f469's on NIST CTC-02, or the bracket's hole locations under its
 PMI basic dimensions) is pinned without ink (`omit`), and that pin records the origin it was
 drawn from in its `basis` too, so a re-plan keeps the merged measurement as drawn, agreeing
-with its label. It is kept without a report of its own: only the dimension it was merged into draws it. In pins written before these were
-recorded, a location merged into a pinned dimension states the value the planner gives it, as
-when it was pinned (not one from the pins' origin frame, which can be another origin), with no
-report; the reload records its origin.
+with its label. An unplaced dimension's pin, also without ink, records its origin the same way.
+Neither is reported on its own: only the dimension a covered location was merged into draws
+it. Re-basing that dimension (`engine_pins/rebase`) re-bases the locations merged into it too,
+so they follow its new origin. A covered item the re-plan no longer covers is released, drawn
+as new ink and listed under `engine_pins_partly_retained`, rather than left without ink. In pins
+written before covered origins were recorded (no pin without ink records one), a location
+merged into a pinned dimension states the value the planner gives it, as when it was pinned
+(not one from the pins' origin frame, which can be another origin), with no report; the reload
+records its origin.
 
 `commit: false` returns the same result as committing from that state. No automatic full-plan
 fallback exists. Unsupported furniture/view intent and multi-sheet edits require the explicit
