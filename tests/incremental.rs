@@ -29,6 +29,9 @@ fn source(name: &str) -> Vec<u8> {
         "linkrods" => "tests/fixtures/parts/linkrods.step.gz",
         "plate" => "tests/fixtures/parts/plate.step",
         "plate_pin" => "tests/fixtures/pmi/step/assembly_plate_pin.step.gz",
+        "ctc02" => "tests/fixtures/pmi/step/nist_ctc_02_asme1_ap242-e2.stp.gz",
+        "bracket_positions" => "tests/fixtures/pmi/step/bracket_positions.step.gz",
+        "string_post" => "tests/fixtures/pmi/step/string_post_tapped.step.gz",
         _ => panic!("unknown fixture"),
     };
     let mut bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
@@ -2731,5 +2734,193 @@ fn a_pinned_location_with_no_drawn_origin_is_reported_unknown_on_every_load() {
             assert_eq!(value(&d.terms), value(&a.terms), "{}", d.id);
         }
         spec = again.spec().clone();
+    }
+}
+
+// #616: a location merged into another dimension keeps the origin it was drawn from.
+
+/// Location measurements (the planner's location roles) a dimension carries after its first.
+fn merged_locations(
+    d: &draftwright::dims::PlannedDimension,
+) -> Vec<&draftwright::dims::Measurement> {
+    d.measurements
+        .iter()
+        .skip(1)
+        .filter(|m| {
+            [
+                "location",
+                "seat_location.",
+                "step_position.length",
+                "step_height.length",
+            ]
+            .iter()
+            .any(|r| m.parameter.starts_with(r))
+        })
+        .collect()
+}
+/// Every merged location states its dimension's label as the drawing prints it.
+fn merged_locations_agree(name: &str, s: &Session) -> usize {
+    let units = s.plan().sheet.units;
+    let mut n = 0;
+    for d in &s.plan().dimensions {
+        for m in merged_locations(d) {
+            assert_eq!(
+                draftwright::dims::fmt_in(m.value, units),
+                draftwright::dims::fmt_in(d.value, units),
+                "{name}: {} carries {} {} = {} under {}",
+                d.id,
+                m.feature,
+                m.parameter,
+                m.value,
+                d.value
+            );
+            n += 1;
+        }
+    }
+    n
+}
+/// The covered (merged) locations whose drawn origins the pins record.
+fn covered_origins(s: &Session) -> Vec<String> {
+    s.spec()
+        .engine_pins
+        .as_ref()
+        .unwrap()
+        .annotations
+        .iter()
+        .filter(|(_, p)| p.omit && p.basis.as_ref().is_some_and(|b| b.from.is_some()))
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+/// Pin *name*, re-plan it with its pins, and check that no pin problem is new and that every
+/// dimension keeps its value and measurements. (Not its terms: the tapped string post's
+/// reference rung `(13.8)` loses its parentheses on a pinned re-plan, as it did before #616.)
+fn kept_measurements(name: &str, bytes: &[u8]) -> (Session, Session) {
+    let pinned = pin_bytes(name, bytes);
+    let again = reopen_bytes(name, bytes, pinned.spec().clone());
+    assert!(
+        pin_problems(&again).is_empty(),
+        "{name}: {:?}",
+        pin_problems(&again)
+    );
+    for d in &pinned.plan().dimensions {
+        let a = again
+            .plan()
+            .dimensions
+            .iter()
+            .find(|a| a.id == d.id)
+            .unwrap();
+        assert_eq!(
+            (d.value, value(&d.measurements)),
+            (a.value, value(&a.measurements)),
+            "{name}: {}",
+            d.id
+        );
+    }
+    (pinned, again)
+}
+
+#[test]
+fn merged_locations_keep_their_drawn_values_on_a_pinned_re_plan() {
+    // NIST CTC-02 (seat f469's y location carries seat f473's), the PMI bracket whose basic
+    // dimensions carry their holes' locations, and the tapped string post, whose overall height
+    // carries a location: re-planned with their pins, every measurement keeps its value, and
+    // every merged location still states its label.
+    for name in ["ctc02", "bracket_positions", "string_post"] {
+        let (pinned, again) = kept_measurements(name, &source(name));
+        assert!(merged_locations_agree(name, &again) > 0, "{name}");
+        assert!(!covered_origins(&pinned).is_empty(), "{name}");
+    }
+    // A size dimension that carries a location: the string post's overall height.
+    let (_, again) = kept_measurements("string_post", &source("string_post"));
+    let height = again
+        .plan()
+        .dimensions
+        .iter()
+        .find(|d| d.id == "d:envelope/height.length")
+        .unwrap();
+    assert!(
+        !merged_locations(height).is_empty(),
+        "{:?}",
+        height.measurements
+    );
+}
+
+#[test]
+fn ctc02_seat_f469_states_526_throughout_on_a_pinned_re_plan() {
+    // The seat's y location is 526 from datum K. Seat f473's, merged into it, was re-planned
+    // from the pins' origin frame as 326 (#616).
+    let bytes = source("ctc02");
+    let pinned = pin_bytes("ctc02", &bytes);
+    let again = reopen_bytes("ctc02", &bytes, pinned.spec().clone());
+    let seat = again
+        .plan()
+        .dimensions
+        .iter()
+        .find(|d| d.id == "d:f:section_recess:f469/seat_location.location.y")
+        .unwrap();
+    assert!((seat.value - 526.0).abs() < 1e-6, "{}", seat.value);
+    assert!(!merged_locations(seat).is_empty());
+    for m in &seat.measurements {
+        assert!(
+            (m.value - 526.0).abs() < 1e-6,
+            "{} {}: {}",
+            m.feature,
+            m.parameter,
+            m.value
+        );
+    }
+    assert!(
+        covered_origins(&pinned)
+            .contains(&"d:f:section_recess:f473/seat_location.location.y".to_string()),
+        "{:?}",
+        covered_origins(&pinned)
+    );
+}
+
+#[test]
+fn pins_without_covered_origins_load_as_drawn_with_no_report() {
+    // A pin file from before #616: its covered locations record no drawn origin. They are planned
+    // as when pinned, with no report (one on every load could never be cleared), and the reload
+    // records their origins.
+    for name in ["ctc02", "bracket_positions"] {
+        let bytes = source(name);
+        let pinned = pin_bytes(name, &bytes);
+        let mut wire = value(pinned.spec());
+        let mut stripped = 0;
+        for pin in wire["engine_pins"]["annotations"]
+            .as_object_mut()
+            .unwrap()
+            .values_mut()
+        {
+            let pin = pin.as_object_mut().unwrap();
+            if pin.get("omit") == Some(&json!(true)) && pin.remove("basis").is_some() {
+                stripped += 1;
+            }
+        }
+        assert!(stripped > 0, "{name}");
+        let spec: Spec = serde_json::from_value(wire).unwrap();
+        let again = reopen_bytes(name, &bytes, spec);
+        assert!(
+            pin_problems(&again).is_empty(),
+            "{name}: {:?}",
+            pin_problems(&again)
+        );
+        for d in &pinned.plan().dimensions {
+            let a = again
+                .plan()
+                .dimensions
+                .iter()
+                .find(|a| a.id == d.id)
+                .unwrap();
+            assert_eq!(
+                (d.value, value(&d.terms), value(&d.measurements)),
+                (a.value, value(&a.terms), value(&a.measurements)),
+                "{name}: {}",
+                d.id
+            );
+        }
+        merged_locations_agree(name, &again);
+        assert_eq!(covered_origins(&again), covered_origins(&pinned), "{name}");
     }
 }

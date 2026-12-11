@@ -275,17 +275,35 @@ fn native_labels(out: &mut Vec<Placed>) {
 /// it (*held*) comes first when it gives the drawn value; then the want's, when its value is the drawn
 /// one; else (an incremental plan kept the dimension's earlier basis) the station the drawn
 /// value measures from, the named one within the part.
+///
+/// Also each *covered* location's, merged into a dimension that carries its measurement (#616):
+/// drawn with the value that measurement holds, so a re-plan that keeps its origin keeps the
+/// merged measurement as drawn.
 pub(crate) fn drawn_origins(
     a: &Analysis,
     spec: &Spec,
     views: &[PlannedView],
     dims: &[PlannedDimension],
+    covered: &[String],
     held: &dyn Fn(&str, usize) -> Vec<f64>,
 ) -> BTreeMap<String, crate::engine_pins::Basis> {
     let recipes = Recipes::new(a, spec, views);
+    // A covered location's drawn value: the measurement a dimension carries for it.
+    let merged = |w: &Want| {
+        let first = w.measurements.first()?;
+        dims.iter()
+            .filter(|d| d.id != w.id)
+            .flat_map(|d| &d.measurements)
+            .find(|m| m.feature == first.feature && m.parameter == first.parameter)
+            .map(|m| m.value)
+    };
+    let drawn = dims
+        .iter()
+        .map(|d| (d.id.as_str(), Some(d.value)))
+        .chain(covered.iter().map(|id| (id.as_str(), None)));
     let mut out = BTreeMap::new();
-    for d in dims {
-        let Some(w) = recipes.wants.iter().find(|w| w.id == d.id) else {
+    for (id, value) in drawn {
+        let Some(w) = recipes.wants.iter().find(|w| w.id == id) else {
             continue;
         };
         let Shape::Linear {
@@ -305,20 +323,23 @@ pub(crate) fn drawn_origins(
         {
             continue;
         }
-        let fits = |c: f64| ((q[k] - c).abs() - d.value).abs() < 1e-6;
+        let Some(value) = value.or_else(|| merged(w)) else {
+            continue;
+        };
+        let fits = |c: f64| ((q[k] - c).abs() - value).abs() < 1e-6;
         // A held station may lie on the far side of the feature from the want's origin (NIST
         // CTC-01's step level f2, midway between its bottom and datum A): a re-plan holds it
         // there, so it is the one drawn. Requiring the want's side records the other, and the
         // reload then drops the boss height that level shares (`compact_native_…_reload`).
-        let station = if let Some(c) = held(&d.id, k).into_iter().find(|&c| fits(c)) {
+        let station = if let Some(c) = held(id, k).into_iter().find(|&c| fits(c)) {
             c
-        } else if (w.value - d.value).abs() < 1e-6 {
+        } else if (w.value - value).abs() < 1e-6 {
             p[k]
         } else {
             // The station the drawn value measures from: within the part, a named origin (a
             // box side, a datum, a planned face) before another feature's plane, the want's
             // side of the feature first.
-            let mut candidates = [q[k] - d.value, q[k] + d.value];
+            let mut candidates = [q[k] - value, q[k] + value];
             if p[k] > q[k] {
                 candidates.reverse();
             }
@@ -332,7 +353,7 @@ pub(crate) fn drawn_origins(
                 .unwrap_or(candidates[0])
         };
         out.insert(
-            d.id.clone(),
+            id.to_string(),
             crate::engine_pins::Basis {
                 axis: k,
                 station,

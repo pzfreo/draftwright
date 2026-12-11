@@ -238,17 +238,28 @@ pub(crate) fn kept_origin(id: &str, axis: usize) -> Option<Basis> {
         if p.rebase.iter().any(|v| v == id) {
             return None;
         }
-        let pinned = p.annotations.get(id).and_then(|p| p.basis.clone());
-        pinned.or(Some(Basis {
+        let pinned = p.annotations.get(id);
+        if let Some(basis) = pinned.and_then(|p| p.basis.clone()) {
+            return Some(basis);
+        }
+        // An item pinned without ink (covered by, or merged into, another dimension, or left
+        // unplaced) with no recorded origin is planned as it was when pinned, from the planner's
+        // origin: the pins' origin frame would move a measurement merged into a pinned
+        // dimension away from its label (#616).
+        if pinned.is_some_and(|p| p.omit) {
+            return None;
+        }
+        Some(Basis {
             axis,
             station: p.origins[axis],
             from: None,
-        }))
+        })
     })
 }
 /// The origin a pinned location was drawn from, when the pins record it (#611): its axis,
-/// station and name. None for an item without a live pin, one released for re-basing, or a pin
-/// written before drawn origins were recorded.
+/// station and name; a covered location's too, whose measurement another dimension carries
+/// (#616). None for an item without a pin, one released for re-basing, or a pin written before
+/// drawn origins were recorded.
 pub(crate) fn drawn_origin(id: &str) -> Option<Basis> {
     LOADING.with(|p| {
         let p = p.borrow();
@@ -258,9 +269,19 @@ pub(crate) fn drawn_origin(id: &str) -> Option<Basis> {
         }
         p.annotations
             .get(id)
-            .filter(|a| !a.omit)
             .and_then(|a| a.basis.clone())
             .filter(|b| b.from.is_some())
+    })
+}
+/// Whether *id* is pinned without ink: covered by, or merged into, another dimension, or left
+/// unplaced. A covered location keeps its pinned origin with no report of its own: its value
+/// is drawn only by the dimension it was merged into (#616).
+pub(crate) fn pinned_without_ink(id: &str) -> bool {
+    LOADING.with(|p| {
+        p.borrow()
+            .as_ref()
+            .and_then(|p| p.annotations.get(id))
+            .is_some_and(|p| p.omit)
     })
 }
 pub(crate) fn pinned_ink(id: &str) -> bool {
@@ -398,8 +419,17 @@ pub(crate) fn persist(a: &Analysis, plan: &mut Plan, before: Option<&Plan>) {
             .chain(kept)
             .collect()
     };
-    let drawn =
-        crate::dims::pin_geometry::drawn_origins(a, &spec, &plan.views, &plan.dimensions, &held);
+    // Covered locations too: a measurement merged into another dimension keeps the origin it
+    // was drawn from, on its own (omitted) pin (#616).
+    let covered: Vec<String> = plan.omitted.iter().map(|o| o.id.clone()).collect();
+    let drawn = crate::dims::pin_geometry::drawn_origins(
+        a,
+        &spec,
+        &plan.views,
+        &plan.dimensions,
+        &covered,
+        &held,
+    );
     let mut annotations = BTreeMap::new();
     for d in &plan.dimensions {
         if let Some(p) = &d.placed {
@@ -524,6 +554,8 @@ pub(crate) fn persist(a: &Analysis, plan: &mut Plan, before: Option<&Plan>) {
     }
     // An unplaced dimension remains a live item, unlike a covered measurement.
     // Retain its view and absence of ink so a reload cannot revive it silently.
+    // An unplaced or covered location records the origin it was drawn from: a measurement merged
+    // into another dimension then keeps it on a re-plan (#616).
     for (id, view) in plan
         .dimensions
         .iter()
@@ -531,6 +563,7 @@ pub(crate) fn persist(a: &Analysis, plan: &mut Plan, before: Option<&Plan>) {
         .map(|d| (d.id.clone(), Some(d.view.clone())))
         .chain(plan.omitted.iter().map(|d| (d.id.clone(), None)))
     {
+        let basis = drawn.get(&id).cloned();
         annotations.entry(id).or_insert(Annotation {
             place: Place {
                 view,
@@ -538,7 +571,7 @@ pub(crate) fn persist(a: &Analysis, plan: &mut Plan, before: Option<&Plan>) {
                 ..Default::default()
             },
             route: None,
-            basis: None,
+            basis,
             space: None,
             omit: true,
             region: None,

@@ -147,7 +147,9 @@ fn keep_pinned_origins(a: &Analysis, s: &Spec, wants: &mut [Want], problems: &mu
             "; measured from {}, as pinned (the planner now measures it from {now})",
             pin.from.as_deref().unwrap_or_default()
         );
-        problems.push(origin_changed(a, s, w, k, &pin, at, far));
+        if !crate::engine_pins::pinned_without_ink(&w.id) {
+            problems.push(origin_changed(a, s, w, k, &pin, at, far));
+        }
     }
 }
 
@@ -484,6 +486,7 @@ pub(super) fn origins(a: &Analysis, s: &Spec, wants: &mut [Want]) -> Vec<Problem
             // (quiddity's planned origin moved) is reported; a datum's is offered above (#611).
             let moved = (pin.from.is_some()
                 && selected[*k].is_none()
+                && !crate::engine_pins::pinned_without_ink(&w.id)
                 && (p[*k] - pin.station).abs() >= 1e-9)
                 .then_some((p[*k], q[*k], *k));
             p[*k] = pin.station;

@@ -3137,6 +3137,15 @@ is planned for it (one measured from edges, such as the plate-and-pin fixture's 
 turned part's profile locations), is listed in the same finding by id on every load, old file
 or new: it is planned as before, with no guess, and its origin cannot be checked.
 
+A location merged into another dimension (its measurement carried there, as seat f473's y location
+under seat f469's on NIST CTC-02, or the bracket's hole locations under its
+PMI basic dimensions) is pinned without ink (`omit`), and that pin records the origin it was
+drawn from in its `basis` too, so a re-plan keeps the merged measurement as drawn, agreeing
+with its label. It is kept without a report of its own: only the dimension it was merged into
+draws it. A covered or unplaced item's pin with no `basis` (written before these were recorded,
+or with no single-origin location to record) is planned from the planner's origin, as when it
+was pinned, with no report; the reload records its origin.
+
 `commit: false` returns the same result as committing from that state. No automatic full-plan
 fallback exists. Unsupported furniture/view intent and multi-sheet edits require the explicit
 full path. Existing conflicts retain their normal tiers; unchanged defects remain findings.
