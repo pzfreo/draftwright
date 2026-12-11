@@ -502,10 +502,10 @@ pub(super) fn origins(a: &Analysis, s: &Spec, wants: &mut [Want]) -> Vec<Problem
                 && (p[*k] - pin.station).abs() >= 1e-9)
                 .then_some((p[*k], q[*k], *k));
             p[*k] = pin.station;
-            let value = (q[*k] - pin.station).abs();
+            let (value, k) = ((q[*k] - pin.station).abs(), *k);
             restate(w, value, fmt);
             if w.value < 1e-9
-                && selected[*k]
+                && selected[k]
                     .as_ref()
                     .is_some_and(|(v, _)| (*v - pin.station).abs() < 1e-9)
             {
