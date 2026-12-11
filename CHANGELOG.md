@@ -39,9 +39,9 @@ All notable changes to draftwright are recorded here, in the style of
   `omit`) now records the origin it was drawn from in its `basis`, as a pinned location's does.
   Before, it was re-planned from the pins' origin frame: NIST CTC-02's seat f469 in y read 526
   while seat f473's location merged into it read 326, and bracket_positions' five merged hole
-  locations in y moved by 0.001 (15 → 15.001) under unchanged labels. Pins written before this
-  plan such a location from the planner's origin, as when pinned, with no new finding, and
-  record its origin on the reload. Un-pinned plans are unchanged.
+  locations in y moved by 0.001 (15 → 15.001) under unchanged labels. In pins written before
+  this, such a location states the value the planner gives it, as when pinned, with no new
+  finding, and the reload records its origin. Un-pinned plans are unchanged.
 - Engine pins record the origin each pinned location was drawn from, families included
   (`basis.from`, with its axis and station), and a re-plan keeps it on every part (#611). A
   spec pinned before #578's planned origins kept the same ID for cadgenbench 245's

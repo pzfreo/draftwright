@@ -284,16 +284,24 @@ pub(crate) fn drawn_origins(
     spec: &Spec,
     views: &[PlannedView],
     dims: &[PlannedDimension],
+    tables: &[crate::hole_table::HoleTable],
     covered: &[String],
     held: &dyn Fn(&str, usize) -> Vec<f64>,
 ) -> BTreeMap<String, crate::engine_pins::Basis> {
     let recipes = Recipes::new(a, spec, views);
-    // A covered location's drawn value: the measurement a dimension carries for it.
+    // A covered location's drawn value: the measurement a dimension or a hole table carries for
+    // it.
     let merged = |w: &Want| {
         let first = w.measurements.first()?;
         dims.iter()
             .filter(|d| d.id != w.id)
             .flat_map(|d| &d.measurements)
+            .chain(tables.iter().flat_map(|t| {
+                t.rows
+                    .iter()
+                    .flat_map(|r| &r.measurements)
+                    .chain(&t.covered)
+            }))
             .find(|m| m.feature == first.feature && m.parameter == first.parameter)
             .map(|m| m.value)
     };
@@ -362,4 +370,57 @@ pub(crate) fn drawn_origins(
         );
     }
     out
+}
+
+/// Pins written before a covered location's drawn origin was recorded (#616): a location
+/// merged into a pinned dimension states the value the planner gives it, as it did when pinned,
+/// not one from the pins' origin frame, which can be another origin (NIST CTC-02's seat f473 in
+/// y, 326 under its dimension's 526). A hole table's rows, measured from that frame, are left
+/// as they are.
+pub(crate) fn merged_as_planned(
+    a: &Analysis,
+    pins: &crate::engine_pins::EnginePins,
+    plan: &mut crate::model::Plan,
+) {
+    let old = |id: &str| {
+        pins.annotations
+            .get(id)
+            .is_some_and(|p| p.omit && p.basis.is_none())
+    };
+    let merged = |d: &PlannedDimension| {
+        pins.annotations.get(&d.id).is_some_and(|p| !p.omit)
+            && d.measurements
+                .iter()
+                .skip(1)
+                .any(|m| pmi_policy::planned_location_role(&m.parameter))
+    };
+    if !plan.dimensions.iter().any(merged) || !pins.annotations.keys().any(|id| old(id)) {
+        return;
+    }
+    let spec = plan.resolved_spec().into_owned();
+    let planned = {
+        let _unpinned = crate::engine_pins::suspend();
+        pmi_policy::wants(a, &spec).0
+    };
+    for d in plan.dimensions.iter_mut() {
+        if !merged(d) {
+            continue;
+        }
+        let own = d.id.clone();
+        for m in d.measurements.iter_mut().skip(1) {
+            if !pmi_policy::planned_location_role(&m.parameter) {
+                continue;
+            }
+            // The covered location that states it (one shared ordinate may state several).
+            if let Some(value) = planned
+                .iter()
+                .filter(|w| w.id != own && old(&w.id))
+                .flat_map(|w| &w.measurements)
+                .find(|f| f.feature == m.feature && f.parameter == m.parameter)
+                .map(|f| f.value)
+            {
+                m.value = value;
+            }
+        }
+    }
 }

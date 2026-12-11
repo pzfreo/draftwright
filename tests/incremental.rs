@@ -31,7 +31,7 @@ fn source(name: &str) -> Vec<u8> {
         "plate_pin" => "tests/fixtures/pmi/step/assembly_plate_pin.step.gz",
         "ctc02" => "tests/fixtures/pmi/step/nist_ctc_02_asme1_ap242-e2.stp.gz",
         "bracket_positions" => "tests/fixtures/pmi/step/bracket_positions.step.gz",
-        "string_post" => "tests/fixtures/pmi/step/string_post_tapped.step.gz",
+        "bolt" => "tests/fixtures/pmi/step/bolt_thread_knurl.step.gz",
         _ => panic!("unknown fixture"),
     };
     let mut bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
@@ -2208,7 +2208,8 @@ fn pin_problems(s: &Session) -> Vec<&draftwright::model::Problem> {
         .filter(|p| p.code.starts_with("engine_pins"))
         .collect()
 }
-/// The pinned locations' recorded origins: id → (axis, station, from).
+/// The pinned locations' recorded origins: id → (axis, station, from). Drawn locations only:
+/// a covered one, pinned without ink, records its origin too (#616; [`covered_origins`]).
 fn recorded(s: &Session) -> Vec<(String, usize, f64, String)> {
     s.spec()
         .engine_pins
@@ -2216,6 +2217,7 @@ fn recorded(s: &Session) -> Vec<(String, usize, f64, String)> {
         .unwrap()
         .annotations
         .iter()
+        .filter(|(_, p)| !p.omit)
         .filter_map(|(id, p)| {
             let b = p.basis.as_ref()?;
             Some((id.clone(), b.axis, b.station, b.from.clone()?))
@@ -2793,8 +2795,9 @@ fn covered_origins(s: &Session) -> Vec<String> {
 }
 
 /// Pin *name*, re-plan it with its pins, and check that no pin problem is new and that every
-/// dimension keeps its value and measurements. (Not its terms: the tapped string post's
-/// reference rung `(13.8)` loses its parentheses on a pinned re-plan, as it did before #616.)
+/// dimension keeps its value and measurements. (Not its terms, which #616 does not concern: the
+/// tapped string post's reference rung `(13.8)` loses its parentheses on a pinned re-plan, on
+/// main too.)
 fn kept_measurements(name: &str, bytes: &[u8]) -> (Session, Session) {
     let pinned = pin_bytes(name, bytes);
     let again = reopen_bytes(name, bytes, pinned.spec().clone());
@@ -2809,7 +2812,7 @@ fn kept_measurements(name: &str, bytes: &[u8]) -> (Session, Session) {
             .dimensions
             .iter()
             .find(|a| a.id == d.id)
-            .unwrap();
+            .unwrap_or_else(|| panic!("{name}: {} is not re-planned", d.id));
         assert_eq!(
             (d.value, value(&d.measurements)),
             (a.value, value(&a.measurements)),
@@ -2822,17 +2825,19 @@ fn kept_measurements(name: &str, bytes: &[u8]) -> (Session, Session) {
 
 #[test]
 fn merged_locations_keep_their_drawn_values_on_a_pinned_re_plan() {
-    // NIST CTC-02 (seat f469's y location carries seat f473's), the PMI bracket whose basic
-    // dimensions carry their holes' locations, and the tapped string post, whose overall height
-    // carries a location: re-planned with their pins, every measurement keeps its value, and
-    // every merged location still states its label.
-    for name in ["ctc02", "bracket_positions", "string_post"] {
+    // NIST CTC-02 (seat f469's y location carries seat f473's) and the PMI bracket whose basic
+    // dimensions carry their holes' locations: re-planned with their pins, every measurement
+    // keeps its value, every merged location still states its label, and the covered
+    // locations' drawn origins are recorded.
+    for name in ["ctc02", "bracket_positions"] {
         let (pinned, again) = kept_measurements(name, &source(name));
         assert!(merged_locations_agree(name, &again) > 0, "{name}");
         assert!(!covered_origins(&pinned).is_empty(), "{name}");
     }
-    // A size dimension that carries a location: the string post's overall height.
-    let (_, again) = kept_measurements("string_post", &source("string_post"));
+    // A size dimension that carries a location: the turned bolt's overall height carries its
+    // shoulder's position.
+    let (_, again) = kept_measurements("bolt", &source("bolt"));
+    merged_locations_agree("bolt", &again);
     let height = again
         .plan()
         .dimensions

@@ -238,22 +238,12 @@ pub(crate) fn kept_origin(id: &str, axis: usize) -> Option<Basis> {
         if p.rebase.iter().any(|v| v == id) {
             return None;
         }
-        let pinned = p.annotations.get(id);
-        if let Some(basis) = pinned.and_then(|p| p.basis.clone()) {
-            return Some(basis);
-        }
-        // An item pinned without ink (covered by, or merged into, another dimension, or left
-        // unplaced) with no recorded origin is planned as it was when pinned, from the planner's
-        // origin: the pins' origin frame would move a measurement merged into a pinned
-        // dimension away from its label (#616).
-        if pinned.is_some_and(|p| p.omit) {
-            return None;
-        }
-        Some(Basis {
+        let pinned = p.annotations.get(id).and_then(|p| p.basis.clone());
+        pinned.or(Some(Basis {
             axis,
             station: p.origins[axis],
             from: None,
-        })
+        }))
     })
 }
 /// The origin a pinned location was drawn from, when the pins record it (#611): its axis,
@@ -427,6 +417,7 @@ pub(crate) fn persist(a: &Analysis, plan: &mut Plan, before: Option<&Plan>) {
         &spec,
         &plan.views,
         &plan.dimensions,
+        &plan.hole_tables,
         &covered,
         &held,
     );
@@ -1102,6 +1093,9 @@ fn plan_uncached(a: &Analysis, spec: &Spec, recovered: bool) -> Result<Plan, Inv
     if spec.units.is_auto() {
         result = crate::units::record_default(a, result);
     }
+    // A covered location merged into a pinned dimension, in pins written before its drawn
+    // origin was recorded, states what the planner gives it, as when it was pinned (#616).
+    crate::dims::pin_geometry::merged_as_planned(a, &filtered, &mut result);
     // The result was drawn with the filtered pins loaded: record its origins as drawn there.
     with_pins(filtered.clone(), || {
         persist(a, &mut result, Some(&reference))
