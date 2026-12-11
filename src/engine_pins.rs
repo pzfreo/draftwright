@@ -247,8 +247,9 @@ pub(crate) fn kept_origin(id: &str, axis: usize) -> Option<Basis> {
     })
 }
 /// The origin a pinned location was drawn from, when the pins record it (#611): its axis,
-/// station and name. None for an item without a live pin, one released for re-basing, or a pin
-/// written before drawn origins were recorded.
+/// station and name; a covered location's too, whose measurement another dimension carries
+/// (#616). None for an item without a pin, one released for re-basing, or a pin written before
+/// drawn origins were recorded.
 pub(crate) fn drawn_origin(id: &str) -> Option<Basis> {
     LOADING.with(|p| {
         let p = p.borrow();
@@ -258,9 +259,19 @@ pub(crate) fn drawn_origin(id: &str) -> Option<Basis> {
         }
         p.annotations
             .get(id)
-            .filter(|a| !a.omit)
             .and_then(|a| a.basis.clone())
             .filter(|b| b.from.is_some())
+    })
+}
+/// Whether *id* is pinned without ink: covered by, or merged into, another dimension, or left
+/// unplaced. A covered location keeps its pinned origin with no report of its own: its value
+/// is drawn only by the dimension it was merged into (#616).
+pub(crate) fn pinned_without_ink(id: &str) -> bool {
+    LOADING.with(|p| {
+        p.borrow()
+            .as_ref()
+            .and_then(|p| p.annotations.get(id))
+            .is_some_and(|p| p.omit)
     })
 }
 pub(crate) fn pinned_ink(id: &str) -> bool {
@@ -398,8 +409,17 @@ pub(crate) fn persist(a: &Analysis, plan: &mut Plan, before: Option<&Plan>) {
             .chain(kept)
             .collect()
     };
-    let drawn =
-        crate::dims::pin_geometry::drawn_origins(a, &spec, &plan.views, &plan.dimensions, &held);
+    // Covered locations too: a measurement merged into another dimension keeps the origin it
+    // was drawn from, on its own (omitted) pin (#616).
+    let covered: Vec<String> = plan.omitted.iter().map(|o| o.id.clone()).collect();
+    let drawn = crate::dims::pin_geometry::drawn_origins(
+        a,
+        &spec,
+        &plan.views,
+        &plan.dimensions,
+        &covered,
+        &held,
+    );
     let mut annotations = BTreeMap::new();
     for d in &plan.dimensions {
         if let Some(p) = &d.placed {
@@ -524,6 +544,8 @@ pub(crate) fn persist(a: &Analysis, plan: &mut Plan, before: Option<&Plan>) {
     }
     // An unplaced dimension remains a live item, unlike a covered measurement.
     // Retain its view and absence of ink so a reload cannot revive it silently.
+    // An unplaced or covered location records the origin it was drawn from: a measurement merged
+    // into another dimension then keeps it on a re-plan (#616).
     for (id, view) in plan
         .dimensions
         .iter()
@@ -531,6 +553,7 @@ pub(crate) fn persist(a: &Analysis, plan: &mut Plan, before: Option<&Plan>) {
         .map(|d| (d.id.clone(), Some(d.view.clone())))
         .chain(plan.omitted.iter().map(|d| (d.id.clone(), None)))
     {
+        let basis = drawn.get(&id).cloned();
         annotations.entry(id).or_insert(Annotation {
             place: Place {
                 view,
@@ -538,7 +561,7 @@ pub(crate) fn persist(a: &Analysis, plan: &mut Plan, before: Option<&Plan>) {
                 ..Default::default()
             },
             route: None,
-            basis: None,
+            basis,
             space: None,
             omit: true,
             region: None,
@@ -1012,17 +1035,33 @@ fn plan_uncached(a: &Analysis, spec: &Spec, recovered: bool) -> Result<Plan, Inv
         .annotations
         .iter()
         .any(|(id, p)| id.starts_with("d:") && p.omit && p.place.view.is_some());
-    let mut reference = with_pins(filtered.clone(), || {
-        if scheduled {
-            model::plan_escalated(a, &forced)
-        } else if unplaced {
-            model::plan_recovered(a, &forced)
-        } else {
-            model::plan(a, &forced)
-        }
-    })?;
+    let solve = |filtered: &EnginePins| {
+        with_pins(filtered.clone(), || {
+            if scheduled {
+                model::plan_escalated(a, &forced)
+            } else if unplaced {
+                model::plan_recovered(a, &forced)
+            } else {
+                model::plan(a, &forced)
+            }
+        })
+    };
+    let mut reference = solve(&filtered)?;
+    // A covered item follows the dimension it was merged into (#616). Re-basing that dimension
+    // releases the covered item's recorded origin too; a covered item this plan no longer covers
+    // (its pin recorded no origin, and its owner's moved) is released and drawn as new ink, and
+    // reported, rather than left unplaced under its omitted pin. One more solve, only then.
+    let (follow, uncovered) = released_covers(&filtered, &reference);
+    if !follow.is_empty() || !uncovered.is_empty() {
+        filtered
+            .rebase
+            .extend(follow.iter().chain(&uncovered).cloned());
+        filtered.annotations.retain(|id, _| !uncovered.contains(id));
+        reference = solve(&filtered)?;
+    }
     with_pins(filtered.clone(), || views(&mut reference.views));
     let mut dropped = with_pins(filtered.clone(), || apply(&mut reference, &filtered, a));
+    dropped.extend(uncovered);
     dropped.extend(
         pins.views
             .keys()
@@ -1069,6 +1108,9 @@ fn plan_uncached(a: &Analysis, spec: &Spec, recovered: bool) -> Result<Plan, Inv
     if spec.units.is_auto() {
         result = crate::units::record_default(a, result);
     }
+    // A covered location merged into a pinned dimension, in pins written before its drawn
+    // origin was recorded, states what the planner gives it, as when it was pinned (#616).
+    crate::dims::pin_geometry::merged_as_planned(a, &filtered, &mut result);
     // The result was drawn with the filtered pins loaded: record its origins as drawn there.
     with_pins(filtered.clone(), || {
         persist(a, &mut result, Some(&reference))
@@ -1121,6 +1163,36 @@ fn plan_uncached(a: &Analysis, spec: &Spec, recovered: bool) -> Result<Plan, Inv
         );
     }
     Ok(result)
+}
+
+/// Covered items to release on a pinned re-plan (#616): those merged into a dimension released
+/// for re-basing, which keep a recorded origin of their own; and those pinned as covered (omitted,
+/// with no view) that *plan* draws as dimensions again.
+fn released_covers(pins: &EnginePins, plan: &Plan) -> (Vec<String>, Vec<String>) {
+    let follow = plan
+        .omitted
+        .iter()
+        .filter(|o| {
+            matches!(&o.state, crate::items::State::Covered { by } if pins.rebase.contains(by))
+                && !pins.rebase.contains(&o.id)
+                && pins
+                    .annotations
+                    .get(&o.id)
+                    .is_some_and(|p| p.basis.is_some())
+        })
+        .map(|o| o.id.clone())
+        .collect();
+    let uncovered = plan
+        .dimensions
+        .iter()
+        .filter(|d| {
+            pins.annotations
+                .get(&d.id)
+                .is_some_and(|p| p.omit && p.place.view.is_none())
+        })
+        .map(|d| d.id.clone())
+        .collect();
+    (follow, uncovered)
 }
 
 /// Full editing releases layout pins for deliberate composition changes; annotation edits

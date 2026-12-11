@@ -71,7 +71,7 @@ def engine_pin_definitions():
     annotation = obj({
         'place': ref('place'), 'route': nullable(ref('engine_pin_route')),
         'basis': nullable(obj({'axis': {**I, 'maximum': 2}, 'station': N,
-                               'from': {**S, 'description': "The origin a location was drawn from, as its basis names it; absent in pins written before drawn origins were recorded."}},
+                               'from': {**S, 'description': "The origin a location was drawn from, as its basis names it; recorded for pins with omit too: a covered location whose measurement another dimension carries, and an unplaced dimension. Absent in pins written before drawn origins were recorded."}},
                               ('axis', 'station'))),
         'omit': B, 'absolute': B, 'region': nullable(enum('interior')), 'introduced': B,
         'space': {**nullable(point), 'description': 'Reserved text footprint; changes release this placement for fresh layout.'},

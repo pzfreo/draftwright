@@ -275,17 +275,35 @@ fn native_labels(out: &mut Vec<Placed>) {
 /// it (*held*) comes first when it gives the drawn value; then the want's, when its value is the drawn
 /// one; else (an incremental plan kept the dimension's earlier basis) the station the drawn
 /// value measures from, the named one within the part.
+///
+/// Also each *covered* location's, merged into a dimension that carries its measurement (#616):
+/// drawn with the value that measurement holds, so a re-plan that keeps its origin keeps the
+/// merged measurement as drawn.
 pub(crate) fn drawn_origins(
     a: &Analysis,
     spec: &Spec,
     views: &[PlannedView],
     dims: &[PlannedDimension],
+    covered: &[String],
     held: &dyn Fn(&str, usize) -> Vec<f64>,
 ) -> BTreeMap<String, crate::engine_pins::Basis> {
     let recipes = Recipes::new(a, spec, views);
+    // A covered location's drawn value: the measurement a dimension carries for it.
+    let merged = |w: &Want| {
+        let first = w.measurements.first()?;
+        dims.iter()
+            .filter(|d| d.id != w.id)
+            .flat_map(|d| &d.measurements)
+            .find(|m| m.feature == first.feature && m.parameter == first.parameter)
+            .map(|m| m.value)
+    };
+    let drawn = dims
+        .iter()
+        .map(|d| (d.id.as_str(), Some(d.value)))
+        .chain(covered.iter().map(|id| (id.as_str(), None)));
     let mut out = BTreeMap::new();
-    for d in dims {
-        let Some(w) = recipes.wants.iter().find(|w| w.id == d.id) else {
+    for (id, value) in drawn {
+        let Some(w) = recipes.wants.iter().find(|w| w.id == id) else {
             continue;
         };
         let Shape::Linear {
@@ -305,20 +323,23 @@ pub(crate) fn drawn_origins(
         {
             continue;
         }
-        let fits = |c: f64| ((q[k] - c).abs() - d.value).abs() < 1e-6;
+        let Some(value) = value.or_else(|| merged(w)) else {
+            continue;
+        };
+        let fits = |c: f64| ((q[k] - c).abs() - value).abs() < 1e-6;
         // A held station may lie on the far side of the feature from the want's origin (NIST
         // CTC-01's step level f2, midway between its bottom and datum A): a re-plan holds it
         // there, so it is the one drawn. Requiring the want's side records the other, and the
         // reload then drops the boss height that level shares (`compact_native_…_reload`).
-        let station = if let Some(c) = held(&d.id, k).into_iter().find(|&c| fits(c)) {
+        let station = if let Some(c) = held(id, k).into_iter().find(|&c| fits(c)) {
             c
-        } else if (w.value - d.value).abs() < 1e-6 {
+        } else if (w.value - value).abs() < 1e-6 {
             p[k]
         } else {
             // The station the drawn value measures from: within the part, a named origin (a
             // box side, a datum, a planned face) before another feature's plane, the want's
             // side of the feature first.
-            let mut candidates = [q[k] - d.value, q[k] + d.value];
+            let mut candidates = [q[k] - value, q[k] + value];
             if p[k] > q[k] {
                 candidates.reverse();
             }
@@ -332,7 +353,7 @@ pub(crate) fn drawn_origins(
                 .unwrap_or(candidates[0])
         };
         out.insert(
-            d.id.clone(),
+            id.to_string(),
             crate::engine_pins::Basis {
                 axis: k,
                 station,
@@ -341,4 +362,62 @@ pub(crate) fn drawn_origins(
         );
     }
     out
+}
+
+/// Pins written before a covered location's drawn origin was recorded (#616): a location
+/// merged into a pinned dimension states the value the planner gives it, as it did when pinned,
+/// not one from the pins' origin frame, which can be another origin (NIST CTC-02's seat f473 in
+/// y, 326 under its dimension's 526). A hole table's rows, measured from that frame, are left
+/// as they are.
+pub(crate) fn merged_as_planned(
+    a: &Analysis,
+    pins: &crate::engine_pins::EnginePins,
+    plan: &mut crate::model::Plan,
+) {
+    // A file from before #616: no pin without ink records an origin. A newer file records one
+    // for every covered or unplaced location it can, so its pins without one are not locations.
+    if pins
+        .annotations
+        .values()
+        .any(|p| p.omit && p.basis.is_some())
+    {
+        return;
+    }
+    let old = |id: &str| pins.annotations.get(id).is_some_and(|p| p.omit);
+    let merged = |d: &PlannedDimension| {
+        pins.annotations.get(&d.id).is_some_and(|p| !p.omit)
+            && d.measurements
+                .iter()
+                .skip(1)
+                .any(|m| pmi_policy::planned_location_role(&m.parameter))
+    };
+    if !plan.dimensions.iter().any(merged) || !pins.annotations.keys().any(|id| old(id)) {
+        return;
+    }
+    let spec = plan.resolved_spec().into_owned();
+    let planned = {
+        let _unpinned = crate::engine_pins::suspend();
+        pmi_policy::wants(a, &spec).0
+    };
+    for d in plan.dimensions.iter_mut() {
+        if !merged(d) {
+            continue;
+        }
+        let own = d.id.clone();
+        for m in d.measurements.iter_mut().skip(1) {
+            if !pmi_policy::planned_location_role(&m.parameter) {
+                continue;
+            }
+            // The covered location that states it (one shared ordinate may state several).
+            if let Some(value) = planned
+                .iter()
+                .filter(|w| w.id != own && old(&w.id))
+                .flat_map(|w| &w.measurements)
+                .find(|f| f.feature == m.feature && f.parameter == m.parameter)
+                .map(|f| f.value)
+            {
+                m.value = value;
+            }
+        }
+    }
 }
