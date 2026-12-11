@@ -107,7 +107,7 @@ fn keep_pinned_origins(a: &Analysis, s: &Spec, wants: &mut [Want], problems: &mu
         if !w
             .measurements
             .first()
-            .is_some_and(|m| location_role(&m.parameter))
+            .is_some_and(|m| planned_location_role(&m.parameter))
         {
             continue;
         }
@@ -118,12 +118,28 @@ fn keep_pinned_origins(a: &Analysis, s: &Spec, wants: &mut [Want], problems: &mu
             continue;
         }
         let (at, far) = (p[k], q[k]);
-        p[k] = pin.station;
-        w.value = (far - pin.station).abs();
-        w.terms = vec![fmt(w.value)];
-        for m in &mut w.measurements {
-            if location_role(&m.parameter) {
-                m.value = w.value;
+        if w.measurements
+            .iter()
+            .all(|m| m.parameter == "step_height.length")
+        {
+            // A counted rise keeps its count and rise: its first rung is one rise into the part
+            // from the pinned origin.
+            let [lo, hi] = a.envelope;
+            let into = if (pin.station - lo[k]).abs() <= (pin.station - hi[k]).abs() {
+                1.
+            } else {
+                -1.
+            };
+            p[k] = pin.station;
+            q[k] = pin.station + into * w.value;
+        } else {
+            p[k] = pin.station;
+            w.value = (far - pin.station).abs();
+            w.terms = vec![fmt(w.value)];
+            for m in &mut w.measurements {
+                if location_role(&m.parameter) {
+                    m.value = w.value;
+                }
             }
         }
         let now = super::holes::origin_name(a, s, k, at);
@@ -282,6 +298,14 @@ pub(crate) fn location_role(p: &str) -> bool {
         || p.starts_with("seat_location.")
         || p.starts_with("step_position.length")
         || p.starts_with("step_height.length.")
+}
+
+/// The locations a planned origin may move ([`super::holes::planned_origins`]) and whose drawn
+/// origin a pin records and keeps (#611): [`location_role`]'s, and a uniform staircase's counted
+/// rise (`step_height.length`), which runs from the axis's origin as a rung does. A datum's
+/// restatement ([`origins`]) does not move the counted rise.
+pub(crate) fn planned_location_role(p: &str) -> bool {
+    location_role(p) || p == "step_height.length"
 }
 /// The axes whose locations [`origins`] measures from a datum the file or the Spec selects.
 pub(super) fn datum_axes(a: &Analysis, s: &Spec) -> [bool; 3] {

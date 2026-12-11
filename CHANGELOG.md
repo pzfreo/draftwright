@@ -6,6 +6,34 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- Step heights and shoulders are measured from quiddity's dimensioning planner's origins, with
+  its values (#578, the fifth step of its adoption). Requirement IDs and views are unchanged; a
+  basis changes its wording only where its origin changes. What changes on drawings:
+  - step levels in z follow the planned origin like every other location, so one axis has one
+    origin again: NIST CTC-04's six heights are measured from the top face, as its holes are
+    (30, 44.875, 120, …; they were 100.604, 85.729, 10.604, … from the bottom face), and
+    cadgenbench 245's eleven heights from its top face (its bottom is no plane);
+  - an axis the plan locates only through its levels moves draftwright's other locations from a
+    box side to the same origin (the sloped-profile pad's y location from the back face);
+  - a height or shoulder takes the plan's value at its station: cadgenbench 207's heights
+    12.001 → 12, measured from its base face 1 µm above the box; a level printed rounded drops
+    its trailing zeros (mfcadpp 10047's shoulder, 18.609665 at the faces' exact bound, still
+    prints 18.61) and is reported rounded (`nominal_rounded`);
+  - a whole turned part's axial levels and holes are measured from the end the plan measures that
+    axis from (its low end when a plane lies there), no longer from the larger flat end: gramel's
+    string post from its low end (7.2, 8.3 and the cross hole at 11.05). Where that end is not
+    the larger flat end, the band at the larger end keeps its own length (the post's 1 mm head),
+    and the last rung, which the overall length less that band states, is reference ((13.8)).
+- A callout label carrying a deviation (stacked, or inline as `+0.06/0`) that the leader
+  search leaves on a linear dimension's lines or arrowheads moves off them, its neighbours
+  making room (NIST CTC-04's `3× ⌀14 H7` beside the y stack; the tapped string post's cross-hole
+  callout back beside the hole, left of the outline).
+- A pinned uniform staircase's counted rise records the origin it was drawn from and keeps it,
+  with its count and rise, when the planner measures from another end; the move is reported
+  (`engine_pins_origin_changed`), as for a pinned location (#611).
+  A file's datums and a Spec's `origin/<axis>` still set the origin. Where the plan states no
+  level at a station, draftwright's level is kept, measured from the same origin.
+
 - Engine pins record the origin each pinned location was drawn from, families included
   (`basis.from`, with its axis and station), and a re-plan keeps it on every part (#611). A
   spec pinned before #578's planned origins kept the same ID for cadgenbench 245's
@@ -38,9 +66,8 @@ All notable changes to draftwright are recorded here, in the style of
   - a hole or pattern on the axis of the part's round outline is not located from its tangent,
     as before (#104).
   - draftwright's other locations from a box side on that axis (slots, notches, step levels)
-    move to the same origin (cadgenbench 245's slots in y from its back face), except step
-    levels in z, which keep draftwright's origin until the levels are adopted (step 5); NIST
-    CTC-04's levels stay on its bottom face while its holes are located from the top.
+    move to the same origin (cadgenbench 245's slots in y from its back face); step levels in z
+    follow since the fifth step, above.
   A file's datums and a Spec's `origin/<axis>` still set the origin; the Spec's is passed to the
   planner. Where the plan states no location of a hole, where its frame is not the part's
   (#223's origins stay on linkrods and GRM-04), and for a turned part's axial locations,

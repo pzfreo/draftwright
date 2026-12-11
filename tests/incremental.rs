@@ -2369,6 +2369,85 @@ fn a_pinned_location_keeps_its_origin_when_the_planner_moves_it() {
     );
 }
 
+/// A uniform staircase's counted rise runs from its axis's origin as a rung does, so the
+/// planned origin may move it (`holes::planned_origins`): its pin records the origin it was
+/// drawn from and keeps it, with its count and rise, when the planner measures from another.
+#[test]
+fn a_pinned_counted_rise_keeps_its_origin_when_the_planner_moves_it() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recognition/steps");
+    let mut json = String::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(dir.join("stepped_block.json.gz")).unwrap())
+        .read_to_string(&mut json)
+        .unwrap();
+    // The block runs from z -10 to 10: levels every 5 mm rise evenly to the top (4× 5).
+    let staircase = || {
+        let (part, mut a) = model::analyse(&dir.join("stepped_block.step")).unwrap();
+        model::recognise(&part, &mut a, &json).unwrap();
+        a.features.clear();
+        a.level_supports.clear();
+        a.risers.clear();
+        a.levels = vec![-5.0, 0.0, 5.0];
+        (part, a)
+    };
+    let id = "d:step_level/step_height.length";
+    let (part, a) = staircase();
+    let [lo, hi] = a.envelope;
+    let mut pinned = Session::new(part, a, Spec::default()).unwrap();
+    pinned.apply_incremental(&[], true).unwrap();
+    let rise = pinned
+        .plan()
+        .dimensions
+        .iter()
+        .find(|d| d.id == id)
+        .unwrap();
+    assert_eq!(rise.terms, ["4×", "5"]);
+    let mut spec = pinned.spec().clone();
+    let basis = spec
+        .engine_pins
+        .as_mut()
+        .unwrap()
+        .annotations
+        .get_mut(id)
+        .unwrap()
+        .basis
+        .as_mut()
+        .expect("the counted rise's drawn origin is recorded");
+    assert_eq!((basis.axis, basis.station), (2, lo[2]));
+    assert!(basis.from.is_some());
+    // The same pins, recording the top it was drawn from, as if the planner had since moved it.
+    basis.station = hi[2];
+    basis.from = Some("the part's top side".into());
+    let (part, a) = staircase();
+    let again = Session::new(part, a, spec).unwrap();
+    let kept = again.plan().dimensions.iter().find(|d| d.id == id).unwrap();
+    assert_eq!(kept.terms, ["4×", "5"]);
+    assert!((kept.value - 5.0).abs() < 1e-9, "{}", kept.value);
+    assert!(
+        kept.basis
+            .contains("measured from the part's top side, as pinned"),
+        "{}",
+        kept.basis
+    );
+    let problem = pin_problems(&again)
+        .into_iter()
+        .find(|p| p.code == "engine_pins_origin_changed")
+        .expect("the change of origin is reported");
+    assert_eq!(problem.subjects, [id]);
+    assert!(
+        problem.message.contains("the part's top side"),
+        "{}",
+        problem.message
+    );
+    let after = again.spec().engine_pins.as_ref().unwrap().annotations[id]
+        .basis
+        .clone()
+        .unwrap();
+    assert_eq!(
+        (after.station, after.from.as_deref()),
+        (hi[2], Some("the part's top side"))
+    );
+}
+
 #[test]
 fn pins_without_drawn_origins_load_and_report_them_unknown() {
     // A pin file from before #611: no `from`, and no basis on the families' locations.

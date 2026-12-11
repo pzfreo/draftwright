@@ -1094,9 +1094,9 @@ fn wants_uncached(
     }
     blends::count_oblique(analysis, &mut out, &mut problems, spec.units);
     // All axial locations use the same inspection end as the turned shoulder baseline. Hole
-    // locations too, where quiddity's plan may measure them from its own origin (a flat end):
-    // draftwright's is kept so that holes and shoulders share one end, a question for quiddity
-    // until its levels are adopted (#578, step 5).
+    // locations too: that end is the plan's origin of the axis where the plan locates its levels
+    // ([`turned::axial_datum`]), and otherwise a PMI end or the larger flat end, which holes and
+    // shoulders then share.
     if let Some((axis, datum)) = turned::axial_datum(analysis) {
         for w in &mut out {
             if w.measurements

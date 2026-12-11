@@ -682,12 +682,14 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
         // end); separate bodies keep their own chains and silhouette witnesses below.
         if full
             && p.len() >= 2
-            && let Some((high, from)) = profile_datum(cx.analysis, p)
+            && let Some((high, from, moved)) = profile_datum(cx.analysis, p)
         {
-            let (shoulders, last) = baseline(p, high, &from, cx.spec.units);
+            let (shoulders, last) = baseline(p, high, &from, moved, cx.spec.units);
             out.extend(shoulders);
             let overall = want_id("envelope", &format!("{}.length", super::envelope::NAMES[k]));
-            if let Some(w) = out.iter_mut().find(|w| w.id == overall) {
+            if let Some(last) = last
+                && let Some(w) = out.iter_mut().find(|w| w.id == overall)
+            {
                 w.measurements.push(last);
                 w.basis = format!(
                     "the overall length along the turning axis, the last rung of the profile's baseline from {from}"
@@ -957,19 +959,36 @@ fn derived_chain(analysis: &Analysis, p: &[&Banded]) -> bool {
         })
 }
 
-/// PMI has first say; otherwise measure from the larger flat end. Equal ends use the low
-/// station, giving a deterministic inspection origin independent of feature numbering.
-fn profile_datum(analysis: &Analysis, p: &[&Banded]) -> Option<(bool, String)> {
+/// PMI has first say; otherwise the end quiddity's plan measures the axis's levels from (#578:
+/// length origins are the planner's; its low end when a plane lies on it, else its high end);
+/// otherwise the larger flat end. Equal ends use the low station, giving a deterministic
+/// inspection origin independent of feature numbering.
+///
+/// Also whether the plan's end is not the one draftwright's own rule (the larger flat end)
+/// would take: the band at draftwright's end is then still drawn ([`baseline`]).
+fn profile_datum(analysis: &Analysis, p: &[&Banded]) -> Option<(bool, String, bool)> {
     if derived_chain(analysis, p) {
         return None;
     }
-    datum_end(analysis, p).or_else(|| {
-        let high = p.last()?.1.diameter > p.first()?.1.diameter + 1e-6;
-        Some((
-            high,
-            format!("the {} flat end", if high { "high" } else { "low" }),
-        ))
-    })
+    if let Some((high, from)) = datum_end(analysis, p) {
+        return Some((high, from, false));
+    }
+    let k = p[0].1.axis;
+    let [lo, hi] = analysis.envelope;
+    let planned = super::quiddity_plan::hole_locations(analysis, &crate::model::Spec::default())
+        .and_then(|l| l.level_origins[k].clone())
+        .filter(|o| o.plane)
+        .and_then(|o| [lo[k], hi[k]].iter().position(|e| (o.at - e).abs() < 1e-4));
+    // Where the plan locates no level along the axis (its frame is not the part's, or it
+    // states none), draftwright's larger flat end is kept: a question for quiddity, whose
+    // turned profiles are planned only as their planes.
+    let own = p.last()?.1.diameter > p.first()?.1.diameter + 1e-6;
+    let high = planned.map_or(own, |end| end == 1);
+    Some((
+        high,
+        format!("the {} flat end", if high { "high" } else { "low" }),
+        high != own,
+    ))
 }
 
 /// The common inspection origin for axial locations on a whole turned part.
@@ -993,7 +1012,7 @@ fn axial_datum_uncached(analysis: &Analysis) -> Option<(usize, f64)> {
     if p.len() < 2 {
         return None;
     }
-    let (high, _) = profile_datum(analysis, &p)?;
+    let (high, _, _) = profile_datum(analysis, &p)?;
     Some((t.axis, analysis.envelope[usize::from(high)][t.axis]))
 }
 
@@ -1008,8 +1027,9 @@ fn baseline(
     p: &[&Banded],
     high: bool,
     from: &str,
+    moved: bool,
     units: crate::units::Units,
-) -> (Vec<Want>, Measurement) {
+) -> (Vec<Want>, Option<Measurement>) {
     let fmt = |v| crate::dims::fmt_in(v, units);
     let k = p[0].1.axis;
     let mut ordered: Vec<&Banded> = p.to_vec();
@@ -1062,12 +1082,31 @@ fn baseline(
         });
     }
     let (f, b) = ordered[ordered.len() - 1];
+    // Where the plan's datum end is not draftwright's (`moved`), the band at draftwright's end,
+    // its first rung until now, keeps its own length rather than being left as the overall
+    // length less the last rung: a small functional band is dimensioned directly (Paul, #578
+    // step 5). The overall length then does not carry its far shoulder, and the last rung, which
+    // the overall length less that band states again, is reference. Whether the plan should
+    // state the band is a question for quiddity, whose turned profiles are planned only as their
+    // planes. With two bands the last rung is the first: the datum band's own length.
+    if moved {
+        let near = if ordered.len() > 2 {
+            want_id(&ordered[ordered.len() - 2].0.id, "step_position.length")
+        } else {
+            want_id(&ordered[0].0.id, "step.length")
+        };
+        if let Some(w) = out.iter_mut().find(|w| w.id == near) {
+            w.terms = vec![format!("({})", w.terms.join(" "))];
+            w.basis += "; reference: the overall length less the far band's own length states it";
+        }
+        return (out, None);
+    }
     let last = Measurement {
         feature: f.id.clone(),
         parameter: "step_position.length".into(),
         value: (far(b) - datum).abs(),
     };
-    (out, last)
+    (out, Some(last))
 }
 
 /// The overall diameter and, unless the step chain conveys it, the overall length of part *t*,

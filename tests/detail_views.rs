@@ -23,8 +23,11 @@ fn string_post_prefers_complete_larger_principals_without_a_detail() {
         ("A4", "5:1")
     );
     assert!(plan.views.iter().all(|v| v.detail.is_none()));
+    // #578 step 5: the baseline runs from the low end, quiddity's origin of the axis (the
+    // minimum end, a plane), so its first rung is the low band f10 (7.2); it was the high band
+    // f9 (1), from the larger flat end.
     assert!(plan.dimensions.iter().any(|d| d.view == "v:front"
-        && d.id == "d:f:turned_step:f9/step.length"
+        && d.id == "d:f:turned_step:f10/step.length"
         && d.placed.is_some()));
     let dir = corpus::dir().unwrap();
     let (part, _) = model::analyse_native(&dir.join("gramel/string_post.step")).unwrap();
@@ -154,7 +157,7 @@ fn an_omitted_detail_seed_cannot_leak_into_an_ordinary_candidate() {
     assert!(
         p.dimensions
             .iter()
-            .any(|d| d.id == "d:f:turned_step:f9/step.length"
+            .any(|d| d.id == "d:f:turned_step:f10/step.length"
                 && d.view == "v:front"
                 && d.placed.is_some())
     );
@@ -241,26 +244,52 @@ fn string_post_heights_share_one_origin_and_extension_lines_clear_text() {
         .filter(|(_, p)| p.rotation.abs() == 90.0)
         .collect();
     assert!(heights.len() >= 3);
-    let base = heights[0]
+    // Deliberate (#578 step 5): the heights run from the low end, quiddity's origin of the axis,
+    // but the 1 mm head band at draftwright's old (high) end keeps its own length (Paul: "Keep
+    // 1 mm drawn"), measured from the top shoulder. So as not to dimension the head twice, the
+    // 13.8 rung to that shoulder is reference, and it is the only reference.
+    let band = "d:f:turned_step:f9/step.length";
+    let rungs: Vec<_> = heights.iter().filter(|(d, _)| d.id != band).collect();
+    let base = rungs[0]
         .1
         .arrows
         .iter()
         .map(|a| a[0][1])
         .find(|y| {
-            heights
+            rungs
                 .iter()
                 .all(|(_, q)| q.arrows.iter().any(|a| (a[0][1] - y).abs() < 1e-6))
         })
         .expect("one common origin");
+    let (head, h) = heights
+        .iter()
+        .find(|(d, _)| d.id == band)
+        .expect("the head band's own length");
+    assert_eq!(head.label, "1");
+    assert!(
+        !h.arrows.iter().any(|a| (a[0][1] - base).abs() < 1e-6),
+        "the head band is measured from the top shoulder, not the base"
+    );
+    let reference: Vec<_> = heights
+        .iter()
+        .filter(|(d, _)| d.label.starts_with('('))
+        .map(|(d, _)| d.id.as_str())
+        .collect();
+    assert_eq!(reference, ["d:f:turned_step:f0/step_position.length"]);
+    let (shoulder, s) = heights.iter().find(|(d, _)| d.id == reference[0]).unwrap();
+    assert_eq!(shoulder.label, "(13.8)");
+    // The band and the reference rung meet at the top shoulder.
+    assert!(
+        h.arrows.iter().any(|a| s
+            .arrows
+            .iter()
+            .any(|b| (a[0][1] - b[0][1]).abs() < 1e-6 && (b[0][1] - base).abs() > 1e-6)),
+        "the head band starts at the top shoulder"
+    );
     for (d, q) in &heights {
         assert!(
-            q.arrows.iter().any(|a| (a[0][1] - base).abs() < 1e-6),
+            d.id == band || q.arrows.iter().any(|a| (a[0][1] - base).abs() < 1e-6),
             "{} has another origin",
-            d.id
-        );
-        assert!(
-            !d.label.starts_with('('),
-            "{} is spuriously reference",
             d.id
         );
         for (other, r) in &heights {
@@ -279,7 +308,8 @@ fn string_post_heights_share_one_origin_and_extension_lines_clear_text() {
     assert!(
         heights
             .iter()
-            .any(|(d, _)| d.id.contains("location.length.z") && (d.value - 3.75).abs() < 1e-6)
+            // From the low end (#578 step 5): 11.05; it was 3.75 from the high end.
+            .any(|(d, _)| d.id.contains("location.length.z") && (d.value - 11.05).abs() < 1e-6)
     );
 }
 
@@ -426,7 +456,7 @@ fn omitting_an_automatic_detail_does_not_rename_it() {
     assert!(
         p.dimensions
             .iter()
-            .any(|d| d.id == "d:f:turned_step:f9/step.length" && d.view == "v:front")
+            .any(|d| d.id == "d:f:turned_step:f10/step.length" && d.view == "v:front")
     );
 }
 

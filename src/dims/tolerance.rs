@@ -157,6 +157,40 @@ fn tolerance(text: &str) -> Result<(String, bool), String> {
     ))
 }
 
+/// Whether label term *t* is a deviation or band as the sheet prints one: a class's stacked
+/// deviations ([`limits_term`], upper and lower on two lines, alone or after the class), a
+/// symmetric `±T`, or an upper/lower pair ([`band`], [`crate::units::Units::deviations`]) such as
+/// `+0.09/0`, `0/-0.021`, `-0.009/-0.025` or an inch fit's bracketed `(+.003/-.000)`. Each side
+/// of a pair is signed or zero, and at least one is signed, so a fraction (`1/2`) is not one.
+pub(super) fn is_deviation_term(t: &str) -> bool {
+    let t = t.trim();
+    if t.contains('\n') {
+        return true;
+    }
+    let t = t
+        .strip_prefix('(')
+        .and_then(|t| t.strip_suffix(')'))
+        .unwrap_or(t);
+    let number = |s: &str| {
+        !s.is_empty()
+            && s.chars().all(|c| c.is_ascii_digit() || c == '.')
+            && s.chars().any(|c| c.is_ascii_digit())
+            && s.matches('.').count() <= 1
+    };
+    if let Some(m) = t.strip_prefix('±') {
+        return number(m);
+    }
+    let side = |s: &str| -> Option<bool> {
+        match s.strip_prefix(['+', '-']) {
+            Some(m) => number(m).then_some(true),
+            None => (number(s) && s.chars().all(|c| c == '0' || c == '.')).then_some(false),
+        }
+    };
+    t.split_once('/').is_some_and(
+        |(upper, lower)| matches!((side(upper), side(lower)), (Some(a), Some(b)) if a || b),
+    )
+}
+
 /// Equal decimal bands can have different authored precision or symmetric notation.
 pub(super) fn same_band(a: &str, b: &str) -> bool {
     type Decimal<'a> = (&'a str, &'a str);
@@ -954,6 +988,31 @@ mod tests {
             "",
         ] {
             assert!(read(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn deviation_terms_are_read_in_every_printed_form() {
+        for t in [
+            "H7 +0.018\n0",
+            "+0.018\n0",
+            "±0.2",
+            "+0.09/0",
+            "0/-0.021",
+            "-0.009/-0.025",
+            "+0.1/+0.05",
+            "(+.003/-.000)",
+            "-.001/-.004",
+            &band(0.0, -0.021),
+            &band(-0.009, -0.025),
+            &crate::units::Units::In.deviations(0.0762, 0.0),
+        ] {
+            assert!(is_deviation_term(t), "{t:?}");
+        }
+        for t in [
+            "⌀6.6", "THRU", "6×", "1/2", "M5-6H", "H7", "0/0", "±", "+/-", "12.5",
+        ] {
+            assert!(!is_deviation_term(t), "{t:?}");
         }
     }
 

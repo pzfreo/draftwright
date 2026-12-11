@@ -206,6 +206,33 @@ pub(crate) struct HoleLocations {
     pub located: BTreeMap<(String, usize), Result<PlannedOrigin, String>>,
     /// The origin the plan's hole and pattern locations measure from, by the part's axis.
     pub origins: [Option<PlannedOrigin>; 3],
+    /// The origin the plan's levels measure from, by the part's axis (quiddity's step heights,
+    /// shoulders and other principal planes, all from that axis's origin, as its holes are).
+    pub level_origins: [Option<PlannedOrigin>; 3],
+    /// The levels the plan locates from [`HoleLocations::level_origins`].
+    pub levels: Vec<PlannedLevel>,
+}
+
+impl HoleLocations {
+    /// The plan's origin along the part's axis *k*: its holes', else its levels' (one origin per
+    /// axis: quiddity measures both from its origin of that axis).
+    pub(crate) fn axis_origin(&self, k: usize) -> Option<&PlannedOrigin> {
+        self.origins[k].as_ref().or(self.level_origins[k].as_ref())
+    }
+}
+
+/// A level quiddity's plan locates from its origin along one of the part's axes: a step height,
+/// a shoulder or another principal plane.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PlannedLevel {
+    /// The part's axis.
+    pub axis: usize,
+    /// The level's station along it (for a repeat, the first level from the origin).
+    pub at: f64,
+    /// The planned distance from the origin (for a repeat, the mean rise).
+    pub nominal: f64,
+    /// The rises a repeat states (`N×`); 1 for a single level.
+    pub count: usize,
 }
 
 /// What quiddity's plan states of the locations of *a*'s holes and hole patterns under *spec*
@@ -301,6 +328,46 @@ fn hole_locations_uncached(a: &Analysis, spec: &Spec) -> Option<HoleLocations> {
         Some(hole)
     };
     let mut out = HoleLocations::default();
+    // A location's origin along the part's axis *w*.
+    let planned_origin = |from: &quiddity::dimensioning::Support, w: usize| PlannedOrigin {
+        at: input.frame.to_world(from.at)[w],
+        plane: from.plane,
+        datum: from.feature.starts_with("datum:")
+            || input
+                .datums
+                .iter()
+                .any(|d| !d.faces.is_empty() && d.faces.iter().all(|f| from.faces.contains(f))),
+    };
+    // The levels: every plane the plan locates along a principal axis (a step height, a
+    // shoulder, another principal plane), each from that axis's origin. A location to a bound
+    // (the overall extent, which starts at the low end, and the planner's link from an interior
+    // origin to an end) is no level.
+    for r in required {
+        let Kind::Location { from, to, .. } = &r.kind else {
+            continue;
+        };
+        let Some(w) = r.kind.axis().and_then(part_axis) else {
+            continue;
+        };
+        let at = input.frame.to_world(to.at)[w];
+        let [lo, hi] = [a.envelope[0][w], a.envelope[1][w]];
+        if r.pattern.is_some()
+            || !["step:", "shoulder:", "plane:"]
+                .iter()
+                .any(|p| to.feature.starts_with(p))
+            || (at - lo).abs() < 1e-4
+            || (at - hi).abs() < 1e-4
+        {
+            continue;
+        }
+        out.level_origins[w].get_or_insert_with(|| planned_origin(from, w));
+        out.levels.push(PlannedLevel {
+            axis: w,
+            at,
+            nominal: r.nominal,
+            count: r.count,
+        });
+    }
     // The origin of the plan's hole and pattern locations along each part axis.
     let mut origins: [Option<PlannedOrigin>; 3] = [None, None, None];
     for r in required {
@@ -316,15 +383,7 @@ fn hole_locations_uncached(a: &Analysis, spec: &Spec) -> Option<HoleLocations> {
         ) else {
             continue;
         };
-        let origin = PlannedOrigin {
-            at: input.frame.to_world(from.at)[w],
-            plane: from.plane,
-            datum: from.feature.starts_with("datum:")
-                || input
-                    .datums
-                    .iter()
-                    .any(|d| !d.faces.is_empty() && d.faces.iter().all(|f| from.faces.contains(f))),
-        };
+        let origin = planned_origin(from, w);
         origins[w].get_or_insert_with(|| origin.clone());
         out.located.insert((id.to_string(), w), Ok(origin));
     }
@@ -892,8 +951,8 @@ mod tests {
     /// One origin per axis (decided for #578: length origins are the planner's): where the plan
     /// locates cadgenbench 245's holes in y from its back face, the slots' locations in y, which
     /// draftwright measured from the front tangent, are measured from the back face too. NIST
-    /// CTC-04 (rd)'s holes in z move to the top face, while its six step levels stay on the
-    /// bottom face: levels in z keep draftwright's origin until #578's step 5 (`planned_origins`).
+    /// CTC-04 (rd)'s holes in z move to the top face, and so do its six step levels, with the
+    /// plan's values (#578's step 5; they were heights from the bottom face).
     #[test]
     fn draftwright_families_follow_the_planned_origin_of_their_axis() {
         let Some(corpus) = corpus() else { return };
@@ -933,7 +992,7 @@ mod tests {
 
         let (_, a) =
             crate::model::analyse_native(&corpus.join("nist/nist_ctc_04_asme1_rd.stp")).unwrap();
-        let [bottom, top] = [a.envelope[0][2], a.envelope[1][2]];
+        let top = a.envelope[1][2];
         let (wants, ..) = super::super::wants(&a);
         let holes: Vec<_> = wants
             .iter()
@@ -965,8 +1024,129 @@ mod tests {
             .collect();
         assert_eq!(levels.len(), 6, "{levels:?}");
         for (id, from) in levels {
-            assert!((from - bottom).abs() < 1e-6, "{id}: from {from}");
+            assert!((from - top).abs() < 1e-6, "{id}: from {from}");
         }
+        // The plan's heights from the top face; draftwright's from the bottom face (100.604
+        // below the top) were 10.604, 60.604, 85.729, 86.854, 100.604 and 114.793.
+        let mut heights: Vec<(String, f64)> = wants
+            .iter()
+            .filter(|w| w.id.starts_with("d:step_level/step_height.length."))
+            .map(|w| (w.terms.join(" "), w.value))
+            .collect();
+        heights.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let terms: Vec<&str> = heights.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(
+            terms,
+            ["15.811", "30", "43.75", "44.875", "70", "120"],
+            "{heights:?}"
+        );
+    }
+
+    /// A Spec's stated origin keeps NIST CTC-04 (rd)'s levels and holes in z on the bottom face:
+    /// the planner is given it as its minimum, and the levels keep draftwright's heights.
+    #[test]
+    fn a_spec_origin_keeps_the_levels_on_its_face() {
+        let Some(corpus) = corpus() else { return };
+        let (_, a) =
+            crate::model::analyse_native(&corpus.join("nist/nist_ctc_04_asme1_rd.stp")).unwrap();
+        let bottom = a.envelope[0][2];
+        let spec: Spec =
+            serde_json::from_value(serde_json::json!({"origin": {"z": "min"}})).unwrap();
+        let planned = hole_locations(&a, &spec).unwrap();
+        let o = planned.axis_origin(2).unwrap();
+        assert!((o.at - bottom).abs() < 1e-6, "{o:?}");
+        let (wants, ..) = super::super::pmi_policy::wants(&a, &spec);
+        let mut heights: Vec<(String, f64)> = wants
+            .iter()
+            .filter(|w| w.id.starts_with("d:step_level/step_height.length."))
+            .filter_map(|w| match w.shape {
+                crate::dims::Shape::Linear { a: p, axis: 2, .. } => {
+                    assert!((p[2] - bottom).abs() < 1e-6, "{}: from {}", w.id, p[2]);
+                    Some((w.terms.join(" "), w.value))
+                }
+                _ => None,
+            })
+            .collect();
+        heights.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let terms: Vec<&str> = heights.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(
+            terms,
+            ["10.604", "60.604", "85.729", "86.854", "100.604", "114.793"]
+        );
+    }
+
+    /// bracket_positions' semantic PMI places datums: on an axis a datum controls, its step
+    /// levels are measured from that datum, not from the plan's origin.
+    #[test]
+    fn a_pmi_parts_datums_own_its_levels() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/pmi/step/bracket_positions.step.gz");
+        let (_, a) = crate::model::analyse_native(&path).unwrap();
+        let spec = Spec::default();
+        let axes = super::super::pmi_policy::datum_axes(&a, &spec);
+        let point = super::super::pmi_policy::origin_point(&a, &spec);
+        let (wants, ..) = super::super::pmi_policy::wants(&a, &spec);
+        let mut seen = 0;
+        for w in wants.iter().filter(|w| {
+            w.measurements.iter().all(|m| {
+                m.parameter.starts_with("step_height.") || m.parameter.starts_with("step_position.")
+            }) && !w.measurements.is_empty()
+        }) {
+            let crate::dims::Shape::Linear { a: p, axis: k, .. } = w.shape else {
+                continue;
+            };
+            if !axes[k] {
+                continue;
+            }
+            seen += 1;
+            assert!(
+                (p[k] - point[k]).abs() < 1e-6,
+                "{}: from {} not the datum's {}",
+                w.id,
+                p[k],
+                point[k]
+            );
+            assert!(w.basis.contains("datum"), "{}", w.basis);
+        }
+        assert!(seen > 0, "no level on a datum axis");
+    }
+
+    /// A turned part's axial levels are measured from the end the plan measures that axis's
+    /// planes from: gramel's string post from its low end, the plane the planner's origin lies
+    /// on (draftwright measured them from its larger, high end: 6.5 and 7.6, now 8.3 and 13.8).
+    #[test]
+    fn a_turned_parts_axial_levels_follow_the_planned_end() {
+        let Some(corpus) = corpus() else { return };
+        let (_, a) = crate::model::analyse_native(&corpus.join("gramel/string_post.step")).unwrap();
+        let (k, end) = super::super::turned::axial_datum(&a).unwrap();
+        assert_eq!(k, 2);
+        let planned = hole_locations(&a, &Spec::default()).unwrap();
+        let o = planned.level_origins[2].as_ref().unwrap();
+        assert!(o.plane && (o.at - a.envelope[0][2]).abs() < 1e-6, "{o:?}");
+        assert!((end - o.at).abs() < 1e-9, "{end} vs {o:?}");
+        let (wants, ..) = super::super::wants(&a);
+        let mut positions: Vec<(String, f64)> = wants
+            .iter()
+            .filter(|w| w.id.ends_with("/step_position.length"))
+            .filter_map(|w| match w.shape {
+                crate::dims::Shape::Linear { a: p, axis: 2, .. } => {
+                    assert!((p[2] - end).abs() < 1e-9, "{}: from {}", w.id, p[2]);
+                    assert!(w.basis.contains("from the low flat end"), "{}", w.basis);
+                    Some((w.terms.join(" "), w.value))
+                }
+                _ => None,
+            })
+            .collect();
+        positions.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let terms: Vec<&str> = positions.iter().map(|(t, _)| t.as_str()).collect();
+        // The last rung is reference: the head band at draftwright's own (larger flat) end keeps
+        // its 1 mm length (Paul, #578 step 5), and the overall length less it states 13.8.
+        assert_eq!(terms, ["8.3", "(13.8)"]);
+        let head = wants
+            .iter()
+            .find(|w| w.id == "d:f:turned_step:f9/step.length")
+            .expect("the head band's own length");
+        assert_eq!(head.terms, ["1"]);
     }
 
     /// A pattern the plan locates through a member other than its first, or conveys by a

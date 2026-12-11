@@ -77,7 +77,7 @@
 
 use std::cell::OnceCell;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 use super::PlannedDimension;
 use super::footprints::Footprints;
@@ -1523,6 +1523,157 @@ fn place_with_obstacles_uncached(
         }
         if choice == before {
             break;
+        }
+    }
+    // A label the search left within [`LABEL_CLEAR`] of a linear dimension's line or arrowhead is
+    // moved to a candidate that keeps clear of them all, where one exists: the stack's
+    // strokes are fixed by now, and a label on them is read as part of the stack. A proved
+    // assignment can still choose such a label (CTC-04's H7 bore callout did), so this holds for
+    // every search, not only one stopped at its bound ([`NODE_BUDGET`]).
+    let linear: Vec<[P2; 2]> = placed
+        .iter()
+        .zip(items)
+        .filter(|(_, w)| matches!(w.shape, Shape::Linear { .. }))
+        .filter_map(|(p, _)| p.as_ref())
+        .chain(
+            obstacles
+                .iter()
+                .filter(|d| d.kind == "linear")
+                .filter_map(|d| d.placed.as_ref()),
+        )
+        .flat_map(dimension_strokes)
+        .collect();
+    let on_stack = |c: &Candidate| {
+        let b = c.label_box;
+        let padded = [
+            b[0] - LABEL_CLEAR,
+            b[1] - LABEL_CLEAR,
+            b[2] + LABEL_CLEAR,
+            b[3] + LABEL_CLEAR,
+        ];
+        linear.iter().any(|&s| crosses(s, padded))
+    };
+    // Contained: only a label with a deviation (stacked, or inline as `+0.06/0`), whose figures
+    // read as part of a stack it sits on. An inline deviation's clear sites are costed as the
+    // joint assignment would cost them ([`assign`]: score, plus [`CROSSING`] per conflict), with
+    // each label it conflicts with taking its own best answer, so a neighbour can make room.
+    let deviation = |t: &String| super::tolerance::is_deviation_term(t);
+    // A datum feature's callout keeps the search's site: its datum feature symbol is placed
+    // against it afterwards, and moving the callout moves the symbol with no cause the drawing
+    // shows (NIST CTC-01's datum holes B and C).
+    let datum_faces: BTreeSet<usize> = match &analysis.pmi {
+        Some(crate::pmi::Reading::Read(r)) => r
+            .records
+            .iter()
+            .filter(|r| r.category == crate::pmi::Category::Datum)
+            .flat_map(|r| r.faces.iter().copied())
+            .collect(),
+        _ => BTreeSet::new(),
+    };
+    let datum_feature = |w: &Want| {
+        w.measurements.iter().any(|m| {
+            analysis
+                .features
+                .iter()
+                .find(|f| f.id == m.feature)
+                .is_some_and(|f| f.faces.iter().any(|x| datum_faces.contains(x)))
+        })
+    };
+    for k in 0..inventories.len() {
+        if inventories[k].get(choice[k]).is_none_or(|c| !on_stack(c))
+            || !items[jobs[k].0].terms.iter().any(deviation)
+            || datum_feature(&items[jobs[k].0])
+        {
+            continue;
+        }
+        let stacked = items[jobs[k].0].terms.iter().any(|t| t.contains('\n'));
+        if stacked {
+            // A stacked deviation takes its best clear site with the others as they stand, each
+            // conflict it adds charged at [`CROSSING`] (CTC-04's H7 bore label; letting its
+            // neighbours answer left it on the y stack in a later pass).
+            let conflicts = |c: &Candidate| {
+                c.hard
+                    + c.crossings
+                    + choice
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, _)| *j != k)
+                        .filter_map(|(j, &n)| inventories[j].get(n))
+                        .map(|other| conflict(c, other))
+                        .sum::<u32>()
+            };
+            let ceiling = conflicts(&inventories[k][choice[k]]);
+            if let Some((n, _)) = inventories[k]
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| !on_stack(c))
+                .min_by_key(|(n, c)| {
+                    (
+                        c.score() + i64::from(conflicts(c).saturating_sub(ceiling)) * CROSSING,
+                        *n,
+                    )
+                })
+            {
+                choice[k] = n;
+            }
+            continue;
+        }
+        // Job *j*'s cost at its candidate *m* beside *c* (none: as it stands), the others fixed.
+        let cost = |j: usize, m: usize, c: Option<&Candidate>| {
+            let at = &inventories[j][m];
+            let others: u32 = choice
+                .iter()
+                .enumerate()
+                .filter(|&(i, _)| i != j && i != k)
+                .filter_map(|(i, &n)| inventories[i].get(n))
+                .map(|other| conflict(at, other))
+                .sum();
+            at.score() + i64::from(others + c.map_or(0, |c| conflict(at, c))) * CROSSING
+        };
+        // The best clear site: its total, its index, and the neighbours' answers to it.
+        type Site = (i64, usize, Vec<(usize, usize)>);
+        let mut best: Option<Site> = None;
+        for (n, c) in inventories[k].iter().enumerate() {
+            if on_stack(c) {
+                continue;
+            }
+            // Its own hard findings and crossings count as conflicts too.
+            let mut total = c.score() + i64::from(c.hard + c.crossings) * CROSSING;
+            let mut moves = Vec::new();
+            for j in 0..inventories.len() {
+                if j == k
+                    || inventories[j]
+                        .get(choice[j])
+                        .is_none_or(|o| conflict(c, o) == 0)
+                {
+                    continue;
+                }
+                let (m, at) = (0..inventories[j].len())
+                    .map(|m| (m, cost(j, m, Some(c))))
+                    .min_by_key(|&(m, v)| (v, m))
+                    .unwrap_or((choice[j], 0));
+                total += at - cost(j, choice[j], None);
+                if m != choice[j] {
+                    moves.push((j, m));
+                }
+            }
+            if best.as_ref().is_none_or(|b| total < b.0) {
+                best = Some((total, n, moves));
+            }
+        }
+        if let Some((_, n, moves)) = best {
+            let before = defects(&inventories, &choice);
+            let kept = choice.clone();
+            choice[k] = n;
+            for (j, m) in moves {
+                choice[j] = m;
+            }
+            // An inline deviation moves only where the labels end with no more defects: its
+            // label is one line, and a move that costs the others ink is no gain
+            // (assembly_plate_pin's `6× ⌀6.6 +0.09/0 THRU` otherwise took an A2 sheet).
+            if defects(&inventories, &choice) > before {
+                choice = kept;
+            }
         }
     }
     let mut problems = Vec::new();
@@ -7036,6 +7187,27 @@ fn conflict(a: &Candidate, b: &Candidate) -> u32 {
 /// more leaders across lines than it clears off labels (`docs/quality-2026-10-09.md`, "Accepted
 /// regressions").
 const TEXT_CONFLICT: u32 = 2;
+
+/// The paper a callout's label keeps from a linear dimension's lines and arrowheads, mm.
+const LABEL_CLEAR: f64 = 2.0;
+
+/// A placed linear dimension's strokes: its lines, and each arrowhead's three sides (2.7 mm wide
+/// at its 6 mm tail, as drawn).
+fn dimension_strokes(p: &Placed) -> Vec<[P2; 2]> {
+    let mut out = p.lines.clone();
+    for &[tip, tail] in &p.arrows {
+        let n = [tail[1] - tip[1], tip[0] - tail[0]];
+        let len = n[0].hypot(n[1]);
+        if len < 1e-12 {
+            continue;
+        }
+        let k = (2.7 / 6.0) / len;
+        let a = [tail[0] + k * n[0], tail[1] + k * n[1]];
+        let b = [tail[0] - k * n[0], tail[1] - k * n[1]];
+        out.extend([[tip, a], [a, b], [b, tip]]);
+    }
+    out
+}
 
 /// The joint assignment: one candidate index per inventory (none for an empty one), minimising the
 /// sum of the chosen candidates' scores plus [`CROSSING`] per crossing between the chosen

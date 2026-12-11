@@ -1508,7 +1508,7 @@ pub(super) fn origin_name(
         return "the profile's common inspection end".into();
     }
     if let Some(o) = super::quiddity_plan::hole_locations(analysis, spec)
-        .and_then(|l| l.origins[k].clone())
+        .and_then(|l| l.axis_origin(k).cloned())
         .map(|o| Origin::planned(analysis, &o, k))
         && near(o.at)
     {
@@ -1653,19 +1653,16 @@ fn round_whole(analysis: &Analysis, view: usize, k: usize, axis: P3) -> bool {
 }
 
 /// Restate the locations of draftwright's own families (slots, notches, grooves, bosses,
-/// recesses, step levels) on each axis where quiddity's plan locates the holes, from the plan's
-/// origin there, so that one axis has one origin (decided for #578: length origins are the
-/// planner's). Only locations from a box side move; those from another feature stay.
-/// Axes a datum controls, Spec origins and a turned part's axial axis keep theirs
+/// recesses, step levels) on each axis where quiddity's plan locates the holes or the levels,
+/// from the plan's origin there, so that one axis has one origin (decided for #578: length
+/// origins are the planner's). Only locations from a box side move; those from another feature
+/// stay. Axes a datum controls, Spec origins and a turned part's axial axis keep theirs
 /// ([`super::pmi_policy`], [`super::turned::axial_datum`]).
 ///
-/// Step levels in z (`step_height.*`, `step_position.*`) keep draftwright's origin until #578's
-/// step 5 adopts the plan's levels, so a part whose holes the plan locates in z from another face
-/// has two z origins until then. Measured from the planned top face, NIST CTC-04 (rd)'s levels
-/// leave hole pattern f5's ⌀ H7 callout on the plan view's y location stack
-/// (`crowded_h7_hole_label_clears_the_dimension_stack`), and keeping every label clear of linear
-/// strokes in the leader search instead moved other drawings to other sheets and scales
-/// (assembly_plate_pin, CTC-02 e2). Step 5 (PR 5) reverts this.
+/// Step heights and shoulders (`step_height.*`, `step_position.*`) take the plan's value where
+/// it locates a level at their station; a uniform staircase (`N× rise`) takes the plan's repeat.
+/// A level the plan does not locate keeps draftwright's value, measured from the same origin:
+/// which levels a part has is draftwright's ladder until #578's step 7 deletes it.
 pub(super) fn planned_origins(
     analysis: &Analysis,
     spec: &crate::model::Spec,
@@ -1675,23 +1672,10 @@ pub(super) fn planned_origins(
     let Some(planned) = super::quiddity_plan::hole_locations(analysis, spec) else {
         return;
     };
-    // On a part whose PMI controls its origins, an axis a datum controls is measured from that
-    // datum ([`super::pmi_policy::origins`]); on its other axes the holes follow the plan
-    // ([`wants`]), and so do these.
-    let datum_axes = if super::pmi_policy::controls_origins(analysis) {
-        super::pmi_policy::datum_axes(analysis, spec)
-    } else {
-        [false; 3]
-    };
     let fmt = |v| crate::dims::fmt_in(v, spec.units);
     let [lo, hi] = analysis.envelope;
-    let axial = super::turned::axial_datum(analysis).map(|(k, _)| k);
-    let role = |p: &str| {
-        p.starts_with("location")
-            || p.starts_with("seat_location.")
-            || p.starts_with("step_position.length")
-            || p.starts_with("step_height.length.")
-    };
+    // The same locations a pin keeps the drawn origin of, so none moves unprotected (#611).
+    let role = super::pmi_policy::planned_location_role;
     let hole = |m: &Measurement| {
         m.feature.starts_with("f:hole:") || m.feature.starts_with("f:hole_pattern:")
     };
@@ -1699,13 +1683,22 @@ pub(super) fn planned_origins(
         m.parameter.starts_with("step_height.") || m.parameter.starts_with("step_position.")
     };
     for k in 0..3 {
-        let Some(o) = planned.origins[k].as_ref() else {
+        let Some(origin) = planned_origin(analysis, spec, k) else {
             continue;
         };
-        if o.datum || datum_axes[k] || axial == Some(k) || spec.origin.contains_key(AXES[k]) {
-            continue;
-        }
-        let origin = Origin::planned(analysis, o, k);
+        let whose = if planned.origins[k].is_some() {
+            "the holes' locations"
+        } else {
+            "the planned levels"
+        };
+        // The plan's level at station *at* along *k*: its count and nominal.
+        let stated = |at: f64, repeat: bool| {
+            planned.levels.iter().find(|l| {
+                l.axis == k
+                    && (l.count > 1) == repeat
+                    && (repeat || (l.at - at).abs() < LEVEL_STATION)
+            })
+        };
         wants.retain_mut(|w| {
             let Shape::Linear { a, b, axis, .. } = &mut w.shape else {
                 return true;
@@ -1714,14 +1707,42 @@ pub(super) fn planned_origins(
                 || w.measurements.is_empty()
                 || !w.measurements.iter().all(|m| role(&m.parameter))
                 || w.measurements.iter().any(hole)
-                || (k == 2 && w.measurements.iter().all(level))
-                // Within quiddity's resolution of the origin, the station is on the same face.
-                || (a[k] - origin.at).abs() < ON_PLANE
                 || ((a[k] - lo[k]).abs() > 1e-6 && (a[k] - hi[k]).abs() > 1e-6)
             {
                 return true;
             }
-            let d = (b[k] - origin.at).abs();
+            // Within quiddity's resolution of the origin, the station is on the same face.
+            let moved = (a[k] - origin.at).abs() >= ON_PLANE;
+            let repeat = w.measurements.iter().all(|m| m.parameter == "step_height.length");
+            let levelled = w.measurements.iter().all(level).then(|| stated(b[k], repeat)).flatten();
+            if repeat && levelled.is_none() && moved {
+                // A uniform staircase the plan does not repeat from its origin keeps its rises
+                // from the base: no corpus part has one. A question for quiddity: the plan's
+                // repeat runs from the axis's origin, draftwright's from the base.
+                return true;
+            }
+            if !moved && levelled.is_none() {
+                return true;
+            }
+            if let Some(l) = levelled {
+                // The plan's level: its station (a repeat's first rung from the origin) and value.
+                if repeat {
+                    b[k] = l.at;
+                    w.terms = vec![format!("{}×", l.count), level_text(l.nominal, w.units)];
+                } else {
+                    w.terms = vec![level_text(l.nominal, w.units)];
+                }
+                w.value = l.nominal;
+                for m in &mut w.measurements {
+                    m.value = l.nominal;
+                }
+                if !moved {
+                    // On the same face within quiddity's resolution: the witnesses stay where
+                    // they stand.
+                    return true;
+                }
+            }
+            let d = levelled.map_or_else(|| (b[k] - origin.at).abs(), |l| l.nominal);
             if d < 1e-6 {
                 let owner = w.measurements[0].feature.clone();
                 problems.push(Problem {
@@ -1740,32 +1761,74 @@ pub(super) fn planned_origins(
                 return false;
             }
             // The families' bases name the box side they measured from ("from the part's front
-            // face", a step's "from the part's box"): name the origin it is measured from now.
+            // face", a step's "from the part's box", a height's "from the part's base"): name
+            // the origin it is measured from now.
             let side = if (a[k] - lo[k]).abs() <= 1e-6 { LOW[k] } else { HIGH[k] };
             let stale = [
                 format!("from the part's {side} face"),
                 "from the part's box".to_string(),
+                "from the part's base".to_string(),
+                "rise in equal steps from its base".to_string(),
             ];
             let from = format!("from {}", origin.named);
             match stale.iter().find(|s| w.basis.contains(s.as_str())) {
                 Some(s) => {
-                    w.basis = w.basis.replacen(s.as_str(), &from, 1);
-                    w.basis += "; the origin of the holes' locations";
+                    let by = if s.starts_with("rise") {
+                        format!("rise in equal steps {from}")
+                    } else {
+                        from.clone()
+                    };
+                    w.basis = w.basis.replacen(s.as_str(), &by, 1);
+                    w.basis += &format!("; the origin of {whose}");
                 }
                 None => {
-                    w.basis += &format!("; measured {from}, the origin of the holes' locations");
+                    w.basis += &format!("; measured {from}, the origin of {whose}");
                 }
             }
             a[k] = origin.at;
-            w.value = d;
-            w.terms = vec![fmt(d)];
-            for m in &mut w.measurements {
-                m.value = d;
+            if levelled.is_none() {
+                w.value = d;
+                w.terms = vec![fmt(d)];
+                for m in &mut w.measurements {
+                    m.value = d;
+                }
             }
             true
         });
     }
 }
+
+/// A plan level's label text in *units* ([`crate::dims::fmt_in`]), a millimetre figure without
+/// trailing zeros, as ISO 129-1 prints metric values. The plan's nominal is the faces' exact
+/// station, so a level off the thousandth grid prints rounded (18.609665 as 18.61) and is still
+/// reported as rounded (`nominal_rounded`). Inch figures keep their places.
+fn level_text(v: f64, units: crate::units::Units) -> String {
+    let t = crate::dims::fmt_in(v, units);
+    if units.is_mm() && t.contains('.') {
+        t.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        t
+    }
+}
+
+/// The planned origin [`planned_origins`] measures draftwright's families from along the part's
+/// axis *k*, if it restates them there: none on an axis a datum controls
+/// ([`super::pmi_policy::origins`]: on a PMI part's other axes the holes follow the plan, and so
+/// do these), on a Spec's stated origin, or on a turned part's axial axis.
+fn planned_origin(analysis: &Analysis, spec: &crate::model::Spec, k: usize) -> Option<Origin> {
+    let planned = super::quiddity_plan::hole_locations(analysis, spec)?;
+    let o = planned.axis_origin(k)?;
+    let datum_axis = super::pmi_policy::controls_origins(analysis)
+        && super::pmi_policy::datum_axes(analysis, spec)[k];
+    let axial = super::turned::axial_datum(analysis).is_some_and(|(a, _)| a == k);
+    (!o.datum && !datum_axis && !axial && !spec.origin.contains_key(AXES[k]))
+        .then(|| Origin::planned(analysis, o, k))
+}
+
+/// How far a level's station may lie from the plan's and still be that level, mm: the riser
+/// evidence draftwright's shoulders come from publishes its positions to 0.001 mm, which
+/// quiddity's planner snaps to the faces' exact bound (its `5e-4`).
+const LEVEL_STATION: f64 = 5e-4;
 
 /// Re-roots hole and hole-pattern locations measured from a box side that is only a round
 /// face's tangent ([`round_origin`]) on that round feature's axis (#223: linkrods' holes were
