@@ -1097,7 +1097,7 @@ fn wants_uncached(
     // locations too: that end is the plan's origin of the axis where the plan locates its levels
     // ([`turned::axial_datum`]), and otherwise a PMI end or the larger flat end, which holes and
     // shoulders then share.
-    if let Some((axis, datum)) = turned::axial_datum(analysis) {
+    if let Some((axis, datum)) = turned::axial_datum(analysis, spec) {
         for w in &mut out {
             if w.measurements
                 .iter()
@@ -1487,8 +1487,10 @@ pub(crate) fn levenshtein(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
+/// A turned part's inspection end ([`turned::axial_datum`]) under the Spec being planned
+/// ([`crate::planning::planned_spec`]).
 pub(crate) fn inspection_datum(a: &Analysis) -> Option<(usize, f64)> {
-    turned::axial_datum(a)
+    turned::axial_datum(a, &crate::planning::planned_spec())
 }
 
 pub(crate) fn detail_levels(a: &Analysis) -> Vec<(String, f64)> {
