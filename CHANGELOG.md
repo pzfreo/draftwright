@@ -6,6 +6,12 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- A part quiddity's dimensioning planner refuses is reported (#628): the plan and render output
+  carry one `dimension_plan_refused` problem (advisory, information) naming the refusal and
+  quiddity's reason, so a drawing made on draftwright's own values can be told apart from one
+  the planner checked. Drawings and dimension values are unchanged. In the public corpus it is
+  raised on REFUSED_PARTS.
+
 - A PMI dimension lists only the measurements whose value it states (#623). A requirement it
   conveys only through a chain is no longer listed among its measurements; it stays recorded
   once, as the omitted item `Covered { by }` that dimension, as before. Plan JSON changes on five
