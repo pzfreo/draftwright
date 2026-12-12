@@ -281,7 +281,83 @@ fn consistent(what: &str, plan: &Plan, a: &Analysis, spec: &Spec) -> usize {
             }
         }
     }
+    lists_only_what_it_states(what, plan);
     all.len()
+}
+
+/// The numbers a dimension's label states, as printed: not its count (`4×`) or tolerance
+/// (`±0.2`, `+0.1/-0.05`) terms. A `C` chamfer states its size and 45°, so two.
+fn stated_numbers(terms: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for t in terms {
+        let t = t.trim();
+        let t = match t.split_once('×') {
+            Some((n, rest)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => {
+                rest.trim()
+            }
+            _ => t,
+        };
+        if t.starts_with(['±', '+', '-'])
+            || t.split_once('/').is_some_and(|(a, b)| {
+                [a, b]
+                    .iter()
+                    .all(|x| x.trim_start_matches(['+', '-']).parse::<f64>().is_ok())
+            })
+        {
+            continue;
+        }
+        if t.strip_prefix('C')
+            .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit() || c == '.'))
+        {
+            out.extend([t.to_string(), "45°".to_string()]);
+            continue;
+        }
+        let mut number = String::new();
+        for c in t.chars().chain([' ']) {
+            if c.is_ascii_digit() || c == '.' && !number.contains('.') {
+                number.push(c);
+            } else {
+                if number.bytes().any(|b| b.is_ascii_digit()) {
+                    out.push(number.clone());
+                }
+                number.clear();
+            }
+        }
+    }
+    out
+}
+
+/// #623: a dimension whose label states one number lists only measurements equal to that
+/// number, as the label prints it (within half its last printed place). A requirement it
+/// conveys only through a chain is covered, not listed. A label that states several numbers
+/// (a hole callout's diameter and depth, a pocket's width × length × depth, a thread) is not
+/// checked here.
+fn lists_only_what_it_states(what: &str, plan: &Plan) {
+    for d in &plan.dimensions {
+        let [number] = &stated_numbers(&d.terms)[..] else {
+            continue;
+        };
+        let places = number.split_once('.').map_or(0, |(_, f)| f.len()) as i32;
+        let angle = d.terms.iter().any(|t| t.contains('°'));
+        let scale = if angle {
+            1.
+        } else {
+            plan.sheet.units.millimetres()
+        };
+        let stated = number.parse::<f64>().unwrap() * scale;
+        let within = 0.5 * 10f64.powi(-places) * scale + 1e-9;
+        for m in &d.measurements {
+            assert!(
+                (m.value - stated).abs() <= within,
+                "{what}: {} ({}) lists {} {} = {}",
+                d.id,
+                d.terms.join(" "),
+                m.feature,
+                m.parameter,
+                m.value
+            );
+        }
+    }
 }
 
 /// Every plan item has a typed state and every problem subject is a live item ID, on the slice
