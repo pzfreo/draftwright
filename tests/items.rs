@@ -729,3 +729,87 @@ fn a_problems_fix_resolves_it() {
     }
     assert!(fixed.len() >= 7, "{fixed:?}");
 }
+
+/// #623: a PMI dimension lists only the measurements whose value it states. A requirement it
+/// conveys only through a chain (STC-09: f102's level is f104's plus the .375 between them) is
+/// not one of them: its own item is left out, `Covered { by }` that dimension, and the
+/// dimension's measurements all equal its value.
+#[test]
+fn a_requirement_conveyed_through_a_chain_is_covered_not_listed() {
+    let cases: [(&str, &str, f64, &str, &[(&str, &str)]); 5] = [
+        (
+            "nist_stc_09_asme1_ap242-e4.stp",
+            "d:pmi:dimension.linear:f102,104/linear",
+            9.525,
+            "d:step_level/step_height.length.f102",
+            &[("step_level", "step_height.length.f102")],
+        ),
+        (
+            "nist_ftc_10_asme1_ap242-e2.stp",
+            "d:pmi:dimension.linear:f134,139,144,149,189/linear",
+            10.,
+            "d:step_level/step_height.length.f134",
+            &[("step_level", "step_height.length.f134")],
+        ),
+        (
+            "assembly_plate_pin.step",
+            "d:pmi:dimension.linear.basic:p0:f1,10/linear.basic",
+            45.,
+            "d:f:hole:f11/location.length.y",
+            &[
+                ("f:hole:f11", "location.length.y"),
+                ("f:hole:f16", "location.length.y"),
+                ("f:hole_pattern:f6", "location.length.y"),
+            ],
+        ),
+        (
+            "hw_assembly_plate_pin_intent.step",
+            "d:pmi:dimension.linear.basic:p0:f1,10/linear.basic",
+            45.,
+            "d:f:hole:f11/location.length.y",
+            &[
+                ("f:hole:f11", "location.length.y"),
+                ("f:hole:f16", "location.length.y"),
+                ("f:hole_pattern:f6", "location.length.y"),
+            ],
+        ),
+        // A size dimension: GRM-03's first step length (3) conveys the overall width (28.7)
+        // only through the chain of step lengths.
+        (
+            "GRM-03_thumbwheel_drive_screw_AP242_PMI.step",
+            "d:f:turned_step:f2/step.length",
+            3.,
+            "d:envelope/width.length",
+            &[("envelope", "width.length")],
+        ),
+    ];
+    support::parallel(&cases, |(file, by, value, covered, gone)| {
+        let plan = cache::default_plan(&ap242(file), true);
+        let d = plan.dimensions.iter().find(|d| d.id == *by).unwrap();
+        assert!((d.value - value).abs() < 1e-9, "{file}: {by} = {}", d.value);
+        for m in &d.measurements {
+            assert!(
+                (m.value - d.value).abs() <= 0.01,
+                "{file}: {by} ({}) lists {} {} = {}",
+                d.value,
+                m.feature,
+                m.parameter,
+                m.value
+            );
+        }
+        for (feature, parameter) in *gone {
+            assert!(
+                !d.measurements
+                    .iter()
+                    .any(|m| m.feature == *feature && m.parameter == *parameter),
+                "{file}: {by} still lists {feature} {parameter}"
+            );
+        }
+        let o = plan.omitted.iter().find(|o| o.id == *covered).unwrap();
+        assert_eq!(
+            o.state,
+            State::Covered { by: by.to_string() },
+            "{file}: {covered}"
+        );
+    });
+}
