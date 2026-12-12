@@ -15,7 +15,10 @@ All notable changes to draftwright are recorded here, in the style of
   `p0:f1,10` (45) no longer list three hole locations in y (30). Drawings are unchanged. On the
   plate-and-pin parts, the 45's extension line through hole f12 is now reported
   (`extension_through_feature`): it was always drawn there, and only the wrongly listed pattern
-  location hid it.
+  location hid it. The repo fixture `editor_pmi` changes the same way: its 45 (`f1,10`) no longer
+  lists three locations in y (30) and its 20 (`f0,10`) two in x (50), and the 45's extension line
+  through holes f11 and f13 is now reported, so its expected `extension_through_feature` count
+  moves from 0 to 2.
 
 - Built on quiddity and haecceity 0.7.2 (`=0.7.2`; was 0.7.1). Following its measurement
   changes:
