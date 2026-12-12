@@ -682,7 +682,7 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
         // end); separate bodies keep their own chains and silhouette witnesses below.
         if full
             && p.len() >= 2
-            && let Some((high, from, moved)) = profile_datum(cx.analysis, p)
+            && let Some((high, from, moved)) = profile_datum(cx.analysis, cx.spec, p)
         {
             let (shoulders, last) = baseline(p, high, &from, moved, cx.spec.units);
             out.extend(shoulders);
@@ -964,9 +964,16 @@ fn derived_chain(analysis: &Analysis, p: &[&Banded]) -> bool {
 /// otherwise the larger flat end. Equal ends use the low station, giving a deterministic
 /// inspection origin independent of feature numbering.
 ///
+/// The plan is quiddity's under *spec* (its process and stated origins, #625), as the holes'
+/// axial locations are.
+///
 /// Also whether the plan's end is not the one draftwright's own rule (the larger flat end)
 /// would take: the band at draftwright's end is then still drawn ([`baseline`]).
-fn profile_datum(analysis: &Analysis, p: &[&Banded]) -> Option<(bool, String, bool)> {
+fn profile_datum(
+    analysis: &Analysis,
+    spec: &crate::model::Spec,
+    p: &[&Banded],
+) -> Option<(bool, String, bool)> {
     if derived_chain(analysis, p) {
         return None;
     }
@@ -975,7 +982,7 @@ fn profile_datum(analysis: &Analysis, p: &[&Banded]) -> Option<(bool, String, bo
     }
     let k = p[0].1.axis;
     let [lo, hi] = analysis.envelope;
-    let planned = super::quiddity_plan::hole_locations(analysis, &crate::model::Spec::default())
+    let planned = super::quiddity_plan::hole_locations(analysis, spec)
         .and_then(|l| l.level_origins[k].clone())
         .filter(|o| o.plane)
         .and_then(|o| [lo[k], hi[k]].iter().position(|e| (o.at - e).abs() < 1e-4));
@@ -991,14 +998,18 @@ fn profile_datum(analysis: &Analysis, p: &[&Banded]) -> Option<(bool, String, bo
     ))
 }
 
-/// The common inspection origin for axial locations on a whole turned part.
-pub(super) fn axial_datum(analysis: &Analysis) -> Option<(usize, f64)> {
-    crate::planning::memo(analysis, "inspection-datum", Vec::new(), || {
-        axial_datum_uncached(analysis)
+/// The common inspection origin for axial locations on a whole turned part, under *spec*'s
+/// process and stated origins (the plan's, [`profile_datum`]): keyed by them as quiddity's plan
+/// is ([`super::quiddity_plan::hole_locations`]).
+pub(super) fn axial_datum(analysis: &Analysis, spec: &crate::model::Spec) -> Option<(usize, f64)> {
+    // Invariant: the key's parts are plain data; serialising them performs no I/O.
+    let key = serde_json::to_vec(&(spec.process, &spec.origin)).unwrap();
+    crate::planning::memo(analysis, "inspection-datum", key, || {
+        axial_datum_uncached(analysis, spec)
     })
 }
 
-fn axial_datum_uncached(analysis: &Analysis) -> Option<(usize, f64)> {
+fn axial_datum_uncached(analysis: &Analysis, spec: &crate::model::Spec) -> Option<(usize, f64)> {
     let frame = super::QFrame(crate::bridge::holes::frame(analysis));
     let t = turned(analysis, &frame)?;
     let mut read: Vec<_> = analysis
@@ -1012,7 +1023,7 @@ fn axial_datum_uncached(analysis: &Analysis) -> Option<(usize, f64)> {
     if p.len() < 2 {
         return None;
     }
-    let (high, _, _) = profile_datum(analysis, &p)?;
+    let (high, _, _) = profile_datum(analysis, spec, &p)?;
     Some((t.axis, analysis.envelope[usize::from(high)][t.axis]))
 }
 

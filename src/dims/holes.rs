@@ -1501,7 +1501,7 @@ pub(super) fn origin_name(
     {
         return name.clone();
     }
-    if let Some((axis, end)) = super::turned::axial_datum(analysis)
+    if let Some((axis, end)) = super::turned::axial_datum(analysis, spec)
         && axis == k
         && near(end)
     {
@@ -1820,7 +1820,7 @@ fn planned_origin(analysis: &Analysis, spec: &crate::model::Spec, k: usize) -> O
     let o = planned.axis_origin(k)?;
     let datum_axis = super::pmi_policy::controls_origins(analysis)
         && super::pmi_policy::datum_axes(analysis, spec)[k];
-    let axial = super::turned::axial_datum(analysis).is_some_and(|(a, _)| a == k);
+    let axial = super::turned::axial_datum(analysis, spec).is_some_and(|(a, _)| a == k);
     (!o.datum && !datum_axis && !axial && !spec.origin.contains_key(AXES[k]))
         .then(|| Origin::planned(analysis, o, k))
 }

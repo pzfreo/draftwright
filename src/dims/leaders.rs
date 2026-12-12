@@ -3899,7 +3899,7 @@ fn refine_uncached(
         let mut elbows: Vec<P2> = shifts
             .map(|shift| [0, 1].map(|k| elbow[k] + f64::from(shift[k]) * STEP))
             .collect();
-        if super::turned::axial_datum(analysis).is_some_and(|(k, _)| k == 2) {
+        if super::turned::axial_datum(analysis, spec).is_some_and(|(k, _)| k == 2) {
             // A new inspection baseline can occupy the old diameter column. The opposite
             // silhouette is the same diameter; try its mirrored column under every existing
             // length, feature, arrowhead and text-clearance gate.

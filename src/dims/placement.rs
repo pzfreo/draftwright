@@ -80,7 +80,7 @@ impl Frame {
             at,
             s,
             centre,
-            inspection: super::turned::axial_datum(analysis),
+            inspection: super::inspection_datum(analysis),
             outline: [
                 at[0] - 0.5 * s * size[0],
                 at[1] - 0.5 * s * size[1],

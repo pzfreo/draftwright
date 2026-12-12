@@ -33,6 +33,7 @@ thread_local! {
     static AUTOMATIC_AUXILIARIES: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
     static NARROW_BLOCKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static PROCESS: std::cell::Cell<Option<crate::process::Process>> = const { std::cell::Cell::new(None) };
+    static ORIGIN: RefCell<BTreeMap<String, String>> = const { RefCell::new(BTreeMap::new()) };
     static ROW_FITS: RefCell<BTreeMap<String, [usize; 2]>> = const { RefCell::new(BTreeMap::new()) };
 }
 
@@ -90,21 +91,37 @@ pub(crate) fn narrowing() -> bool {
 /// cached per Analysis and built without a Spec ([`crate::dims`]), then plans with it, so a
 /// moulded Spec reaches quiddity's planner as its draft limit ([`crate::dims::quiddity_plan`]).
 /// Every planning memo is keyed by it. A Spec without a process plans with the file's or the
-/// material's, resolved from the Analysis itself.
+/// material's, resolved from the Analysis itself. The Spec's stated origins are held too, for
+/// readers with no Spec at hand that follow the plan's origins (a view's inspection end,
+/// [`crate::dims::inspection_datum`]), and key every planning memo when there are any.
 pub(crate) fn with_process<T>(spec: &crate::model::Spec, run: impl FnOnce() -> T) -> T {
-    struct Restore(Option<crate::process::Process>);
+    struct Restore(Option<crate::process::Process>, BTreeMap<String, String>);
     impl Drop for Restore {
         fn drop(&mut self) {
             PROCESS.set(self.0);
+            ORIGIN.set(std::mem::take(&mut self.1));
         }
     }
-    let _restore = Restore(PROCESS.replace(spec.process));
+    let _restore = Restore(
+        PROCESS.replace(spec.process),
+        ORIGIN.replace(spec.origin.clone()),
+    );
     run()
 }
 
 /// The process of the Spec being planned, if it states one ([`with_process`]).
 pub(crate) fn process() -> Option<crate::process::Process> {
     PROCESS.get()
+}
+
+/// The Spec being planned as far as quiddity's plan reads it: its process and stated origins
+/// ([`with_process`]); the default outside planning.
+pub(crate) fn planned_spec() -> crate::model::Spec {
+    crate::model::Spec {
+        process: process(),
+        origin: ORIGIN.with(|o| o.borrow().clone()),
+        ..crate::model::Spec::default()
+    }
 }
 
 pub(crate) fn automatic_auxiliaries() -> bool {
@@ -525,6 +542,14 @@ fn spaced(mut key: Vec<u8>, reference_matters: bool) -> Vec<u8> {
         key.extend_from_slice(b"\xffprocess");
         key.extend_from_slice(process.label().as_bytes());
     }
+    ORIGIN.with(|o| {
+        let o = o.borrow();
+        if !o.is_empty() {
+            key.extend_from_slice(b"\xfforigin");
+            // Invariant: a map of strings serialises to JSON without I/O.
+            key.extend_from_slice(&serde_json::to_vec(&*o).unwrap());
+        }
+    });
     key
 }
 
