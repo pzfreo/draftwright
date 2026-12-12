@@ -810,9 +810,18 @@ fn a_problems_fix_resolves_it() {
 /// conveys only through a chain (STC-09: f102's level is f104's plus the .375 between them) is
 /// not one of them: its own item is left out, `Covered { by }` that dimension, and the
 /// dimension's measurements all equal its value.
+/// A part, the dimension, its value, the item it covers and the measurements it no longer lists.
+type Case = (
+    &'static str,
+    &'static str,
+    f64,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
+
 #[test]
 fn a_requirement_conveyed_through_a_chain_is_covered_not_listed() {
-    let cases: [(&str, &str, f64, &str, &[(&str, &str)]); 5] = [
+    let cases: [Case; 5] = [
         (
             "nist_stc_09_asme1_ap242-e4.stp",
             "d:pmi:dimension.linear:f102,104/linear",
