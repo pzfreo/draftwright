@@ -696,6 +696,18 @@ fn raw_spans(a: &Analysis, w: &Want) -> Vec<Edge> {
     }]
 }
 
+/// Give a covered item's measurements to the dimension that covers it, but only those whose
+/// value that dimension states (#623). One it conveys only through a chain (f102's level is
+/// f104's plus 9.525) is not its measurement: the covered item, `Covered { by }`, records it.
+fn carry(carrier: &mut Want, claims: Vec<Measurement>) {
+    let value = carrier.value;
+    carrier.measurements.extend(
+        claims
+            .into_iter()
+            .filter(|m| (m.value - value).abs() <= crate::lint::redundancy::TOL),
+    );
+}
+
 pub(super) fn cover(
     a: &Analysis,
     kept: &mut Vec<Kept>,
@@ -878,7 +890,7 @@ fn cover_uncached(
                 },
                 state: State::Covered { by },
             });
-            kept[j].0.measurements.extend(claims);
+            carry(&mut kept[j].0, claims);
             gone.insert(i);
         }
     }
@@ -997,7 +1009,7 @@ fn cover_uncached(
                 .cloned()
                 .collect();
             if let Some(j) = kept.iter().position(|(w, ..)| w.id == owner) {
-                kept[j].0.measurements.extend(claims);
+                carry(&mut kept[j].0, claims);
             }
             gone.insert(i);
         } else if is_location

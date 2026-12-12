@@ -1,12 +1,15 @@
-//! Interim copies of quiddity code draftwright needs until quiddity 0.7.1, each marked with its
-//! quiddity issue; everything else comes from quiddity's public API. Copied from quiddity-rust
-//! v0.1.0 (Apache-2.0, Copyright Paul Fremantle), read on the part as placed:
-//! - face levels that keep a sloping face (more than 0.5 mm of height) as a level, until
-//!   quiddity#424 (quiddity 0.7.0's levels leave it out);
-//! - risers with the faces each was read from, replacing `features::levels::risers_with_faces`
-//!   until quiddity#423 makes it public;
-//! - the planar outer profile, replacing `features::outer_profile::planar_outer_profile` until
-//!   quiddity#423 makes it public;
+//! Interim copies of quiddity code that draftwright still uses, each marked with its quiddity
+//! issue; everything else comes from quiddity's public API. Draftwright builds on quiddity 0.7.2.
+//! quiddity 0.7.1 shipped both issues (#423 made the riser and outer-profile readers public;
+//! #424 added drafted face levels, off by default), but draftwright has not yet moved onto them.
+//! Copied from quiddity-rust v0.1.0 (Apache-2.0, Copyright Paul Fremantle), read on the part as
+//! placed:
+//! - face levels that keep a sloping face (more than 0.5 mm of height) as a level (quiddity#424;
+//!   quiddity's default levels leave it out);
+//! - risers with the faces each was read from, as `features::levels::risers_with_faces`
+//!   (quiddity#423);
+//! - the planar outer profile, as `features::outer_profile::planar_outer_profile`
+//!   (quiddity#423);
 //! - haecceity's drawn faces (`hlr::drawn_faces`), until haecceity makes it public (ask pending).
 use std::cmp::Ordering;
 
@@ -256,7 +259,7 @@ fn level_proposals(
 }
 
 /// `recognise_face_levels`' levels at the default band, each with the faces it was read from.
-// Kept until quiddity#424: quiddity 0.7.0's levels drop a sloping face.
+// Kept from before quiddity#424: quiddity's default levels drop a sloping face.
 pub(crate) fn face_levels_with_faces(
     part: &Part,
     min_area_frac: f64,
@@ -280,7 +283,7 @@ fn body_levels(part: &Part, scope: &Scope, tol: f64) -> Vec<FaceLevel> {
 }
 
 /// `recognise_risers` with its default options.
-// Kept until quiddity#423 makes `features::levels::risers_with_faces` public.
+// Kept from before quiddity#423 made `features::levels::risers_with_faces` public (0.7.1).
 pub(crate) fn recognise_risers(part: &Part) -> Vec<RiserEvidence> {
     let mut out: Vec<RiserEvidence> = scopes(part)
         .iter()
@@ -784,7 +787,8 @@ fn read_profile(part: &Part, face: usize) -> Option<(PlanarOuterProfile, Vec<usi
 
 /// One face's line/arc outer wire with its body's faces and each support's edge, or `None`
 /// where quiddity refuses it (not a native plane, another curve, no proved body, incoherent).
-// Kept until quiddity#423 makes `features::outer_profile::planar_outer_profile` public.
+// Kept from before quiddity#423 made `features::outer_profile::planar_outer_profile` public
+// (0.7.1).
 pub(crate) fn planar_outer_profile(part: &Part, face: usize) -> Option<PlanarOuterProfileEvidence> {
     let owner = common_valid_solid(part, &[face])?;
     // Exact ownership: equal geometry or touching bodies cannot join.

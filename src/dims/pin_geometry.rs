@@ -384,12 +384,23 @@ pub(crate) fn merged_as_planned(
         return;
     }
     let old = |id: &str| pins.annotations.get(id).is_some_and(|p| p.omit);
+    // The covered items, in those pins, of each dimension that covers one.
+    let mut covered: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for o in &plan.omitted {
+        if let crate::items::State::Covered { by } = &o.state
+            && old(&o.id)
+        {
+            covered.entry(by.clone()).or_default().push(o.id.clone());
+        }
+    }
     let merged = |d: &PlannedDimension| {
         pins.annotations.get(&d.id).is_some_and(|p| !p.omit)
-            && d.measurements
+            && (d
+                .measurements
                 .iter()
                 .skip(1)
                 .any(|m| pmi_policy::planned_location_role(&m.parameter))
+                || covered.contains_key(&d.id))
     };
     if !plan.dimensions.iter().any(merged) || !pins.annotations.keys().any(|id| old(id)) {
         return;
@@ -399,10 +410,35 @@ pub(crate) fn merged_as_planned(
         let _unpinned = crate::engine_pins::suspend();
         pmi_policy::wants(a, &spec).0
     };
-    for d in plan.dimensions.iter_mut() {
-        if !merged(d) {
-            continue;
-        }
+    let merges: Vec<(usize, Vec<Measurement>)> = plan
+        .dimensions
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| merged(d))
+        .map(|(i, d)| {
+            // A covered location re-planned from the frame states another value, so it was not
+            // given to its dimension (#623). Give it the planner's, when that is the label's.
+            let ids = covered.get(&d.id).map_or(&[][..], Vec::as_slice);
+            let gained = planned
+                .iter()
+                .filter(|w| ids.contains(&w.id))
+                .flat_map(|w| &w.measurements)
+                .filter(|m| {
+                    pmi_policy::planned_location_role(&m.parameter)
+                        && (m.value - d.value).abs() <= crate::lint::redundancy::TOL
+                        && !d
+                            .measurements
+                            .iter()
+                            .any(|n| n.feature == m.feature && n.parameter == m.parameter)
+                })
+                .cloned()
+                .collect();
+            (i, gained)
+        })
+        .collect();
+    for (i, gained) in merges {
+        let d = &mut plan.dimensions[i];
+        d.measurements.extend(gained);
         let own = d.id.clone();
         for m in d.measurements.iter_mut().skip(1) {
             if !pmi_policy::planned_location_role(&m.parameter) {

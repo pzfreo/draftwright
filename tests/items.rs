@@ -281,7 +281,84 @@ fn consistent(what: &str, plan: &Plan, a: &Analysis, spec: &Spec) -> usize {
             }
         }
     }
+    lists_only_what_it_states(what, plan);
     all.len()
+}
+
+/// The numbers a dimension's label states, as printed: not its count (`4×`) or tolerance
+/// (`±0.2`, `+0.1/-0.05`) terms. A `C` chamfer states its size and 45°, so two.
+fn stated_numbers(terms: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for t in terms {
+        let t = t.trim();
+        let t = match t.split_once('×') {
+            Some((n, rest)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => {
+                rest.trim()
+            }
+            _ => t,
+        };
+        if t.starts_with(['±', '+', '-'])
+            || t.split_once('/').is_some_and(|(a, b)| {
+                [a, b]
+                    .iter()
+                    .all(|x| x.trim_start_matches(['+', '-']).parse::<f64>().is_ok())
+            })
+        {
+            continue;
+        }
+        if t.strip_prefix('C')
+            .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit() || c == '.'))
+        {
+            out.extend([t.to_string(), "45°".to_string()]);
+            continue;
+        }
+        let mut number = String::new();
+        for c in t.chars().chain([' ']) {
+            if c.is_ascii_digit() || c == '.' && !number.contains('.') {
+                number.push(c);
+            } else {
+                if number.bytes().any(|b| b.is_ascii_digit()) {
+                    out.push(number.clone());
+                }
+                number.clear();
+            }
+        }
+    }
+    out
+}
+
+/// #623: a dimension whose label states one number lists only measurements equal to that
+/// number, as the label prints it (within half its last printed place). A requirement it
+/// conveys only through a chain is covered, not listed. A label that states several numbers
+/// (a hole callout's diameter and depth, a pocket's width × length × depth, a thread) is not
+/// checked here.
+fn lists_only_what_it_states(what: &str, plan: &Plan) {
+    for d in &plan.dimensions {
+        let [number] = &stated_numbers(&d.terms)[..] else {
+            continue;
+        };
+        let places = number.split_once('.').map_or(0, |(_, f)| f.len()) as i32;
+        let angle = d.terms.iter().any(|t| t.contains('°'));
+        let scale = if angle {
+            1.
+        } else {
+            plan.sheet.units.millimetres()
+        };
+        let stated = number.parse::<f64>().unwrap() * scale;
+        // Half the last printed place, and the 1e-6 the nominal formatter cleans values to.
+        let within = 0.5 * 10f64.powi(-places) * scale + 1e-6;
+        for m in &d.measurements {
+            assert!(
+                (m.value - stated).abs() <= within,
+                "{what}: {} ({}) lists {} {} = {}",
+                d.id,
+                d.terms.join(" "),
+                m.feature,
+                m.parameter,
+                m.value
+            );
+        }
+    }
 }
 
 /// Every plan item has a typed state and every problem subject is a live item ID, on the slice
@@ -728,4 +805,97 @@ fn a_problems_fix_resolves_it() {
         }
     }
     assert!(fixed.len() >= 7, "{fixed:?}");
+}
+
+/// #623: a PMI dimension lists only the measurements whose value it states. A requirement it
+/// conveys only through a chain (STC-09: f102's level is f104's plus the .375 between them) is
+/// not one of them: its own item is left out, `Covered { by }` that dimension, and the
+/// dimension's measurements all equal its value.
+/// A part, the dimension, its value, the item it covers and the measurements it no longer lists.
+type Case = (
+    &'static str,
+    &'static str,
+    f64,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
+
+#[test]
+fn a_requirement_conveyed_through_a_chain_is_covered_not_listed() {
+    let cases: [Case; 5] = [
+        (
+            "nist_stc_09_asme1_ap242-e4.stp",
+            "d:pmi:dimension.linear:f102,104/linear",
+            9.525,
+            "d:step_level/step_height.length.f102",
+            &[("step_level", "step_height.length.f102")],
+        ),
+        (
+            "nist_ftc_10_asme1_ap242-e2.stp",
+            "d:pmi:dimension.linear:f134,139,144,149,189/linear",
+            10.,
+            "d:step_level/step_height.length.f134",
+            &[("step_level", "step_height.length.f134")],
+        ),
+        (
+            "assembly_plate_pin.step",
+            "d:pmi:dimension.linear.basic:p0:f1,10/linear.basic",
+            45.,
+            "d:f:hole:f11/location.length.y",
+            &[
+                ("f:hole:f11", "location.length.y"),
+                ("f:hole:f16", "location.length.y"),
+                ("f:hole_pattern:f6", "location.length.y"),
+            ],
+        ),
+        (
+            "hw_assembly_plate_pin_intent.step",
+            "d:pmi:dimension.linear.basic:p0:f1,10/linear.basic",
+            45.,
+            "d:f:hole:f11/location.length.y",
+            &[
+                ("f:hole:f11", "location.length.y"),
+                ("f:hole:f16", "location.length.y"),
+                ("f:hole_pattern:f6", "location.length.y"),
+            ],
+        ),
+        // A size dimension: GRM-03's first step length (3) conveys the overall width (28.7)
+        // only through the chain of step lengths.
+        (
+            "GRM-03_thumbwheel_drive_screw_AP242_PMI.step",
+            "d:f:turned_step:f2/step.length",
+            3.,
+            "d:envelope/width.length",
+            &[("envelope", "width.length")],
+        ),
+    ];
+    support::parallel(&cases, |(file, by, value, covered, gone)| {
+        let plan = cache::default_plan(&ap242(file), true);
+        let d = plan.dimensions.iter().find(|d| d.id == *by).unwrap();
+        assert!((d.value - value).abs() < 1e-9, "{file}: {by} = {}", d.value);
+        for m in &d.measurements {
+            assert!(
+                (m.value - d.value).abs() <= 0.01,
+                "{file}: {by} ({}) lists {} {} = {}",
+                d.value,
+                m.feature,
+                m.parameter,
+                m.value
+            );
+        }
+        for (feature, parameter) in *gone {
+            assert!(
+                !d.measurements
+                    .iter()
+                    .any(|m| m.feature == *feature && m.parameter == *parameter),
+                "{file}: {by} still lists {feature} {parameter}"
+            );
+        }
+        let o = plan.omitted.iter().find(|o| o.id == *covered).unwrap();
+        assert_eq!(
+            o.state,
+            State::Covered { by: by.to_string() },
+            "{file}: {covered}"
+        );
+    });
 }

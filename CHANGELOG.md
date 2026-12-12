@@ -6,6 +6,20 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- A PMI dimension lists only the measurements whose value it states (#623). A requirement it
+  conveys only through a chain is no longer listed among its measurements; it stays recorded
+  once, as the omitted item `Covered { by }` that dimension, as before. Plan JSON changes on five
+  parts: NIST STC-09 (e4) `f102,104` (.375) no longer lists f102's step height (93.6625), NIST
+  FTC-10 (e2) `f134,…,189` (10) no longer lists f134's (65), GRM-03's first step length (3) no
+  longer lists the overall width (28.7), and the plate-and-pin fixture and its `hw_` twin's
+  `p0:f1,10` (45) no longer list three hole locations in y (30). Drawings are unchanged. On the
+  plate-and-pin parts, the 45's extension line through hole f12 is now reported
+  (`extension_through_feature`): it was always drawn there, and only the wrongly listed pattern
+  location hid it. The repo fixture `editor_pmi` changes the same way: its 45 (`f1,10`) no longer
+  lists three locations in y (30) and its 20 (`f0,10`) two in x (50), and the 45's extension line
+  through holes f11 and f13 is now reported, so its expected `extension_through_feature` count
+  moves from 0 to 2.
+
 - Built on quiddity and haecceity 0.7.2 (`=0.7.2`; was 0.7.1). Following its measurement
   changes:
   - B-spline edges are sampled within tolerance (quiddity#594): on NIST FTC-10 (AP242 e2) one
