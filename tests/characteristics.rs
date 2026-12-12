@@ -203,7 +203,10 @@ fn numbered_pmi_round_trips_to_items_and_clear_rings() {
         let (paper, scale, crossings, extensions) = match name {
             // accepted regression, pzfreo/draftwright#452 (Paul 2026-11-13); restore when fixed
             // 2026-11-14: the smaller-paper reference keeps full scale on A4.
-            "tests/fixtures/parts/editor_pmi.step" => ("A4", "1:1", 0, 0),
+            // #623: 2 extension_through_feature (was 0). The 45's second extension line crosses
+            // holes f11 and f13; it always did (the ink is unchanged). Main hid it only because
+            // the 45 wrongly listed three hole locations at 30, conveyed through a chain.
+            "tests/fixtures/parts/editor_pmi.step" => ("A4", "1:1", 0, 2),
             "tests/fixtures/pmi/step/GRM-03_thumbwheel_drive_screw_AP242_PMI.step.gz" => {
                 // #469: an intentionally uncited datum must not halve the scale.
                 ("A4", "5:1", 0, 0)
