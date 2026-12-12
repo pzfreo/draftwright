@@ -345,7 +345,8 @@ fn lists_only_what_it_states(what: &str, plan: &Plan) {
             plan.sheet.units.millimetres()
         };
         let stated = number.parse::<f64>().unwrap() * scale;
-        let within = 0.5 * 10f64.powi(-places) * scale + 1e-9;
+        // Half the last printed place, and the 1e-6 the nominal formatter cleans values to.
+        let within = 0.5 * 10f64.powi(-places) * scale + 1e-6;
         for m in &d.measurements {
             assert!(
                 (m.value - stated).abs() <= within,
