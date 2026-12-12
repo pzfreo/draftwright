@@ -6,6 +6,22 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- Built on quiddity and haecceity 0.7.2 (`=0.7.2`; was 0.7.1). Following its measurement
+  changes:
+  - B-spline edges are sampled within tolerance (quiddity#594): on NIST FTC-10 (AP242 e2) one
+    visible-line fragment at a fillet's tangent edge ends 0.02 mm sooner on the sheet. No other
+    drawing of the public corpus or the PMI, spring and knurl fixtures changes.
+  - A face haecceity cannot measure on its own side is refused (quiddity#591), and the
+    dimensioning planner then refuses the part (`unmeasured-face`): its locations keep
+    draftwright's own values, as for any part the planner refuses. On corpus
+    inventory_refusal 13975 the drawing is unchanged; its three `nominal_rounded` findings go
+    (the planner's unrounded values are no longer used) and the refused face 3 leaves the
+    cut that `shape_not_recognised` reports (faces 0, 1).
+  - Step-level fingerprint axes are now their true directions (quiddity#564). A Spec saved with
+    0.7.1 fingerprints still matches its faces on another copy of the part, because
+    correspondence does not compare step-level axes across quiddity versions; an Analysis saved
+    by 0.7.1 is refused by `plan` (analyse again), as for any other quiddity.
+
 - Step heights and shoulders are measured from quiddity's dimensioning planner's origins, with
   its values (#578, the fifth step of its adoption). Requirement IDs and views are unchanged; a
   basis changes its wording only where its origin changes. What changes on drawings:
