@@ -1155,7 +1155,7 @@ mod tests {
     fn a_turned_parts_axial_levels_follow_the_planned_end() {
         let Some(corpus) = corpus() else { return };
         let (_, a) = crate::model::analyse_native(&corpus.join("gramel/string_post.step")).unwrap();
-        let (k, end) = super::super::turned::axial_datum(&a).unwrap();
+        let (k, end) = super::super::turned::axial_datum(&a, &Spec::default()).unwrap();
         assert_eq!(k, 2);
         let planned = hole_locations(&a, &Spec::default()).unwrap();
         let o = planned.level_origins[2].as_ref().unwrap();
@@ -1184,6 +1184,77 @@ mod tests {
             .find(|w| w.id == "d:f:turned_step:f9/step.length")
             .expect("the head band's own length");
         assert_eq!(head.terms, ["1"]);
+    }
+
+    /// A Spec origin at a turned part's other end moves the plan's level origin there, and the
+    /// profile's datum end and baseline rungs follow it, as the holes' axial locations do (#625):
+    /// gramel's string post under `origin/z: max` is measured from its high end (draftwright
+    /// kept the default plan's low end for the rungs, 7.2 and 6.5, while its hole was located
+    /// from the high end). Each Spec gets its own datum on one Analysis in one planning session.
+    #[test]
+    fn a_spec_origin_moves_a_turned_profiles_datum_end_with_the_holes() {
+        let Some(corpus) = corpus() else { return };
+        let (_, a) = crate::model::analyse_native(&corpus.join("gramel/string_post.step")).unwrap();
+        let [lo, hi] = a.envelope;
+        let spec: Spec =
+            serde_json::from_value(serde_json::json!({"origin": {"z": "max"}})).unwrap();
+        crate::planning::with(&a, || {
+            let planned = hole_locations(&a, &spec).unwrap();
+            let o = planned.level_origins[2].as_ref().unwrap();
+            assert!(o.plane && (o.at - hi[2]).abs() < 1e-6, "{o:?}");
+            // The memo keeps each Spec's datum: the default's low end, the Spec's high end,
+            // asked again once both are held.
+            for _ in 0..2 {
+                let (k, end) = super::super::turned::axial_datum(&a, &Spec::default()).unwrap();
+                assert!(k == 2 && (end - lo[2]).abs() < 1e-9, "default: {end}");
+                let (k, end) = super::super::turned::axial_datum(&a, &spec).unwrap();
+                assert!(k == 2 && (end - hi[2]).abs() < 1e-9, "origin/z max: {end}");
+            }
+            let (wants, ..) = super::super::pmi_policy::wants(&a, &spec);
+            let mut rungs: Vec<(&str, f64)> = wants
+                .iter()
+                .filter(|w| {
+                    w.id.starts_with("d:f:turned_step:")
+                        && w.basis.contains("the profile's baseline")
+                })
+                .filter_map(|w| match w.shape {
+                    crate::dims::Shape::Linear {
+                        a: p,
+                        b: q,
+                        axis: 2,
+                        ..
+                    } => {
+                        assert!(
+                            [p[2], q[2]].iter().any(|e| (e - hi[2]).abs() < 1e-9),
+                            "{}: {} to {}",
+                            w.id,
+                            p[2],
+                            q[2]
+                        );
+                        assert!(w.basis.contains("the high flat end"), "{}", w.basis);
+                        Some((w.terms[0].as_str(), w.value))
+                    }
+                    _ => None,
+                })
+                .collect();
+            rungs.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let terms: Vec<&str> = rungs.iter().map(|r| r.0).collect();
+            assert_eq!(terms, ["1", "6.5", "7.6"]);
+            let overall = wants
+                .iter()
+                .find(|w| w.id == "d:envelope/height.length")
+                .unwrap();
+            assert!(
+                overall.basis.contains("baseline from the high flat end"),
+                "{}",
+                overall.basis
+            );
+            let holes = located(&wants, 2);
+            assert!(!holes.is_empty());
+            for (id, from, _) in holes {
+                assert!((from - hi[2]).abs() < 1e-9, "{id}: from {from}");
+            }
+        });
     }
 
     /// A pattern the plan locates through a member other than its first, or conveys by a

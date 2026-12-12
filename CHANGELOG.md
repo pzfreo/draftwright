@@ -12,6 +12,13 @@ All notable changes to draftwright are recorded here, in the style of
   the planner checked. Drawings and dimension values are unchanged. In the public corpus it is
   raised on REFUSED_PARTS.
 
+- A turned profile's datum end follows the Spec's stated origin and process, as the holes' axial
+  locations already did (#625): it was read from quiddity's plan under the default Spec. Under
+  `origin/z: max`, gramel's string post's baseline now runs from its high end, where its hole is
+  located from (1, 6.5 and 7.6, the overall 14.8 its last rung; its first rung was 7.2 from the
+  low end); GRM-05's under `origin/z: max` and GRM-03's under `origin/x: max` move to their high
+  ends the same way. Drawings and plans under the default Spec are unchanged.
+
 - A PMI dimension lists only the measurements whose value it states (#623). A requirement it
   conveys only through a chain is no longer listed among its measurements; it stays recorded
   once, as the omitted item `Covered { by }` that dimension, as before. Plan JSON changes on five
