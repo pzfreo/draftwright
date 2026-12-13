@@ -9940,10 +9940,12 @@ fn plan_with_presentation(
             });
         }
     }
-    if !notes
-        .iter()
-        .any(|n| n.placed.is_some() && radius_notes.iter().any(|(r, _)| r.id == n.id))
-    {
+    // A placed depth note keeps the block, so the tables still keep clear of it (#618).
+    if !notes.iter().any(|n| {
+        n.placed.is_some()
+            && (radius_notes.iter().any(|(r, _)| r.id == n.id)
+                || depth_notes.iter().any(|d| d.id == n.id))
+    }) {
         if authored.is_empty() {
             notes_block = None;
         } else {
