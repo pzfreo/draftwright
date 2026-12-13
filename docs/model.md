@@ -156,7 +156,10 @@ edited.
   made from a saved Analysis needs no STEP file. `producer` names the quiddity that built it and
   `recognition` is a SHA-256 of the fingerprints of the recognition it was built from;
   `plan` refuses an Analysis whose input another quiddity built or whose fingerprints are not the
-  ones it was built from (analyse again). Spec corrections change features, not fingerprints, so
+  ones it was built from (analyse again). Where quiddity refused to build the input (`refused`
+  gives its reason, such as `dimensioning frame: unmeasured-face`), the part is planned on
+  draftwright's own values and `plan` reports `dimension_plan_refused` (info) with that reason
+  (#628). Spec corrections change features, not fingerprints, so
   the input stays; the planner sees quiddity's own recognition, not the corrections. `holes`
   keys each hole feature as recognised beside it (a SHA-256 of its JSON): a hole a correction or
   an edit has changed since keeps its own sizes, and the others take the plan's. When the plan

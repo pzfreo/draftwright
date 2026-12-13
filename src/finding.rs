@@ -188,6 +188,7 @@ catalogue! {
     dimension_line_crossing => Readability, Tidy, Code, "Dimension lines cross each other.";
     dimension_line_shared => Readability, Tidy, Code, "Dimension strokes share a line and are harder to distinguish.";
     dimension_not_authored => Incomplete, Requirement, Code, "Authored-only dimensioning leaves this required dimension absent.";
+    dimension_plan_refused => Advisory, Information, Code, "quiddity's dimensioning planner refused the part; draftwright's own dimension values are used.";
     dimension_scheme_invalid => Decision, FixBeforePrinting, Code, "The authored dimension scheme needs a valid user definition.";
     dimension_text_stray => Readability, FixBeforePrinting, Code, "Dimension text is displaced from its own span.";
     dimension_view_not_shown => Incomplete, Requirement, Code, "The dimension requires a view that is not drawn.";

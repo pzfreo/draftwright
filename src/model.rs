@@ -7571,6 +7571,27 @@ fn plan_with_presentation(
             ..Default::default()
         });
     }
+    // quiddity refused to build the dimensioning planner's input (#628): the part is planned
+    // on draftwright's own values, which the planner has not checked; its reason as given.
+    if let Some(why) = analysis
+        .planner_input
+        .as_ref()
+        .filter(|p| p.input.is_none())
+        .and_then(|p| p.refused.as_ref())
+    {
+        problems.push(Problem {
+            id: "p:dimension_plan_refused:part".into(),
+            code: "dimension_plan_refused".into(),
+            severity: "info".into(),
+            message: format!(
+                "quiddity's dimensioning planner refused {} ({why}), so its dimensions use draftwright's own values, which the planner has not checked.",
+                analysis.binding.part
+            ),
+            subjects: Vec::new(),
+            refs: Vec::new(),
+            ..Default::default()
+        });
+    }
     // Bodies on top of another (#212): dropped when the part they copy was drawn alone in
     // their place; otherwise drawn with it, so each of their features is counted again.
     if !analysis.coincident.is_empty() {
