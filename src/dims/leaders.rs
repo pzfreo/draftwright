@@ -8391,6 +8391,80 @@ pub(super) fn settled_routes(
 
 #[cfg(test)]
 mod tests {
+    /// #620's C2 (`place_with_obstacles_uncached`): a toleranced callout label the search left
+    /// within [`super::LABEL_CLEAR`] of a linear dimension's strokes moves to a clear site, but a
+    /// datum feature's callout keeps the search's site. On NIST CTC-01, datum hole f75's
+    /// `⌀35 +0.2/0 THRU` stays on the y location stack; on NIST STC-06, f34's
+    /// `2× ⌀6.35 ±0.2032 ↧ 12.7`, no datum feature's, is clear of every linear dimension (the
+    /// search alone leaves it on f41's grid pitch).
+    #[test]
+    fn c2_moves_a_toleranced_callout_off_a_linear_stack_but_keeps_a_datum_features() {
+        // The callout *id* on *file*'s default plan: whether it is a datum feature's, and the
+        // linear dimensions in its view within LABEL_CLEAR of its label.
+        let read = |file: &str, id: &str| -> (bool, Vec<String>) {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/pmi/step")
+                .join(file);
+            let (_, a) = crate::model::analyse_native(&path).unwrap();
+            let plan = crate::model::plan(&a, &crate::model::Spec::default()).unwrap();
+            let datum_faces: std::collections::BTreeSet<usize> = match &a.pmi {
+                Some(crate::pmi::Reading::Read(r)) => r
+                    .records
+                    .iter()
+                    .filter(|r| r.category == crate::pmi::Category::Datum)
+                    .flat_map(|r| r.faces.iter().copied())
+                    .collect(),
+                _ => Default::default(),
+            };
+            let d = plan.dimensions.iter().find(|d| d.id == id).unwrap();
+            assert!(
+                d.terms
+                    .iter()
+                    .any(|t| super::super::tolerance::is_deviation_term(t)),
+                "{id}: {:?}",
+                d.terms
+            );
+            let datum = d.measurements.iter().any(|m| {
+                a.features
+                    .iter()
+                    .find(|f| f.id == m.feature)
+                    .is_some_and(|f| f.faces.iter().any(|x| datum_faces.contains(x)))
+            });
+            let b = d.placed.as_ref().unwrap().label_box;
+            let c = super::LABEL_CLEAR;
+            let padded = [b[0] - c, b[1] - c, b[2] + c, b[3] + c];
+            let near = plan
+                .dimensions
+                .iter()
+                .filter(|o| o.kind == "linear" && o.view == d.view)
+                .filter(|o| {
+                    o.placed.as_ref().is_some_and(|q| {
+                        super::dimension_strokes(q)
+                            .iter()
+                            .any(|&s| super::super::placement::crosses(s, padded))
+                    })
+                })
+                .map(|o| o.id.clone())
+                .collect();
+            (datum, near)
+        };
+        let (datum, near) = read(
+            "nist_ctc_01_asme1_ap242-e1.stp.gz",
+            "d:f:hole:f75/bore.diameter",
+        );
+        assert!(datum);
+        assert!(
+            near.contains(&"d:f:hole_pattern:f0/location.length.y".to_string()),
+            "the datum callout left the search's site: {near:?}"
+        );
+        let (datum, near) = read(
+            "nist_stc_06_asme1_ap242-e3.stp.gz",
+            "d:f:hole:f34/bore.diameter",
+        );
+        assert!(!datum);
+        assert!(near.is_empty(), "the callout stays on the stack: {near:?}");
+    }
+
     #[test]
     fn indexed_witness_contacts_match_full_crossing_and_parallel_scan() {
         use super::{SegmentIndex, lines_meet};
