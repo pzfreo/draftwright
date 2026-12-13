@@ -2744,7 +2744,8 @@ fn entry_cell(
         },
     );
     let inward = from.is_some_and(|(_, inward)| inward);
-    let (value, sense) = entry_text(dot(at) - back, dot(direction) > 0.0, inward);
+    let (value, sense) =
+        crate::lint::coverage::entry_text(dot(at) - back, dot(direction) > 0.0, inward);
     format!("{} / {sense}", schedule_number(value, units))
 }
 
@@ -2773,7 +2774,8 @@ fn schedule_widths(cells: &[Vec<String>]) -> Vec<f64> {
 /// which way they count: the table's origin *origin* there, the origin the plan's locations
 /// along that axis use, and whether it is the face toward the reader. From that face the
 /// entries are depths, positive into the part (Paul, #618), and the column reads `Z IN`;
-/// otherwise they count toward the reader (`Z OUT`). None where the origin is the part's
+/// otherwise they count toward the reader (`Z OUT`); [`crate::lint::coverage::entry_text`]
+/// signs them. None where the origin is the part's
 /// rearmost face, the view's own minimum, from which the cells measured before; the drawing's
 /// entry claims carry any other station and its sense for lint. The one rule for the sign.
 pub(crate) fn entry_station(
@@ -2791,21 +2793,6 @@ pub(crate) fn entry_station(
     Some(origin[k])
         .filter(|at| (at - rearmost).abs() > 1e-6)
         .map(|at| (at, (at - reader).abs() <= 1e-6))
-}
-
-/// An entry cell's text: the entry plane's distance *along* the view's out-of-page direction
-/// from its station and the drilling sense, both counted inward (into the page) when
-/// *inward* ([`entry_station`]).
-pub(crate) fn entry_text(along: f64, toward_reader: bool, inward: bool) -> (f64, &'static str) {
-    let value = if inward { -along } else { along };
-    (
-        value,
-        if toward_reader != inward {
-            "+Z"
-        } else {
-            "−Z"
-        },
-    )
 }
 
 /// The point a hole table measures from, by the part's axis: the origin the plan's hole

@@ -782,6 +782,23 @@ pub fn centre_marks(analysis: &Analysis, marks: &[Mark]) -> Vec<LintIssue> {
     .collect()
 }
 
+/// A hole-table entry cell's number and drilling sense: the entry plane's distance *along* the
+/// view's out-of-page direction from the table's entry station, and whether the hole drills
+/// *toward_reader*, both counted into the page when *inward*: from the face toward the reader
+/// the entries are depths, positive into the part, and `+Z` drills into it (Paul, #618). The
+/// table prints by this rule and lint checks by it.
+pub(crate) fn entry_text(along: f64, toward_reader: bool, inward: bool) -> (f64, &'static str) {
+    let value = if inward { -along } else { along };
+    (
+        value,
+        if toward_reader != inward {
+            "+Z"
+        } else {
+            "−Z"
+        },
+    )
+}
+
 /// A scheduled opening must identify its axial entry plane and drilling direction.
 pub fn schedule_entries(analysis: &Analysis, marks: &[Mark]) -> Vec<LintIssue> {
     let mut issues = Vec::new();
@@ -860,13 +877,11 @@ pub fn schedule_entries(analysis: &Analysis, marks: &[Mark]) -> Vec<LintIssue> {
                         && along(std::array::from_fn(|k| mouth[k] - h.at[k])) > 1e-3
                 });
                 // Depths into the part from the face toward the reader count inward, by the
-                // table's own rule ([`crate::hole_table::entry_text`]).
+                // one rule the table prints them by ([`entry_text`]).
                 let inward = from.is_some_and(|(_, inward)| inward);
                 let (want, want_dir) = match seat {
-                    Some((mouth, axis)) => {
-                        crate::hole_table::entry_text(dot(mouth) - back, dot(axis) > 0.0, inward)
-                    }
-                    None => crate::hole_table::entry_text(
+                    Some((mouth, axis)) => entry_text(dot(mouth) - back, dot(axis) > 0.0, inward),
+                    None => entry_text(
                         dot(h.at) - dot(h.direction) * h.opening_offset() - back,
                         dot(h.direction) > 0.0,
                         inward,
