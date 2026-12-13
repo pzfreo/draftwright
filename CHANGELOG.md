@@ -6,6 +6,8 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- A reference rung keeps its brackets when the plan measures from a stated origin (#635). On a three-band turned part under Spec origin `z: max` (repo fixture `turned_three.step`: ø30 × 40, ø22 × 20, ø16 × 30), the origin pass restated the ø22 band's last rung `(50)` as `50`, so 40, 50 and the overall 90 were all drawn and the band was reported `feature_located_twice`; it now reads 90, 30, (50), 40. GRM-05 under `origin/z: max` and GRM-03 under `origin/x: max` change the same way (their last rungs become (18) and (23), and their `feature_located_twice` is gone). No drawing or plan changes under the default Spec.
+
 - A reference dimension no longer determines an interval (#630). On a two-band turned part whose plan measures from the other end (repo fixture `turned.step` under Spec origin `z: max`), the ø30 band's `40` was omitted as conveyed by the overall length through the ø16 band's `(30)`, which is only a reference; it is now drawn (70, (30), 40). No corpus drawing or plan changes. Tests for #620's moved two-band rule and C2's datum-callout exclusion.
 
 - A part quiddity's dimensioning planner refuses is reported (#628): the plan and render output

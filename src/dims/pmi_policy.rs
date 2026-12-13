@@ -531,13 +531,8 @@ pub(super) fn origins(a: &Analysis, s: &Spec, wants: &mut [Want]) -> Vec<Problem
         {
             // These candidates are always oriented from the original origin to the feature.
             p[*k] = *v;
-            w.value = (q[*k] - v).abs();
-            w.terms = vec![fmt(w.value)];
-            for m in &mut w.measurements {
-                if location_role(&m.parameter) {
-                    m.value = w.value;
-                }
-            }
+            let value = (q[*k] - v).abs();
+            restate(w, value, fmt);
             w.basis += &format!("; measured from {name}");
             if w.value < 1e-9 {
                 problems.push(Problem{id:format!("p:location_on_datum:{}",w.id),code:"location_on_datum".into(),severity:"info".into(),
