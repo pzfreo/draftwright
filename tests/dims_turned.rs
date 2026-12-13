@@ -1083,11 +1083,10 @@ fn a_moved_two_band_profile_keeps_its_own_end_band_and_makes_the_datum_band_refe
 /// the 40. The ø16 band's 30 is the first rung and the 90 is stated once. The ø22 band's own 20 is
 /// the one chain member left unstated (90 less 40 and 30), so every shoulder is located once.
 ///
-/// Today the origin pass (`pmi_policy::origins`) restates the rung from the selected origin and
-/// drops its brackets, so 40, 50 and 90 are all drawn and the ø22 band is reported
+/// #635: the origin pass (`pmi_policy::origins`) restated the rung from the selected origin and
+/// dropped its brackets, so 40, 50 and 90 were all drawn and the ø22 band was reported
 /// `feature_located_twice`.
 #[test]
-#[ignore = "three-band: pmi_policy::origins drops the (50) rung's reference brackets"]
 fn a_moved_three_band_profile_keeps_its_own_end_band_and_makes_the_last_rung_reference() {
     let (_, a) = model::analyse_native(&fixture("parts/turned_three.step")).unwrap();
     let spec: Spec = serde_json::from_value(json!({"origin": {"z": "max"}})).unwrap();
