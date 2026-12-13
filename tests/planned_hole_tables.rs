@@ -1167,6 +1167,155 @@ fn a_depth_table_names_its_face_in_a_general_note(name: &str) {
     }
 }
 
+// A depth note is numbered as the block's other general notes are (#618): its printed number is
+// its own, the numbers run 1, 2, … without a gap, and the shallow-relief note, which prints no
+// number, stays last (as after a radius note on NIST CTC-03). NIST FTC-09 has only the relief
+// note besides its depth note; cadgenbench 202 has a radius note before its depth note.
+part_cases!(a_depth_note_is_numbered_with_the_other_general_notes;
+    nist_ftc_09_asme1_rd => "nist/nist_ftc_09_asme1_rd.stp",
+    cgb202 => "cadgenbench_inputs/cgb202.step.gz",
+);
+fn a_depth_note_is_numbered_with_the_other_general_notes(file: &str) {
+    let Some(corpus) = corpus::dir() else { return };
+    let (_, analysis) = cache::native(&Path::new(&corpus).join(file));
+    let p = cache::default_plan(&analysis, true);
+    let placed: Vec<_> = p.notes.iter().filter(|n| n.placed.is_some()).collect();
+    let depth = placed
+        .iter()
+        .position(|n| n.text == "FRONT HOLES Z: DEPTH FROM FRONT FACE")
+        .unwrap_or_else(|| panic!("{file}: {placed:?}"));
+    // Each numbered note prints its own number, in order from 1.
+    let numbered: Vec<_> = placed
+        .iter()
+        .filter(|n| n.rows[0].starts_with(&format!("{}  ", n.number)))
+        .collect();
+    assert_eq!(
+        numbered.iter().map(|n| n.number).collect::<Vec<_>>(),
+        (1..=numbered.len()).collect::<Vec<_>>(),
+        "{file}: {placed:?}"
+    );
+    assert_eq!(
+        placed[depth].rows[0],
+        format!(
+            "{}  FRONT HOLES Z: DEPTH FROM FRONT FACE",
+            placed[depth].number
+        ),
+        "{file}"
+    );
+    // The only unnumbered note is the shallow-relief note, last.
+    for (i, n) in placed.iter().enumerate() {
+        if !numbered.iter().any(|m| m.id == n.id) {
+            assert_eq!(n.text, "SHALLOW RELIEF PROFILES PER MODEL", "{file}");
+            assert_eq!(i, placed.len() - 1, "{file}: {placed:?}");
+        }
+    }
+    if file.contains("ftc_09") {
+        assert_eq!(placed[depth].number, 1, "{file}");
+        assert_eq!(placed.len(), 2, "{file}: {placed:?}");
+    } else {
+        assert!(
+            placed[0].text.starts_with("ALL UNSPECIFIED RADII"),
+            "{file}"
+        );
+        assert_eq!(placed[depth].number, 2, "{file}");
+    }
+}
+
+// The table comes first and its depth note only where it fits (#618). editor_pmi's plan-view
+// schedule counts its entries in from datum A, the face toward the reader, on A2 at 2:1. On A3
+// at 2:1 the note leaves the table no place, so the table is printed `Z OUT`, signed from the
+// same station, with no depth note: each entry is the A2 depth negated, drilling the other
+// way, and lint accepts it.
+#[test]
+fn a_depth_table_whose_note_has_no_place_reads_z_out_without_it() {
+    let font = Font::new(
+        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts/IBMPlexMono-Regular.ttf"))
+            .unwrap(),
+    )
+    .unwrap();
+    let (part, analysis) = cache::native(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/parts/editor_pmi.step"),
+    );
+    let on = |size: &str| {
+        let spec = model::edit(
+            &Spec::default(),
+            &serde_json::json!([
+                {"op":"set","path":"hole_table","value":"always"},
+                {"op":"set","path":"sheet/balloons","value":"all"},
+                {"op":"set","path":"sheet/size","value":size},
+                {"op":"set","path":"sheet/scale","value":"2:1"},
+            ]),
+        )
+        .unwrap();
+        model::plan_recovered(&analysis, &spec).unwrap()
+    };
+    let schedule = |p: &Plan| {
+        p.hole_tables
+            .iter()
+            .find(|t| t.id == "hole_schedule_plan")
+            .cloned()
+            .unwrap_or_else(|| panic!("{} {}: no plan schedule", p.sheet.size, p.sheet.scale))
+    };
+    let depth_notes = |p: &Plan| {
+        p.notes
+            .iter()
+            .filter(|n| n.text.contains(" HOLES Z: DEPTH FROM "))
+            .count()
+    };
+    let roomy = on("A2");
+    let depths = schedule(&roomy);
+    assert_eq!(depths.blocks[0].rows[1][4], "Z IN / DIR");
+    assert_eq!(depth_notes(&roomy), 1);
+    let tight = on("A3");
+    assert_eq!((&*tight.sheet.size, &*tight.sheet.scale), ("A3", "2:1"));
+    assert!(
+        !tight
+            .problems
+            .iter()
+            .any(|p| p.code == "hole_table_unavailable"),
+        "{:?}",
+        tight.problems
+    );
+    let signed = schedule(&tight);
+    assert!(signed.blocks.iter().all(|b| b.placed.is_some()));
+    assert_eq!(signed.blocks[0].rows[1][4], "Z OUT / DIR");
+    assert!(
+        !signed.basis.contains("entry Z is depth"),
+        "{}",
+        signed.basis
+    );
+    assert_eq!(depth_notes(&tight), 0);
+    let number = |cell: &str| -> f64 {
+        cell.split(" / ")
+            .next()
+            .unwrap()
+            .replace('−', "-")
+            .parse()
+            .unwrap()
+    };
+    let flip = |cell: &str| {
+        if cell.ends_with("+Z") { "−Z" } else { "+Z" }
+    };
+    assert_eq!(signed.rows.len(), depths.rows.len());
+    for r in &signed.rows {
+        let d = depths.rows.iter().find(|d| d.feature == r.feature).unwrap();
+        assert!(
+            (number(&r.cells[4]) + number(&d.cells[4])).abs() < 1e-9,
+            "{}: {} vs {}",
+            r.feature,
+            r.cells[4],
+            d.cells[4]
+        );
+        assert!(r.cells[4].ends_with(flip(&d.cells[4])), "{}", r.feature);
+    }
+    let drawing = model::render(&part, &analysis, &tight, &font).unwrap();
+    assert!(
+        !draftwright::lint::lint(&analysis, &drawing)
+            .iter()
+            .any(|i| i.code == "hole_table_entry_invalid")
+    );
+}
+
 // The entry column is in the view's frame (X right, Y up, Z out of the page, or into it as a
 // depth from the face toward the reader, #618), as X and Y are: a side or front view never
 // states a part-frame axis there, and lint rejects one.

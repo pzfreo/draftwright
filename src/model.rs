@@ -6229,7 +6229,34 @@ fn install_schedules(
     }
 }
 
+/// Installs *selection* ([`install_selection_forms`]). A depth schedule's note names the face
+/// its entries count from (#618), and the table comes first: where the schedules or a depth
+/// note find no place, they are installed `Z OUT`, signed from the same station, with no note
+/// ([`crate::hole_table::Selection::without_depths`]), and the depths only where that fails too.
 fn install_selection(
+    analysis: &Analysis,
+    selection: &crate::hole_table::Selection,
+    plan: &impl Fn(&crate::hole_table::Selection) -> Result<Plan, Invalid>,
+) -> Result<Option<Plan>, Invalid> {
+    let installed = install_selection_forms(analysis, selection, plan)?;
+    let Some(signed) = selection.without_depths() else {
+        return Ok(installed);
+    };
+    let noted = |p: &Plan| {
+        p.hole_tables
+            .iter()
+            .chain(&p.hole_table)
+            .filter(|t| crate::hole_table::depths(t))
+            .filter_map(crate::hole_table::depth_note)
+            .all(|d| p.notes.iter().any(|n| n.id == d.id && n.placed.is_some()))
+    };
+    if installed.as_ref().is_some_and(noted) {
+        return Ok(installed);
+    }
+    Ok(install_selection_forms(analysis, &signed, plan)?.or(installed))
+}
+
+fn install_selection_forms(
     analysis: &Analysis,
     selection: &crate::hole_table::Selection,
     plan: &impl Fn(&crate::hole_table::Selection) -> Result<Plan, Invalid>,
@@ -9022,6 +9049,15 @@ fn plan_with_presentation(
             &radius_notes,
             &inactive,
             presentation.map(|p| (p.reserve_origins, p.reserve_radii, p.columns)),
+            // A depth schedule's note is planned with the candidate (#618); its `Z OUT` fallback
+            // has none.
+            presentation.map(|p| {
+                p.tables
+                    .iter()
+                    .filter_map(crate::hole_table::depth_note)
+                    .map(|n| n.text)
+                    .collect::<Vec<_>>()
+            }),
         ))
         // Invariant: Document fields and map keys have JSON representations; serialization performs no external I/O.
         .expect("resolved candidate inputs serialize")
@@ -9816,13 +9852,18 @@ fn plan_with_presentation(
         automatic.retain(|n| n.id == crate::dims::blends::RELIEF_NOTE);
     }
     // A schedule whose entries are depths from the face toward the reader names that face in a
-    // general note after the others (#618).
+    // general note after the others (#618), but before the shallow-relief note: that prints no
+    // number, so it stays last, as it does after a radius note, and the numbers run 1, 2, ….
     let depth_notes: Vec<_> = presentation
         .into_iter()
         .flat_map(|p| &p.tables)
         .filter_map(crate::hole_table::depth_note)
         .collect();
-    automatic.extend(depth_notes.iter().cloned());
+    let at = automatic
+        .iter()
+        .position(|n| n.id == crate::dims::blends::RELIEF_NOTE)
+        .unwrap_or(automatic.len());
+    automatic.splice(at..at, depth_notes.iter().cloned());
     let (extra, block, mut more) = crate::notes::plan_radii(
         &automatic,
         analysis,
@@ -13852,13 +13893,13 @@ fn render_annotations_with_cuts(
                                                 .map(|d| format!("{d:.6}"))
                                                 .collect::<Vec<_>>()
                                                 .join(",");
-                                            if let Some((at, inward)) = t.origin.and_then(|o| {
-                                                crate::hole_table::entry_station(
+                                            if let Some((at, inward)) =
+                                                crate::hole_table::entry_claim(
                                                     analysis,
-                                                    o,
+                                                    t,
                                                     v.direction,
                                                 )
-                                            }) {
+                                            {
                                                 s += &format!(
                                                     "@{}{at:.9}",
                                                     if inward { "in:" } else { "" }

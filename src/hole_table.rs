@@ -2520,8 +2520,42 @@ pub(crate) struct Selection {
     pub pmi_replaced: bool,
     dimensions: Vec<PlannedDimension>,
     aliases: Vec<crate::dims::Omitted>,
+    /// A depth schedule's ([`depths`]) entry cells counted toward the reader instead, signed from
+    /// the same station, by table ID: each row's feature, its entry cell's index and that text
+    /// ([`Selection::without_depths`]).
+    signed: BTreeMap<String, Vec<(String, usize, String)>>,
 }
 impl Selection {
+    /// This selection with each depth schedule ([`depths`]) printed `Z OUT`, signed from the
+    /// same station, and so with no depth note (#618): the table comes first, and its note only
+    /// where it fits (the coordinator's ruling). None where no schedule is a depth schedule.
+    pub(crate) fn without_depths(&self) -> Option<Self> {
+        if !self.tables.iter().any(depths) {
+            return None;
+        }
+        let mut signed = self.clone();
+        for t in signed.tables.iter_mut().filter(|t| depths(t)) {
+            if let Some((before, after)) = t.basis.split_once(DEPTH_NOTE) {
+                let rest = after.find(';').map_or("", |i| &after[i..]);
+                t.basis = format!(
+                    "{before}; entry Z counts toward the reader: its depth note had no place{rest}"
+                );
+            }
+            for (feature, i, text) in self.signed.get(&t.id).into_iter().flatten() {
+                if let Some(cell) = t
+                    .rows
+                    .iter_mut()
+                    .find(|r| &r.feature == feature)
+                    .and_then(|r| r.cells.get_mut(*i))
+                {
+                    cell.clone_from(text);
+                }
+            }
+        }
+        signed.signed.clear();
+        Some(signed)
+    }
+
     /// Each schedule's reserved size on *page*: whole, or split into the fewest side-by-side
     /// blocks whose height fits the page (the author's count when `sheet/table_columns` sets
     /// one), as [`install`] first tries to place it.
@@ -2609,6 +2643,14 @@ fn coordinate_number(
 /// followed by the face they are measured from; the header then reads `Z IN`.
 const DEPTH_NOTE: &str = "; entry Z is depth into the part from ";
 
+/// Whether a schedule's entries are depths into the part from the face toward the reader
+/// (#618): its basis says so ([`DEPTH_NOTE`]). The one rule its header (`Z IN`), its depth note
+/// ([`depth_note`]) and its entry claims ([`entry_claim`]) read, so they agree after
+/// [`Selection::without_depths`] too.
+pub(crate) fn depths(t: &HoleTable) -> bool {
+    t.basis.contains(DEPTH_NOTE)
+}
+
 /// The general note a schedule whose entries are depths ([`DEPTH_NOTE`]) carries on the sheet,
 /// naming the face they are measured from, read from its basis (#618): `FRONT HOLES Z: DEPTH
 /// FROM FRONT FACE`, `… FROM DATUM A`. None for any other schedule.
@@ -2655,7 +2697,7 @@ fn schedule_cells(t: &HoleTable, units: crate::units::Units) -> Vec<Vec<String>>
         "ø / DEPTH / THREAD".into(),
         "X".into(),
         "Y".into(),
-        if t.basis.contains(DEPTH_NOTE) {
+        if depths(t) {
             "Z IN / DIR"
         } else {
             "Z OUT / DIR"
@@ -2812,6 +2854,18 @@ pub(crate) fn entry_station(
     Some(origin[k])
         .filter(|at| (at - rearmost).abs() > 1e-6)
         .map(|at| (at, (at - reader).abs() <= 1e-6))
+}
+
+/// The station a schedule *t*'s entry claims name along its view's direction *out*, and whether
+/// they count into the part: [`entry_station`] from the table's origin, inward only where the
+/// table prints depths ([`depths`]).
+pub(crate) fn entry_claim(
+    analysis: &Analysis,
+    t: &HoleTable,
+    out: [f64; 3],
+) -> Option<(f64, bool)> {
+    let (at, _) = entry_station(analysis, t.origin?, out)?;
+    Some((at, depths(t)))
 }
 
 /// The point a hole table measures from, by the part's axis: the origin the plan's hole
@@ -3095,6 +3149,7 @@ fn select_with(
                 .is_some_and(|o| (o.0 - analysis.envelope[0][k]).abs() > 1e-6)
         });
         let mut rows = Vec::new();
+        let mut signed = Vec::new();
         let mut replaced = BTreeSet::new();
         let mut frees_native = false;
         let mut pmi_replaced = false;
@@ -3289,6 +3344,20 @@ fn select_with(
                         h.direction,
                     )
                 });
+                if let Some((at, true)) = entry_from {
+                    signed.push((
+                        f.to_string(),
+                        cells.len(),
+                        entry_cell(
+                            analysis,
+                            view.direction,
+                            Some((at, false)),
+                            surface,
+                            direction,
+                            plan.sheet.units,
+                        ),
+                    ));
+                }
                 cells.push(entry_cell(
                     analysis,
                     view.direction,
@@ -3462,6 +3531,12 @@ fn select_with(
         );
         selection.replaced.extend(replaced);
         selection.pmi_replaced |= pmi_replaced;
+        if !signed.is_empty() {
+            selection.signed.insert(
+                format!("hole_schedule_{}", view.id.trim_start_matches("v:")),
+                signed,
+            );
+        }
         selection.tables.push(HoleTable {
             row_order_before: Vec::new(),
             sheet: 1,
