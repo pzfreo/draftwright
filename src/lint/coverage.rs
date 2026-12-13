@@ -865,7 +865,7 @@ pub fn schedule_entries(analysis: &Analysis, marks: &[Mark]) -> Vec<LintIssue> {
                 let Some((position, direction)) = m.text.split_once('/') else {
                     return false;
                 };
-                m.states_text(position.trim(), want) && direction.trim() == want_dir
+                m.states_signed(position.trim(), want) && direction.trim() == want_dir
             });
             if !correct {
                 let mut issue = sheet_issue(
