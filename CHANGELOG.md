@@ -6,6 +6,8 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- A reference dimension no longer determines an interval (#630). On a two-band turned part whose plan measures from the other end (repo fixture `turned.step` under Spec origin `z: max`), the ø30 band's `40` was omitted as conveyed by the overall length through the ø16 band's `(30)`, which is only a reference; it is now drawn (70, (30), 40). No corpus drawing or plan changes. Tests for #620's moved two-band rule and C2's datum-callout exclusion.
+
 - A part quiddity's dimensioning planner refuses is reported (#628): the plan and render output
   carry one `dimension_plan_refused` problem (advisory, information) naming the refusal and
   quiddity's reason, so a drawing made on draftwright's own values can be told apart from one
