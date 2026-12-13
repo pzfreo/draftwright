@@ -998,3 +998,80 @@ fn a_short_disc_on_z_reads_as_turned() {
     let plan = model::plan(&a, &spec).unwrap();
     assert!(plan.views.iter().any(|v| v.id == "v:side"));
 }
+
+/// #620's two-band rule (`turned::baseline`, the `if moved` block): where the plan's datum end is
+/// not draftwright's larger flat end, the band at draftwright's end keeps its own length and the
+/// last rung, with two bands the datum band's own length, is reference. On the turned fixture
+/// (ø30 × 40 at the low end, ø16 × 30), read natively so quiddity plans it, the Spec's
+/// `origin/z: max` puts the plan's end at the high end while draftwright's is the low end. The
+/// ø16 band's 30 is then `(30)`, the ø30 band's 40 is drawn, the overall 70 is stated once and
+/// carries no rung, and every turned-step requirement is stated exactly once.
+///
+/// #630: consolidation once walked the `(30)` as a stated dimension and omitted the 40 as
+/// conveyed by the overall length and it (lint: `f:turned_step:f0 step.length Missing`).
+#[test]
+fn a_moved_two_band_profile_keeps_its_own_end_band_and_makes_the_datum_band_reference() {
+    let (_, a) = model::analyse_native(&fixture("parts/turned.step")).unwrap();
+    let spec: Spec = serde_json::from_value(json!({"origin": {"z": "max"}})).unwrap();
+    let plan = model::plan(&a, &spec).unwrap();
+    let find = |id: &str| {
+        plan.dimensions
+            .iter()
+            .find(|d| d.id == id)
+            .unwrap_or_else(|| panic!("{id} is not planned; omitted: {:?}", plan.omitted))
+    };
+    // The datum band (ø16, at the plan's high end): its own length is the last rung, reference.
+    let datum = find("d:f:turned_step:f6/step.length");
+    assert!(datum.placed.is_some());
+    assert!(datum.reference && datum.label == "(30)", "{}", datum.label);
+    assert!(datum.basis.contains("the high flat end"), "{}", datum.basis);
+    // The band at draftwright's end (ø30, low) keeps its own length.
+    let own = find("d:f:turned_step:f0/step.length");
+    assert!(own.placed.is_some());
+    assert!(!own.reference && own.label == "40", "{}", own.label);
+    // The overall length is stated once, not reference, and carries no rung.
+    let overall: Vec<_> = plan
+        .dimensions
+        .iter()
+        .filter(|d| d.id == "d:envelope/height.length")
+        .collect();
+    assert_eq!(overall.len(), 1);
+    assert!(overall[0].placed.is_some() && !overall[0].reference && overall[0].label == "70");
+    let claims: Vec<String> = overall[0]
+        .measurements
+        .iter()
+        .map(|m| format!("{}/{}", m.feature, m.parameter))
+        .collect();
+    assert_eq!(claims, ["envelope/height.length"]);
+    // Not double-dimensioned: each turned-step requirement is claimed by exactly one drawn
+    // dimension, and each is placed.
+    for (feature, parameter) in [
+        ("f:turned_step:f0", "step.length"),
+        ("f:turned_step:f0", "step.diameter"),
+        ("f:turned_step:f6", "step.length"),
+        ("f:turned_step:f6", "step.diameter"),
+    ] {
+        let owners: Vec<&str> = plan
+            .dimensions
+            .iter()
+            .filter(|d| {
+                d.measurements
+                    .iter()
+                    .any(|m| m.feature == feature && m.parameter == parameter)
+            })
+            .map(|d| d.id.as_str())
+            .collect();
+        assert_eq!(owners.len(), 1, "{feature} {parameter}: {owners:?}");
+    }
+    assert!(
+        ledger(&a, &plan).iter().all(|o| o.ends_with("Placed")),
+        "{:?}",
+        ledger(&a, &plan)
+    );
+    assert!(
+        reported(&plan, "feature_not_located").is_empty()
+            && reported(&plan, "feature_not_dimensioned").is_empty(),
+        "{:?}",
+        plan.problems
+    );
+}

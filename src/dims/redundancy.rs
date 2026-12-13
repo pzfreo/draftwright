@@ -235,8 +235,15 @@ fn controlling(
             gone.insert(i);
         }
     }
+    // A dimension already reference (parenthesised) states nothing: it is neither an edge that
+    // determines another interval nor a member that yields (#630: a turned profile's `(30)` made
+    // the band beside it look determined, and that band's length was omitted).
     let mut order: Vec<_> = (0..kept.len())
-        .filter(|i| !gone.contains(i) && interval(a, &kept[*i].0).is_some())
+        .filter(|i| {
+            !gone.contains(i)
+                && interval(a, &kept[*i].0).is_some()
+                && !kept[*i].0.terms.first().is_some_and(|t| t.starts_with('('))
+        })
         .collect();
     order.sort_by_cached_key(|&i| {
         let w = &kept[i].0;
