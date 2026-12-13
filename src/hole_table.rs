@@ -2762,6 +2762,17 @@ fn schedule_widths(cells: &[Vec<String>]) -> Vec<f64> {
     widths
 }
 
+/// Where a schedule's entry cells measure from along its view's direction *out*: the table's
+/// origin *origin* there when it is not the part's minimum (#618), else None, the part's
+/// rearmost face, the view's own minimum. The drawing's entry claims carry it for lint.
+pub(crate) fn entry_station(analysis: &Analysis, origin: [f64; 3], out: [f64; 3]) -> Option<f64> {
+    // Invariant: a schedule's view looks along a principal axis.
+    let k = (0..3)
+        .max_by(|&a, &b| out[a].abs().total_cmp(&out[b].abs()))
+        .unwrap();
+    Some(origin[k]).filter(|at| (at - analysis.envelope[0][k]).abs() > 1e-6)
+}
+
 /// The point a hole table measures from, by the part's axis: the origin the plan's hole
 /// locations measure from ([`crate::dims::table_origin`]), else the box minimum, with that
 /// axis's [`crate::dims::table_origin`].
@@ -3040,13 +3051,7 @@ fn select_with(
                 }
             }
         }
-        // The entry plane's station along the view's axis, where the origin stated there is not
-        // the part's minimum; else the entry cell measures from the part's rearmost face, the
-        // view's own minimum, as before.
-        let entry_from = stated[axis]
-            .as_ref()
-            .map(|o| o.0)
-            .filter(|at| (at - analysis.envelope[0][axis]).abs() > 1e-6);
+        let entry_from = entry_station(analysis, origin, view.direction);
         // The origin is stated unless it is the part's minimum corner on every axis.
         let moved = (0..3).any(|k| {
             stated[k]

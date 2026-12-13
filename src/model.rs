@@ -13816,17 +13816,30 @@ fn render_annotations_with_cuts(
                             runs,
                             claims: vec![Claim {
                                 feature: row.feature.clone(),
+                                // The view's out-of-page direction, and `@` the station the
+                                // entries measure from where it is not the rearmost face (#618).
                                 parameter: format!(
                                     "entry.view.{}",
                                     t.view
                                         .as_ref()
                                         .and_then(|v| plan.views.iter().find(|w| &w.id == v))
                                         .map_or_else(String::new, |v| {
-                                            v.direction
+                                            let mut s = v
+                                                .direction
                                                 .iter()
                                                 .map(|d| format!("{d:.6}"))
                                                 .collect::<Vec<_>>()
-                                                .join(",")
+                                                .join(",");
+                                            if let Some(at) = t.origin.and_then(|o| {
+                                                crate::hole_table::entry_station(
+                                                    analysis,
+                                                    o,
+                                                    v.direction,
+                                                )
+                                            }) {
+                                                s += &format!("@{at:.9}");
+                                            }
+                                            s
                                         })
                                 ),
                             }],

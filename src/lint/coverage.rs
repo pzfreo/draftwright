@@ -808,28 +808,40 @@ pub fn schedule_entries(analysis: &Analysis, marks: &[Mark]) -> Vec<LintIssue> {
             // The entry cell is in its view's frame; the claim carries that view's out-of-page
             // direction (`entry.view.x,y,z`).
             let correct = entry.is_some_and(|m| {
-                let Some(out) = m.claims.iter().find_map(|c| {
-                    let v: Vec<f64> = c
-                        .parameter
-                        .strip_prefix("entry.view.")?
+                let Some((out, from)) = m.claims.iter().find_map(|c| {
+                    let claim = c.parameter.strip_prefix("entry.view.")?;
+                    let (view, from) = match claim.split_once('@') {
+                        Some((view, from)) => (view, Some(from.parse::<f64>().ok()?)),
+                        None => (claim, None),
+                    };
+                    let v: Vec<f64> = view
                         .split(',')
                         .map(|x| x.parse().ok())
                         .collect::<Option<_>>()?;
-                    <[f64; 3]>::try_from(v).ok()
+                    Some((<[f64; 3]>::try_from(v).ok()?, from))
                 }) else {
                     return false;
                 };
                 // Recomputed from the geometry, independently of the planner: the distance
-                // from the rearmost face along view Z, and the drilling sense along it.
+                // along view Z from the station the claim names (the table's origin there,
+                // #618), else from the rearmost face, and the drilling sense along it.
                 let dot = |p: [f64; 3]| p.iter().zip(out).map(|(a, b)| a * b).sum::<f64>();
                 let [lo, hi] = analysis.envelope;
-                let back = (0..8)
-                    .map(|i| {
-                        dot(std::array::from_fn(|k| {
-                            if (i >> k) & 1 == 0 { lo[k] } else { hi[k] }
-                        }))
-                    })
-                    .fold(f64::INFINITY, f64::min);
+                let back = match from {
+                    Some(at) => {
+                        let k = (0..3)
+                            .max_by(|&a, &b| out[a].abs().total_cmp(&out[b].abs()))
+                            .unwrap_or(2);
+                        at * out[k]
+                    }
+                    None => (0..8)
+                        .map(|i| {
+                            dot(std::array::from_fn(|k| {
+                                if (i >> k) & 1 == 0 { lo[k] } else { hi[k] }
+                            }))
+                        })
+                        .fold(f64::INFINITY, f64::min),
+                };
                 // A countersink seat on the end opposite the recorded opening (its own axis
                 // runs against the bore's, its mouth lies ahead of the bore's location) is
                 // the face the hole is entered from, unless recesses lie at both ends.
