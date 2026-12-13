@@ -1113,8 +1113,9 @@ fn each_tag_is_beside_or_leadered_to_its_own_hole(name: &str) {
     }
 }
 
-// The entry column is in the view's frame (X right, Y up, Z out of the page), as X and Y
-// are: a side or front view never states a part-frame axis there, and lint rejects one.
+// The entry column is in the view's frame (X right, Y up, Z out of the page, or into it as a
+// depth from the face toward the reader, #618), as X and Y are: a side or front view never
+// states a part-frame axis there, and lint rejects one.
 part_cases!(entry_cells_use_the_view_frame_and_lint_checks_it;
     nist_ctc_02_asme1_rc => "nist_ctc_02_asme1_rc",
     nist_ftc_06_asme1_rd => "nist_ftc_06_asme1_rd",
@@ -1136,7 +1137,26 @@ fn entry_cells_use_the_view_frame_and_lint_checks_it(name: &str) {
         .collect();
     assert!(!off_plan.is_empty(), "{name}");
     for t in &p.hole_tables {
-        assert_eq!(t.blocks[0].rows[1][4], "Z OUT / DIR");
+        // Depths from the face toward the reader count into the part, and the table names the
+        // face (#618); every other entry column counts out of the page.
+        let depth = t.basis.split_once("; entry Z is depth into the part from ");
+        assert_eq!(
+            t.blocks[0].rows[1][4],
+            if depth.is_some() {
+                "Z IN / DIR"
+            } else {
+                "Z OUT / DIR"
+            },
+            "{name} {}",
+            t.id
+        );
+        if let Some((_, face)) = depth {
+            assert!(
+                face.starts_with("the part's ") || face.starts_with("datum "),
+                "{name} {}: {face}",
+                t.id
+            );
+        }
         for r in &t.rows {
             assert!(
                 r.cells[4].ends_with("/ +Z") || r.cells[4].ends_with("/ −Z"),
