@@ -780,7 +780,7 @@ fn rows(
                 })
         })
         .collect();
-    let origin = table_origins(analysis, &plan.spec).map(|o| o.0);
+    let origin = table_origins(analysis, &plan.spec);
     let location = |f: &str, axis: &str| {
         let parameter = format!("location.length.{axis}");
         let found = locations.iter().find_map(|(_, d)| {
@@ -2774,15 +2774,10 @@ pub(crate) fn entry_station(analysis: &Analysis, origin: [f64; 3], out: [f64; 3]
 }
 
 /// The point a hole table measures from, by the part's axis: the origin the plan's hole
-/// locations measure from ([`crate::dims::table_origin`]), else the box minimum, with that
-/// axis's [`crate::dims::table_origin`].
-fn table_origins(
-    analysis: &Analysis,
-    spec: &crate::model::Spec,
-) -> [(f64, Option<(f64, String, bool)>); 3] {
+/// locations measure from ([`crate::dims::table_origin`]), else the box minimum.
+fn table_origins(analysis: &Analysis, spec: &crate::model::Spec) -> [f64; 3] {
     std::array::from_fn(|k| {
-        let o = crate::dims::table_origin(analysis, spec, k);
-        (o.as_ref().map_or(analysis.envelope[0][k], |o| o.0), o)
+        crate::dims::table_origin(analysis, spec, k).map_or(analysis.envelope[0][k], |o| o.0)
     })
 }
 
