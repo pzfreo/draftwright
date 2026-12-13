@@ -2605,6 +2605,10 @@ fn coordinate_number(
     )
 }
 
+/// How a schedule's basis says its entries are depths into the part ([`entry_station`]),
+/// followed by the face they are measured from; the header then reads `Z IN`.
+const DEPTH_NOTE: &str = "; entry Z is depth into the part from ";
+
 /// A table carries a view title so its local X/Y cannot be mistaken for another view's.
 fn schedule_cells(t: &HoleTable, units: crate::units::Units) -> Vec<Vec<String>> {
     let mut title = vec![
@@ -2632,7 +2636,12 @@ fn schedule_cells(t: &HoleTable, units: crate::units::Units) -> Vec<Vec<String>>
         "ø / DEPTH / THREAD".into(),
         "X".into(),
         "Y".into(),
-        "Z OUT / DIR".into(),
+        if t.basis.contains(DEPTH_NOTE) {
+            "Z IN / DIR"
+        } else {
+            "Z OUT / DIR"
+        }
+        .into(),
     ];
     if let Some(pcd) = &t.pcd {
         // Invariant: A PCD schedule is constructed with a resolved origin.
@@ -2702,13 +2711,14 @@ pub(crate) fn line_count(t: &HoleTable, units: crate::units::Units) -> usize {
 }
 
 /// A row's entry cell in its view's frame: X right and Y up as the X and Y columns, Z out of
-/// the page toward the reader. The entry plane is measured from the table's origin along the
-/// view's axis ([`entry_station`], #618): *from*, else the part's rearmost face where the origin
-/// lies on it; the drilling direction is `+Z` (toward the reader) or `−Z` (into the page).
+/// the page toward the reader, or into it from the face toward the reader ([`entry_station`],
+/// #618). The entry plane is measured from the table's origin along the view's axis: *from*,
+/// else the part's rearmost face where the origin lies on it; the drilling direction is `+Z` or
+/// `−Z` in the same sense.
 fn entry_cell(
     analysis: &Analysis,
     out: [f64; 3],
-    from: Option<f64>,
+    from: Option<(f64, bool)>,
     at: [f64; 3],
     direction: [f64; 3],
     units: crate::units::Units,
@@ -2725,7 +2735,7 @@ fn entry_cell(
                 })
                 .fold(f64::INFINITY, f64::min)
         },
-        |from| {
+        |(from, _)| {
             // Invariant: a schedule's view looks along a principal axis.
             let k = (0..3)
                 .max_by(|&a, &b| out[a].abs().total_cmp(&out[b].abs()))
@@ -2733,11 +2743,9 @@ fn entry_cell(
             from * out[k]
         },
     );
-    format!(
-        "{} / {}Z",
-        schedule_number(dot(at) - back, units),
-        if dot(direction) > 0.0 { "+" } else { "−" }
-    )
+    let inward = from.is_some_and(|(_, inward)| inward);
+    let (value, sense) = entry_text(dot(at) - back, dot(direction) > 0.0, inward);
+    format!("{} / {sense}", schedule_number(value, units))
 }
 
 /// Size cells use the callout's drawn symbols, which the bundled text font does not contain.
@@ -2761,17 +2769,43 @@ fn schedule_widths(cells: &[Vec<String>]) -> Vec<f64> {
     widths
 }
 
-/// Where a schedule's entry cells measure from along its view's direction *out* (#618): the
-/// table's origin *origin* there, the origin the plan's locations along that axis use. None
-/// where that is the part's rearmost face, the view's own minimum, from which the cells
-/// measured before; the drawing's entry claims carry any other station for lint.
-pub(crate) fn entry_station(analysis: &Analysis, origin: [f64; 3], out: [f64; 3]) -> Option<f64> {
+/// Where a schedule's entry cells measure from along its view's direction *out* (#618), and
+/// which way they count: the table's origin *origin* there, the origin the plan's locations
+/// along that axis use, and whether it is the face toward the reader. From that face the
+/// entries are depths, positive into the part (Paul, #618), and the column reads `Z IN`;
+/// otherwise they count toward the reader (`Z OUT`). None where the origin is the part's
+/// rearmost face, the view's own minimum, from which the cells measured before; the drawing's
+/// entry claims carry any other station and its sense for lint. The one rule for the sign.
+pub(crate) fn entry_station(
+    analysis: &Analysis,
+    origin: [f64; 3],
+    out: [f64; 3],
+) -> Option<(f64, bool)> {
     // Invariant: a schedule's view looks along a principal axis.
     let k = (0..3)
         .max_by(|&a, &b| out[a].abs().total_cmp(&out[b].abs()))
         .unwrap();
-    let rearmost = analysis.envelope[usize::from(out[k] < 0.0)][k];
-    Some(origin[k]).filter(|at| (at - rearmost).abs() > 1e-6)
+    let toward = usize::from(out[k] > 0.0);
+    let rearmost = analysis.envelope[1 - toward][k];
+    let reader = analysis.envelope[toward][k];
+    Some(origin[k])
+        .filter(|at| (at - rearmost).abs() > 1e-6)
+        .map(|at| (at, (at - reader).abs() <= 1e-6))
+}
+
+/// An entry cell's text: the entry plane's distance *along* the view's out-of-page direction
+/// from its station and the drilling sense, both counted inward (into the page) when
+/// *inward* ([`entry_station`]).
+pub(crate) fn entry_text(along: f64, toward_reader: bool, inward: bool) -> (f64, &'static str) {
+    let value = if inward { -along } else { along };
+    (
+        value,
+        if toward_reader != inward {
+            "+Z"
+        } else {
+            "−Z"
+        },
+    )
 }
 
 /// The point a hole table measures from, by the part's axis: the origin the plan's hole
@@ -3432,6 +3466,10 @@ fn select_with(
                     basis += &format!("; origin: {}", crate::dims::pmi_policy::origin_description(analysis, &plan.spec));
                 } else if kept_origin.is_none() && (moved || !plan.spec.origin.is_empty() || crate::dims::pmi_policy::controls_origins(analysis)) {
                     basis += &format!("; origin: {}", origin_description(&stated, analysis.envelope[0]));
+                }
+                if entry_from.is_some_and(|(_, inward)| inward) {
+                    basis += DEPTH_NOTE;
+                    basis += stated[axis].as_ref().map_or("the face toward the reader", |o| o.1.as_str());
                 }
                 basis
             }, state: crate::items::State::Shown, blocks: Vec::new(),

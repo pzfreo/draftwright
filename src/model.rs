@@ -13817,7 +13817,8 @@ fn render_annotations_with_cuts(
                             claims: vec![Claim {
                                 feature: row.feature.clone(),
                                 // The view's out-of-page direction, and `@` the station the
-                                // entries measure from where it is not the rearmost face (#618).
+                                // entries measure from where it is not the rearmost face, `in:`
+                                // where they count into the part (#618).
                                 parameter: format!(
                                     "entry.view.{}",
                                     t.view
@@ -13830,14 +13831,17 @@ fn render_annotations_with_cuts(
                                                 .map(|d| format!("{d:.6}"))
                                                 .collect::<Vec<_>>()
                                                 .join(",");
-                                            if let Some(at) = t.origin.and_then(|o| {
+                                            if let Some((at, inward)) = t.origin.and_then(|o| {
                                                 crate::hole_table::entry_station(
                                                     analysis,
                                                     o,
                                                     v.direction,
                                                 )
                                             }) {
-                                                s += &format!("@{at:.9}");
+                                                s += &format!(
+                                                    "@{}{at:.9}",
+                                                    if inward { "in:" } else { "" }
+                                                );
                                             }
                                             s
                                         })

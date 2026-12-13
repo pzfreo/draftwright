@@ -1366,8 +1366,9 @@ mod tests {
     /// #618: cadgenbench 245's plan-view hole table measures from the plan's origin of each
     /// axis: Y from the back face, as the plan's y locations (so each row's Y is that location
     /// behind the origin), and its Z column, the entry planes, from the top face the plan
-    /// measures its levels from (main measured both from the minimum corner: 28.875 and 3.226
-    /// where the plan states 139.482 and 34). The table names that origin.
+    /// measures its levels from, as depths into the part since that face is toward the reader
+    /// (main measured both from the minimum corner: 28.875 and 3.226 where the plan states
+    /// 139.482 and 34). The table names that origin.
     #[test]
     fn cgb245s_hole_table_measures_from_the_planned_origin_of_each_axis() {
         let Some(corpus) = corpus() else { return };
@@ -1396,6 +1397,12 @@ mod tests {
             "{}",
             t.basis
         );
+        assert!(
+            t.basis
+                .contains("; entry Z is depth into the part from the part's top face"),
+            "{}",
+            t.basis
+        );
         let (wants, ..) = super::super::wants(&a);
         let read: BTreeMap<_, _> = crate::bridge::holes::read(&a)
             .into_iter()
@@ -1409,13 +1416,14 @@ mod tests {
                 assert!((v + y.value).abs() < 5e-4, "{}: {:?}", r.feature, r.cells);
                 checked += 1;
             }
-            // The entry plane, from the top face: at or below it, and at the hole's own mouth.
+            // The entry plane, a depth into the part from the top face (the face toward the
+            // reader, so positive inward, Paul's ruling on #618) at the hole's own mouth.
             let h = &read[&r.feature];
             let mouth = h.at[2] - h.direction[2] * h.opening_offset();
             let z = number(&r.cells[4]);
-            assert!(z <= 1e-9, "{}: {:?}", r.feature, r.cells);
+            assert!(z >= -1e-9, "{}: {:?}", r.feature, r.cells);
             assert!(
-                (z - (mouth - hi[2])).abs() < 5e-4,
+                (z - (hi[2] - mouth)).abs() < 5e-4,
                 "{}: {:?}",
                 r.feature,
                 r.cells

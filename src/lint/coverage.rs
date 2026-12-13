@@ -811,7 +811,13 @@ pub fn schedule_entries(analysis: &Analysis, marks: &[Mark]) -> Vec<LintIssue> {
                 let Some((out, from)) = m.claims.iter().find_map(|c| {
                     let claim = c.parameter.strip_prefix("entry.view.")?;
                     let (view, from) = match claim.split_once('@') {
-                        Some((view, from)) => (view, Some(from.parse::<f64>().ok()?)),
+                        Some((view, from)) => {
+                            let (inward, from) = match from.strip_prefix("in:") {
+                                Some(from) => (true, from),
+                                None => (false, from),
+                            };
+                            (view, Some((from.parse::<f64>().ok()?, inward)))
+                        }
                         None => (claim, None),
                     };
                     let v: Vec<f64> = view
@@ -828,7 +834,7 @@ pub fn schedule_entries(analysis: &Analysis, marks: &[Mark]) -> Vec<LintIssue> {
                 let dot = |p: [f64; 3]| p.iter().zip(out).map(|(a, b)| a * b).sum::<f64>();
                 let [lo, hi] = analysis.envelope;
                 let back = match from {
-                    Some(at) => {
+                    Some((at, _)) => {
                         let k = (0..3)
                             .max_by(|&a, &b| out[a].abs().total_cmp(&out[b].abs()))
                             .unwrap_or(2);
@@ -853,13 +859,17 @@ pub fn schedule_entries(analysis: &Analysis, marks: &[Mark]) -> Vec<LintIssue> {
                         && along(*axis) < -0.999
                         && along(std::array::from_fn(|k| mouth[k] - h.at[k])) > 1e-3
                 });
+                // Depths into the part from the face toward the reader count inward, by the
+                // table's own rule ([`crate::hole_table::entry_text`]).
+                let inward = from.is_some_and(|(_, inward)| inward);
                 let (want, want_dir) = match seat {
                     Some((mouth, axis)) => {
-                        (dot(mouth) - back, if dot(axis) > 0.0 { "+Z" } else { "−Z" })
+                        crate::hole_table::entry_text(dot(mouth) - back, dot(axis) > 0.0, inward)
                     }
-                    None => (
+                    None => crate::hole_table::entry_text(
                         dot(h.at) - dot(h.direction) * h.opening_offset() - back,
-                        if dot(h.direction) > 0.0 { "+Z" } else { "−Z" },
+                        dot(h.direction) > 0.0,
+                        inward,
                     ),
                 };
                 let Some((position, direction)) = m.text.split_once('/') else {
