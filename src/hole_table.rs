@@ -2609,6 +2609,25 @@ fn coordinate_number(
 /// followed by the face they are measured from; the header then reads `Z IN`.
 const DEPTH_NOTE: &str = "; entry Z is depth into the part from ";
 
+/// The general note a schedule whose entries are depths ([`DEPTH_NOTE`]) carries on the sheet,
+/// naming the face they are measured from, read from its basis (#618): `FRONT HOLES Z: DEPTH
+/// FROM FRONT FACE`, `… FROM DATUM A`. None for any other schedule.
+pub(crate) fn depth_note(t: &HoleTable) -> Option<crate::notes::NoteSpec> {
+    let (_, face) = t.basis.split_once(DEPTH_NOTE)?;
+    let face = face.split(';').next()?;
+    // `the part's top face`, `datum A (datum:#18090)`: the face as the sheet names it.
+    let face = face
+        .split(" (")
+        .next()?
+        .trim_start_matches("the part's ")
+        .to_uppercase();
+    let view = t.view.as_deref()?.trim_start_matches("v:").to_uppercase();
+    Some(crate::notes::NoteSpec {
+        id: format!("{}/depth", t.id),
+        text: format!("{view} HOLES Z: DEPTH FROM {face}"),
+    })
+}
+
 /// A table carries a view title so its local X/Y cannot be mistaken for another view's.
 fn schedule_cells(t: &HoleTable, units: crate::units::Units) -> Vec<Vec<String>> {
     let mut title = vec![

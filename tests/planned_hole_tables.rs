@@ -1113,6 +1113,60 @@ fn each_tag_is_beside_or_leadered_to_its_own_hole(name: &str) {
     }
 }
 
+// A schedule whose entries are depths from the face toward the reader (#618) names that face in
+// a general note after the sheet's others; a schedule counting out of the page gets none. NIST
+// FTC-06's front view looks at its front face, which the plan's y locations run from: its
+// entries are depths from it. CTC-02's tables count out of the page.
+part_cases!(a_depth_table_names_its_face_in_a_general_note;
+    nist_ctc_02_asme1_rc => "nist_ctc_02_asme1_rc",
+    nist_ftc_06_asme1_rd => "nist_ftc_06_asme1_rd",
+);
+fn a_depth_table_names_its_face_in_a_general_note(name: &str) {
+    let Some(corpus) = corpus::dir() else { return };
+    let (_, analysis) = cache::native(&Path::new(&corpus).join(format!("nist/{name}.stp")));
+    let p = cache::default_plan(&analysis, true);
+    assert!(!p.hole_tables.is_empty(), "{name}");
+    let depths: Vec<_> = p
+        .hole_tables
+        .iter()
+        .filter(|t| t.blocks[0].rows[1][4] == "Z IN / DIR")
+        .collect();
+    if name.contains("ftc_06") {
+        assert_eq!(
+            depths.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            ["hole_schedule_front"],
+            "{name}"
+        );
+    } else {
+        assert!(depths.is_empty(), "{name}");
+    }
+    for t in &p.hole_tables {
+        let view = t
+            .view
+            .as_deref()
+            .unwrap()
+            .trim_start_matches("v:")
+            .to_uppercase();
+        let noted: Vec<_> = p
+            .notes
+            .iter()
+            .filter(|n| {
+                n.placed.is_some() && n.text.starts_with(&format!("{view} HOLES Z: DEPTH FROM "))
+            })
+            .collect();
+        if depths.iter().any(|d| d.id == t.id) {
+            assert_eq!(noted.len(), 1, "{name} {}", t.id);
+            assert_eq!(
+                noted[0].text,
+                format!("{view} HOLES Z: DEPTH FROM FRONT FACE")
+            );
+            assert!(noted[0].number > 0, "{name}");
+        } else {
+            assert!(noted.is_empty(), "{name} {}", t.id);
+        }
+    }
+}
+
 // The entry column is in the view's frame (X right, Y up, Z out of the page, or into it as a
 // depth from the face toward the reader, #618), as X and Y are: a side or front view never
 // states a part-frame axis there, and lint rejects one.

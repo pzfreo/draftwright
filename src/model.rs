@@ -9815,6 +9815,14 @@ fn plan_with_presentation(
     if exceptions_unstated {
         automatic.retain(|n| n.id == crate::dims::blends::RELIEF_NOTE);
     }
+    // A schedule whose entries are depths from the face toward the reader names that face in a
+    // general note after the others (#618).
+    let depth_notes: Vec<_> = presentation
+        .into_iter()
+        .flat_map(|p| &p.tables)
+        .filter_map(crate::hole_table::depth_note)
+        .collect();
+    automatic.extend(depth_notes.iter().cloned());
     let (extra, block, mut more) = crate::notes::plan_radii(
         &automatic,
         analysis,
@@ -9829,6 +9837,17 @@ fn plan_with_presentation(
         }
     }
     notes.extend(extra);
+    for n in notes
+        .iter_mut()
+        .filter(|n| depth_notes.iter().any(|d| d.id == n.id))
+    {
+        n.default = true;
+        n.basis = format!(
+            "the hole schedule's entry column states depths into the part from the face toward the reader, named here (#618); general note {} in the {} block",
+            n.number,
+            crate::notes::TITLE
+        );
+    }
     problems.extend(more);
     let mut radius_notes_block = if authored.is_empty() {
         notes_block = block;
