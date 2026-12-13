@@ -2702,10 +2702,9 @@ pub(crate) fn line_count(t: &HoleTable, units: crate::units::Units) -> usize {
 }
 
 /// A row's entry cell in its view's frame: X right and Y up as the X and Y columns, Z out of
-/// the page toward the reader. The entry plane is measured from *from*, the station along the
-/// view's axis where the origin of that axis stands ([`crate::dims::table_origin`], #618) when it
-/// is not the part's minimum, else from the part's rearmost face; the drilling direction is `+Z`
-/// (toward the reader) or `−Z` (into the page).
+/// the page toward the reader. The entry plane is measured from the table's origin along the
+/// view's axis ([`entry_station`], #618): *from*, else the part's rearmost face where the origin
+/// lies on it; the drilling direction is `+Z` (toward the reader) or `−Z` (into the page).
 fn entry_cell(
     analysis: &Analysis,
     out: [f64; 3],
@@ -2762,15 +2761,17 @@ fn schedule_widths(cells: &[Vec<String>]) -> Vec<f64> {
     widths
 }
 
-/// Where a schedule's entry cells measure from along its view's direction *out*: the table's
-/// origin *origin* there when it is not the part's minimum (#618), else None, the part's
-/// rearmost face, the view's own minimum. The drawing's entry claims carry it for lint.
+/// Where a schedule's entry cells measure from along its view's direction *out* (#618): the
+/// table's origin *origin* there, the origin the plan's locations along that axis use. None
+/// where that is the part's rearmost face, the view's own minimum, from which the cells
+/// measured before; the drawing's entry claims carry any other station for lint.
 pub(crate) fn entry_station(analysis: &Analysis, origin: [f64; 3], out: [f64; 3]) -> Option<f64> {
     // Invariant: a schedule's view looks along a principal axis.
     let k = (0..3)
         .max_by(|&a, &b| out[a].abs().total_cmp(&out[b].abs()))
         .unwrap();
-    Some(origin[k]).filter(|at| (at - analysis.envelope[0][k]).abs() > 1e-6)
+    let rearmost = analysis.envelope[usize::from(out[k] < 0.0)][k];
+    Some(origin[k]).filter(|at| (at - rearmost).abs() > 1e-6)
 }
 
 /// The point a hole table measures from, by the part's axis: the origin the plan's hole

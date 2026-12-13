@@ -825,8 +825,58 @@ fn rounded_datums_and_stacked_openings_are_unambiguous(name: &str) {
     let (_, analysis) = cache::native(&corpus.join(format!("nist/{name}.stp")));
     let plan = cache::default_plan(&analysis, true);
     assert!(!plan.hole_tables.is_empty(), "{name}");
+    // The origin the plan's own hole locations state along each axis (#618), read from their
+    // bases: a box side's face or tangent is that side's station. An axis the plan locates no
+    // hole along is measured from the part's box minimum.
+    let [lo, hi] = analysis.envelope;
+    let mut bases: Vec<(String, String)> = plan
+        .dimensions
+        .iter()
+        .filter(|d| {
+            d.measurements.iter().any(|m| {
+                m.feature.starts_with("f:hole") && m.parameter.starts_with("location.length.")
+            })
+        })
+        .map(|d| (d.measurements[0].parameter.clone(), d.basis.clone()))
+        .collect();
+    bases.extend(plan.omitted.iter().filter_map(|o| {
+        let (feature, parameter) = o.id.strip_prefix("d:")?.split_once('/')?;
+        (feature.starts_with("f:hole") && parameter.starts_with("location.length."))
+            .then(|| (parameter.to_string(), o.basis.clone()))
+    }));
+    let stated: [f64; 3] = std::array::from_fn(|k| {
+        let axis = ["x", "y", "z"][k];
+        let mut stations: Vec<f64> = bases
+            .iter()
+            .filter(|(p, _)| *p == format!("location.length.{axis}"))
+            .map(|(_, basis)| {
+                let from = basis
+                    .split_once(&format!("located in {axis} from "))
+                    .unwrap_or_else(|| panic!("{name}: {basis}"))
+                    .1;
+                assert!(!basis.contains("; measured from "), "{name}: {basis}");
+                if ["left", "front", "bottom"]
+                    .iter()
+                    .any(|s| from.starts_with(&format!("the part's {s} ")))
+                {
+                    lo[k]
+                } else if ["right", "back", "top"]
+                    .iter()
+                    .any(|s| from.starts_with(&format!("the part's {s} ")))
+                {
+                    hi[k]
+                } else {
+                    panic!("{name}: a location from no box side: {basis}")
+                }
+            })
+            .collect();
+        stations.sort_by(f64::total_cmp);
+        stations.dedup();
+        assert!(stations.len() <= 1, "{name}: {axis} from {stations:?}");
+        stations.first().copied().unwrap_or(lo[k])
+    });
     for table in &plan.hole_tables {
-        assert_eq!(table.origin, Some(analysis.envelope[0]));
+        assert_eq!(table.origin, Some(stated), "{name}");
         for row in &table.rows {
             assert!(
                 row.cells[1]
