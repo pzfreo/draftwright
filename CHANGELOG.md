@@ -10,7 +10,8 @@ All notable changes to draftwright are recorded here, in the style of
   carry one `dimension_plan_refused` problem (advisory, information) naming the refusal and
   quiddity's reason, so a drawing made on draftwright's own values can be told apart from one
   the planner checked. Drawings and dimension values are unchanged. In the public corpus it is
-  raised on REFUSED_PARTS.
+  raised on one part, inventory_refusal 13975 (`dimensioning frame: unmeasured-face`,
+  quiddity#591).
 
 - A turned profile's datum end follows the Spec's stated origin and process, as the holes' axial
   locations already did (#625): it was read from quiddity's plan under the default Spec. Under
