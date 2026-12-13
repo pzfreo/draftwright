@@ -1825,6 +1825,27 @@ fn planned_origin(analysis: &Analysis, spec: &crate::model::Spec, k: usize) -> O
         .then(|| Origin::planned(analysis, o, k))
 }
 
+/// Where a hole table's coordinates along the part's axis *k* are measured from (#618): the
+/// origin the plan's hole locations along *k* measure from. That is a datum's or the Spec's
+/// stated origin where [`super::pmi_policy::origins`] measures locations from one, else
+/// quiddity's planned origin of the axis ([`super::quiddity_plan::HoleLocations::axis_origin`],
+/// as [`Origin::planned`] names it). Its station, its name, and whether it is the plan's; None
+/// where neither gives one, or the plan's is a datum's no selected datum states (the locations
+/// then measure from the part's box, as [`wants`] does).
+pub(crate) fn table_origin(
+    analysis: &Analysis,
+    spec: &crate::model::Spec,
+    k: usize,
+) -> Option<(f64, String, bool)> {
+    if let Some((at, named)) = super::pmi_policy::selected_origins(analysis, spec).0[k].clone() {
+        return Some((at, named, false));
+    }
+    let planned = super::quiddity_plan::hole_locations(analysis, spec)?;
+    let o = planned.axis_origin(k).filter(|o| !o.datum)?;
+    let o = Origin::planned(analysis, o, k);
+    Some((o.at, o.named, true))
+}
+
 /// How far a level's station may lie from the plan's and still be that level, mm: the riser
 /// evidence draftwright's shoulders come from publishes its positions to 0.001 mm, which
 /// quiddity's planner snaps to the faces' exact bound (its `5e-4`).

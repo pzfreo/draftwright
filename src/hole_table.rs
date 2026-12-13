@@ -780,7 +780,7 @@ fn rows(
                 })
         })
         .collect();
-    let origin = crate::dims::pmi_policy::origin_point(analysis, &plan.spec);
+    let origin = table_origins(analysis, &plan.spec).map(|o| o.0);
     let location = |f: &str, axis: &str| {
         let parameter = format!("location.length.{axis}");
         let found = locations.iter().find_map(|(_, d)| {
@@ -2708,19 +2708,31 @@ pub(crate) fn line_count(t: &HoleTable, units: crate::units::Units) -> usize {
 fn entry_cell(
     analysis: &Analysis,
     out: [f64; 3],
+    from: Option<f64>,
     at: [f64; 3],
     direction: [f64; 3],
     units: crate::units::Units,
 ) -> String {
     let dot = |p: [f64; 3]| p.iter().zip(out).map(|(a, b)| a * b).sum::<f64>();
     let [lo, hi] = analysis.envelope;
-    let back = (0..8)
-        .map(|i| {
-            dot(std::array::from_fn(|k| {
-                if (i >> k) & 1 == 0 { lo[k] } else { hi[k] }
-            }))
-        })
-        .fold(f64::INFINITY, f64::min);
+    let back = from.map_or_else(
+        || {
+            (0..8)
+                .map(|i| {
+                    dot(std::array::from_fn(|k| {
+                        if (i >> k) & 1 == 0 { lo[k] } else { hi[k] }
+                    }))
+                })
+                .fold(f64::INFINITY, f64::min)
+        },
+        |from| {
+            // Invariant: a schedule's view looks along a principal axis.
+            let k = (0..3)
+                .max_by(|&a, &b| out[a].abs().total_cmp(&out[b].abs()))
+                .unwrap();
+            from * out[k]
+        },
+    );
     format!(
         "{} / {}Z",
         schedule_number(dot(at) - back, units),
@@ -2747,6 +2759,38 @@ fn schedule_widths(cells: &[Vec<String>]) -> Vec<f64> {
         widths[1] = widths[1].max(ink.max[0] - ink.min[0] + 2.0 * tables::PAD);
     }
     widths
+}
+
+/// The point a hole table measures from, by the part's axis: the origin the plan's hole
+/// locations measure from ([`crate::dims::table_origin`]), else the box minimum, with that
+/// axis's [`crate::dims::table_origin`].
+fn table_origins(
+    analysis: &Analysis,
+    spec: &crate::model::Spec,
+) -> [(f64, Option<(f64, String, bool)>); 3] {
+    std::array::from_fn(|k| {
+        let o = crate::dims::table_origin(analysis, spec, k);
+        (o.as_ref().map_or(analysis.envelope[0][k], |o| o.0), o)
+    })
+}
+
+/// How a schedule's basis names its origin, by the part's axis ([`crate::dims::table_origin`]):
+/// a datum or the Spec's stated origin by its name, quiddity's planned origin by its face where
+/// it is not the box minimum, else the box minimum.
+fn origin_description(stated: &[Option<(f64, String, bool)>; 3], min: [f64; 3]) -> String {
+    ["x", "y", "z"]
+        .iter()
+        .zip(stated)
+        .zip(min)
+        .map(|((axis, o), lo)| {
+            let named = o
+                .as_ref()
+                .filter(|o| !o.2 || (o.0 - lo).abs() > 1e-6)
+                .map_or("box minimum", |o| o.1.as_str());
+            format!("{axis}: {named}")
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn datum_corner(analysis: &Analysis, axes: &[usize]) -> Option<[f64; 3]> {
@@ -2980,13 +3024,35 @@ fn select_with(
         };
         let kept_origin = crate::engine_pins::origin_frame()
             .filter(|_| crate::engine_pins::wants_table(&view.id));
+        // Each axis from the origin the plan's hole locations measure from (#618).
+        let stated: [Option<(f64, String, bool)>; 3] = if kept_origin.is_some() {
+            [None, None, None]
+        } else {
+            std::array::from_fn(|k| crate::dims::table_origin(analysis, &plan.spec, k))
+        };
         if let Some(kept) = kept_origin {
             origin = kept;
-        } else if crate::dims::pmi_policy::controls_origins(analysis)
-            || !plan.spec.origin.is_empty()
-        {
-            origin = crate::dims::pmi_policy::origin_point(analysis, &plan.spec);
+        } else {
+            for (k, o) in stated.iter().enumerate() {
+                if let Some((at, ..)) = o {
+                    origin[k] = *at;
+                }
+            }
         }
+        // The entry plane's station along the view's axis, where the plan states one; else
+        // the entry cell measures from the part's rearmost face, as before.
+        let entry_from = stated[axis].as_ref().map(|o| o.0);
+        let rearmost = analysis.envelope[usize::from(view.direction[axis] < 0.0)][axis];
+        let moved = (0..3).any(|k| {
+            stated[k].as_ref().is_some_and(|o| {
+                let from = if k == axis {
+                    rearmost
+                } else {
+                    analysis.envelope[0][k]
+                };
+                (o.0 - from).abs() > 1e-6
+            })
+        });
         let mut rows = Vec::new();
         let mut replaced = BTreeSet::new();
         let mut frees_native = false;
@@ -3135,32 +3201,35 @@ fn select_with(
                                 && (m.value - distance.abs()).abs() <= 1e-6
                         })
                     });
-                    cells.push(
-                        measured
-                            .filter(|_| (origin[k] - analysis.envelope[0][k]).abs() <= 1e-6)
-                            .map_or_else(
-                                || coordinate_number(plan, measured, f, &parameter, distance),
-                                |d| {
-                                    d.terms
-                                        .iter()
-                                        .skip(usize::from(
-                                            d.terms.first().is_some_and(|t| t.ends_with('×')),
-                                        ))
-                                        .map(|t| {
-                                            if has_precision(plan, d) || !plan.sheet.units.is_mm() {
-                                                t.clone()
-                                            } else {
-                                                t.parse::<f64>().map_or_else(
-                                                    |_| t.clone(),
-                                                    |v| schedule_number(v, crate::units::Units::Mm),
-                                                )
-                                            }
-                                        })
-                                        .collect::<Vec<_>>()
-                                        .join(" ")
-                                },
-                            ),
-                    );
+                    // The plan's own label where the table measures from the plan's origin
+                    // and the coordinate is that unsigned distance.
+                    let reused = if stated[k].as_ref().is_some_and(|o| o.2) {
+                        distance > -1e-9
+                    } else {
+                        (origin[k] - analysis.envelope[0][k]).abs() <= 1e-6
+                    };
+                    cells.push(measured.filter(|_| reused).map_or_else(
+                        || coordinate_number(plan, measured, f, &parameter, distance),
+                        |d| {
+                            d.terms
+                                .iter()
+                                .skip(usize::from(
+                                    d.terms.first().is_some_and(|t| t.ends_with('×')),
+                                ))
+                                .map(|t| {
+                                    if has_precision(plan, d) || !plan.sheet.units.is_mm() {
+                                        t.clone()
+                                    } else {
+                                        t.parse::<f64>().map_or_else(
+                                            |_| t.clone(),
+                                            |v| schedule_number(v, crate::units::Units::Mm),
+                                        )
+                                    }
+                                })
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        },
+                    ));
                     // An already rooted coordinate is a schedule restatement in the
                     // same origin frame, not an additional independent locating control.
                     if !source_locations.contains(&(f.to_string(), k)) {
@@ -3182,6 +3251,7 @@ fn select_with(
                 cells.push(entry_cell(
                     analysis,
                     view.direction,
+                    entry_from,
                     surface,
                     direction,
                     plan.sheet.units,
@@ -3357,8 +3427,10 @@ fn select_with(
             id: format!("hole_schedule_{}", view.id.trim_start_matches("v:")), view: Some(view.id.clone()), origin: Some(origin), pcd, covered: Vec::new(),
             rows, default: plan.spec.hole_table == Setting::Auto, basis: {
                 let mut basis = format!("plan-time hole schedule: {n} holes, {crowded} crowded ordinates, {conflicts} leader crossings; local X/Y from the marked datum corner");
-                if !plan.spec.origin.is_empty() || (kept_origin.is_none_or(|origin| origin != analysis.envelope[0]) && crate::dims::pmi_policy::controls_origins(analysis)) {
+                if kept_origin.is_some() && (!plan.spec.origin.is_empty() || (kept_origin.is_some_and(|origin| origin != analysis.envelope[0]) && crate::dims::pmi_policy::controls_origins(analysis))) {
                     basis += &format!("; origin: {}", crate::dims::pmi_policy::origin_description(analysis, &plan.spec));
+                } else if kept_origin.is_none() && (moved || !plan.spec.origin.is_empty() || crate::dims::pmi_policy::controls_origins(analysis)) {
+                    basis += &format!("; origin: {}", origin_description(&stated, analysis.envelope[0]));
                 }
                 basis
             }, state: crate::items::State::Shown, blocks: Vec::new(),
