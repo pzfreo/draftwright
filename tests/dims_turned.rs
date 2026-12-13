@@ -1007,11 +1007,9 @@ fn a_short_disc_on_z_reads_as_turned() {
 /// ø16 band's 30 is then `(30)`, the ø30 band's 40 is drawn, the overall 70 is stated once and
 /// carries no rung, and every turned-step requirement is stated exactly once.
 ///
-/// Ignored (#630): main omits the 40 as conveyed by the overall length and the `(30)`, which is
-/// reference, so the ø30 band's length is missing (lint: `f:turned_step:f0 step.length Missing`)
-/// and the ø16 step is reported `feature_not_located`.
+/// #630: consolidation once walked the `(30)` as a stated dimension and omitted the 40 as
+/// conveyed by the overall length and it (lint: `f:turned_step:f0 step.length Missing`).
 #[test]
-#[ignore = "#630: the moved two-band case omits the band at draftwright's end"]
 fn a_moved_two_band_profile_keeps_its_own_end_band_and_makes_the_datum_band_reference() {
     let (_, a) = model::analyse_native(&fixture("parts/turned.step")).unwrap();
     let spec: Spec = serde_json::from_value(json!({"origin": {"z": "max"}})).unwrap();
