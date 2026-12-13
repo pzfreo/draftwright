@@ -787,6 +787,43 @@ mod tests {
         assert!(doc_only.planner_input.is_none());
     }
 
+    /// A part quiddity refuses to build the planner's input for is planned on draftwright's own
+    /// values, and its plan says so once, with quiddity's reason (#628); a part the planner
+    /// accepts says nothing of it.
+    #[test]
+    fn a_planner_refusal_is_reported_with_its_reason() {
+        let refused = |a: &Analysis| -> Vec<String> {
+            crate::model::plan(a, &Spec::default())
+                .unwrap()
+                .problems
+                .into_iter()
+                .filter(|p| p.code == "dimension_plan_refused")
+                .map(|p| {
+                    assert_eq!(p.severity, "info");
+                    p.message
+                })
+                .collect()
+        };
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/pmi/step/bracket_positions.step.gz");
+        let (_, accepted) = crate::model::analyse_native(&path).unwrap();
+        assert!(accepted.planner_input.as_ref().unwrap().input.is_some());
+        assert!(refused(&accepted).is_empty());
+
+        let Some(corpus) = corpus() else { return };
+        let (_, a) =
+            crate::model::analyse_native(&corpus.join("inventory_refusal/13975.step.gz")).unwrap();
+        let why = a.planner_input.as_ref().unwrap().refused.clone().unwrap();
+        assert!(why.contains("unmeasured-face"), "{why}");
+        let messages = refused(&a);
+        assert_eq!(messages.len(), 1, "{messages:?}");
+        assert!(
+            messages[0].contains("refused") && messages[0].contains(&why),
+            "{}",
+            messages[0]
+        );
+    }
+
     /// The overall sizes are the plan's: on a prismatic corpus part each of the three is the
     /// length of the plan's location spanning the part's bounds along that axis.
     #[test]

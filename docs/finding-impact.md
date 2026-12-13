@@ -138,6 +138,7 @@ requirement-family codes and refuses an unclassified or undocumented emitted cod
 | `dimension_line_crossing` | readability | tidy | Dimension lines cross each other. |
 | `dimension_line_shared` | readability | tidy | Dimension strokes share a line and are harder to distinguish. |
 | `dimension_not_authored` | incomplete | fix_before_printing (information when severity=info) | Authored-only dimensioning leaves this required dimension absent. |
+| `dimension_plan_refused` | advisory | information | quiddity's dimensioning planner refused the part; draftwright's own dimension values are used. |
 | `dimension_scheme_invalid` | decision | fix_before_printing | The authored dimension scheme needs a valid user definition. |
 | `dimension_text_stray` | readability | fix_before_printing | Dimension text is displaced from its own span. |
 | `dimension_view_not_shown` | incomplete | fix_before_printing (information when severity=info) | The dimension requires a view that is not drawn. |
