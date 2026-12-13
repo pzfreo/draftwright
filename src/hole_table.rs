@@ -2702,9 +2702,10 @@ pub(crate) fn line_count(t: &HoleTable, units: crate::units::Units) -> usize {
 }
 
 /// A row's entry cell in its view's frame: X right and Y up as the X and Y columns, Z out of
-/// the page toward the reader. The entry plane is measured from the part's rearmost face, as
-/// X and Y are from its minimum faces, and the drilling direction is `+Z` (toward the reader)
-/// or `−Z` (into the page).
+/// the page toward the reader. The entry plane is measured from *from*, the station along the
+/// view's axis where the origin of that axis stands ([`crate::dims::table_origin`], #618) when it
+/// is not the part's minimum, else from the part's rearmost face; the drilling direction is `+Z`
+/// (toward the reader) or `−Z` (into the page).
 fn entry_cell(
     analysis: &Analysis,
     out: [f64; 3],
@@ -3039,19 +3040,18 @@ fn select_with(
                 }
             }
         }
-        // The entry plane's station along the view's axis, where the plan states one; else
-        // the entry cell measures from the part's rearmost face, as before.
-        let entry_from = stated[axis].as_ref().map(|o| o.0);
-        let rearmost = analysis.envelope[usize::from(view.direction[axis] < 0.0)][axis];
+        // The entry plane's station along the view's axis, where the origin stated there is not
+        // the part's minimum; else the entry cell measures from the part's rearmost face, the
+        // view's own minimum, as before.
+        let entry_from = stated[axis]
+            .as_ref()
+            .map(|o| o.0)
+            .filter(|at| (at - analysis.envelope[0][axis]).abs() > 1e-6);
+        // The origin is stated unless it is the part's minimum corner on every axis.
         let moved = (0..3).any(|k| {
-            stated[k].as_ref().is_some_and(|o| {
-                let from = if k == axis {
-                    rearmost
-                } else {
-                    analysis.envelope[0][k]
-                };
-                (o.0 - from).abs() > 1e-6
-            })
+            stated[k]
+                .as_ref()
+                .is_some_and(|o| (o.0 - analysis.envelope[0][k]).abs() > 1e-6)
         });
         let mut rows = Vec::new();
         let mut replaced = BTreeSet::new();
