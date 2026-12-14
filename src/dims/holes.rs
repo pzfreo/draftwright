@@ -1846,6 +1846,16 @@ pub(crate) fn table_origin(
     Some((o.at, o.named, true))
 }
 
+/// The part's box face at *station* along its axis *k*, as [`Origin::planned`] names a planned
+/// origin there (`the part's front face`); None off the box.
+pub(crate) fn box_face(analysis: &Analysis, k: usize, station: f64) -> Option<String> {
+    let [lo, hi] = analysis.envelope;
+    [(lo[k], LOW[k]), (hi[k], HIGH[k])]
+        .into_iter()
+        .find(|(at, _)| (at - station).abs() < 1e-4)
+        .map(|(_, side)| format!("the part's {side} face"))
+}
+
 /// How far a level's station may lie from the plan's and still be that level, mm: the riser
 /// evidence draftwright's shoulders come from publishes its positions to 0.001 mm, which
 /// quiddity's planner snaps to the faces' exact bound (its `5e-4`).

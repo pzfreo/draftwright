@@ -3550,7 +3550,17 @@ fn select_with(
                 }
                 if entry_from.is_some_and(|(_, inward)| inward) {
                     basis += DEPTH_NOTE;
-                    basis += stated[axis].as_ref().map_or("the face toward the reader", |o| o.1.as_str());
+                    // A kept (pinned) origin there is named as the plan's origin there is, else
+                    // as the part's face it lies on.
+                    let face = stated[axis]
+                        .clone()
+                        .or_else(|| {
+                            crate::dims::table_origin(analysis, &plan.spec, axis)
+                                .filter(|o| (o.0 - origin[axis]).abs() <= 1e-6)
+                        })
+                        .map(|o| o.1)
+                        .or_else(|| crate::dims::box_face(analysis, axis, origin[axis]));
+                    basis += face.as_deref().unwrap_or("the face toward the reader");
                 }
                 basis
             }, state: crate::items::State::Shown, blocks: Vec::new(),
