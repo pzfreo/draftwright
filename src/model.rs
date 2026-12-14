@@ -6229,7 +6229,36 @@ fn install_schedules(
     }
 }
 
+/// Installs *selection* ([`install_selection_forms`]). A depth schedule's note names the face
+/// its entries count from (#618), and the table comes first: a `Z IN` table is kept only with
+/// its note placed. Where the schedules or a depth note find no place, they are installed
+/// `Z OUT`, signed from the same station, with no note
+/// ([`crate::hole_table::Selection::without_depths`]); where that form finds no place either,
+/// the schedules are unavailable, as main's `Z OUT` form was.
 fn install_selection(
+    analysis: &Analysis,
+    selection: &crate::hole_table::Selection,
+    plan: &impl Fn(&crate::hole_table::Selection) -> Result<Plan, Invalid>,
+) -> Result<Option<Plan>, Invalid> {
+    let installed = install_selection_forms(analysis, selection, plan)?;
+    let Some(signed) = selection.without_depths() else {
+        return Ok(installed);
+    };
+    let noted = |p: &Plan| {
+        p.hole_tables
+            .iter()
+            .chain(&p.hole_table)
+            .filter(|t| crate::hole_table::depths(t))
+            .filter_map(crate::hole_table::depth_note)
+            .all(|d| p.notes.iter().any(|n| n.id == d.id && n.placed.is_some()))
+    };
+    if installed.as_ref().is_some_and(noted) {
+        return Ok(installed);
+    }
+    install_selection_forms(analysis, &signed, plan)
+}
+
+fn install_selection_forms(
     analysis: &Analysis,
     selection: &crate::hole_table::Selection,
     plan: &impl Fn(&crate::hole_table::Selection) -> Result<Plan, Invalid>,
@@ -9022,6 +9051,15 @@ fn plan_with_presentation(
             &radius_notes,
             &inactive,
             presentation.map(|p| (p.reserve_origins, p.reserve_radii, p.columns)),
+            // A depth schedule's note is planned with the candidate (#618); its `Z OUT` fallback
+            // has none.
+            presentation.map(|p| {
+                p.tables
+                    .iter()
+                    .filter_map(crate::hole_table::depth_note)
+                    .map(|n| n.text)
+                    .collect::<Vec<_>>()
+            }),
         ))
         // Invariant: Document fields and map keys have JSON representations; serialization performs no external I/O.
         .expect("resolved candidate inputs serialize")
@@ -9815,6 +9853,19 @@ fn plan_with_presentation(
     if exceptions_unstated {
         automatic.retain(|n| n.id == crate::dims::blends::RELIEF_NOTE);
     }
+    // A schedule whose entries are depths from the face toward the reader names that face in a
+    // general note after the others (#618), but before the shallow-relief note: that prints no
+    // number, so it stays last, as it does after a radius note, and the numbers run 1, 2, ….
+    let depth_notes: Vec<_> = presentation
+        .into_iter()
+        .flat_map(|p| &p.tables)
+        .filter_map(crate::hole_table::depth_note)
+        .collect();
+    let at = automatic
+        .iter()
+        .position(|n| n.id == crate::dims::blends::RELIEF_NOTE)
+        .unwrap_or(automatic.len());
+    automatic.splice(at..at, depth_notes.iter().cloned());
     let (extra, block, mut more) = crate::notes::plan_radii(
         &automatic,
         analysis,
@@ -9829,6 +9880,17 @@ fn plan_with_presentation(
         }
     }
     notes.extend(extra);
+    for n in notes
+        .iter_mut()
+        .filter(|n| depth_notes.iter().any(|d| d.id == n.id))
+    {
+        n.default = true;
+        n.basis = format!(
+            "the hole schedule's entry column states depths into the part from the face toward the reader, named here (#618); general note {} in the {} block",
+            n.number,
+            crate::notes::TITLE
+        );
+    }
     problems.extend(more);
     let mut radius_notes_block = if authored.is_empty() {
         notes_block = block;
@@ -9921,10 +9983,12 @@ fn plan_with_presentation(
             });
         }
     }
-    if !notes
-        .iter()
-        .any(|n| n.placed.is_some() && radius_notes.iter().any(|(r, _)| r.id == n.id))
-    {
+    // A placed depth note keeps the block, so the tables still keep clear of it (#618).
+    if !notes.iter().any(|n| {
+        n.placed.is_some()
+            && (radius_notes.iter().any(|(r, _)| r.id == n.id)
+                || depth_notes.iter().any(|d| d.id == n.id))
+    }) {
         if authored.is_empty() {
             notes_block = None;
         } else {
@@ -13716,7 +13780,7 @@ fn render_annotations_with_cuts(
             .iter()
             .map(|r| vec![Vec::new(); r.cells.len()])
             .collect();
-        let headers = if t.view.is_some() { 2 } else { 1 };
+        let headers = crate::hole_table::header_rows(t);
         // Body lines in reading order, down each block and then across; a far-step
         // continuation line belongs to the row above it ([`crate::hole_table::row_lines`]).
         let mut source = None::<usize>;
@@ -13774,8 +13838,57 @@ fn render_annotations_with_cuts(
                 interior: false,
             });
         }
-        for (row, cells) in t.rows.iter().zip(row_runs) {
-            if t.view.is_none() {
+        for (row, mut cells) in t.rows.iter().zip(row_runs) {
+            if t.view.is_none() && t.origin.is_some() {
+                // A coordinate cell is checked in its table's origin frame, as a schedule's
+                // is (#618 review): X and Y each prove their own axis, signed from the origin.
+                for (c, axis) in [(3, "x"), (4, "y")] {
+                    let parameter = format!("location.length.{axis}");
+                    let Some(m) = row.measurements.iter().find(|m| m.parameter == parameter) else {
+                        continue;
+                    };
+                    annotations.push(Annotation {
+                        satisfies: Vec::new(),
+                        approved_claims: Vec::new(),
+                        approved_text: Some(row.cells[c].clone()),
+                        coordinate_origin: t.origin,
+                        name: format!("{}/{}/{axis}", t.id, row.key()),
+                        view: Some("v:plan".into()),
+                        runs: std::mem::take(&mut cells[c]),
+                        claims: vec![Claim {
+                            feature: m.feature.clone(),
+                            parameter: m.parameter.clone(),
+                        }],
+                    });
+                }
+                annotations.push(Annotation {
+                    satisfies: Vec::new(),
+                    approved_claims: Vec::new(),
+                    approved_text: Some(
+                        row.cells
+                            .iter()
+                            .take(3)
+                            .skip(1)
+                            .filter(|c| !c.is_empty())
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join(" "),
+                    ),
+                    coordinate_origin: None,
+                    name: format!("{}/{}", t.id, row.key()),
+                    view: Some("v:plan".into()),
+                    runs: cells.into_iter().take(3).flatten().collect(),
+                    claims: row
+                        .measurements
+                        .iter()
+                        .filter(|m| !m.parameter.starts_with("location.length."))
+                        .map(|m| Claim {
+                            feature: m.feature.clone(),
+                            parameter: m.parameter.clone(),
+                        })
+                        .collect(),
+                });
+            } else if t.view.is_none() {
                 annotations.push(Annotation {
                     satisfies: Vec::new(),
                     approved_claims: Vec::new(),
@@ -13816,17 +13929,34 @@ fn render_annotations_with_cuts(
                             runs,
                             claims: vec![Claim {
                                 feature: row.feature.clone(),
+                                // The view's out-of-page direction, and `@` the station the
+                                // entries measure from where it is not the rearmost face, `in:`
+                                // where they count into the part (#618).
                                 parameter: format!(
                                     "entry.view.{}",
                                     t.view
                                         .as_ref()
                                         .and_then(|v| plan.views.iter().find(|w| &w.id == v))
                                         .map_or_else(String::new, |v| {
-                                            v.direction
+                                            let mut s = v
+                                                .direction
                                                 .iter()
                                                 .map(|d| format!("{d:.6}"))
                                                 .collect::<Vec<_>>()
-                                                .join(",")
+                                                .join(",");
+                                            if let Some((at, inward)) =
+                                                crate::hole_table::entry_claim(
+                                                    analysis,
+                                                    t,
+                                                    v.direction,
+                                                )
+                                            {
+                                                s += &format!(
+                                                    "@{}{at:.9}",
+                                                    if inward { "in:" } else { "" }
+                                                );
+                                            }
+                                            s
                                         })
                                 ),
                             }],
