@@ -100,7 +100,7 @@ fn tag_box(b: &Balloon) -> Rect {
 
 /// Rewrite cells in their existing slots, without calling the table layouter.
 fn cells(t: &mut HoleTable) {
-    let headers = if t.view.is_some() { 2 } else { 1 };
+    let headers = super::header_rows(t);
     // The printed lines, a far-step row as two ([`super::row_lines`]), fill the blocks' filled
     // slots in order; padding slots stay blank.
     let lines: Vec<Vec<String>> = if t.view.is_some() {
@@ -405,7 +405,7 @@ fn blocked(
     }
     for block in &t.blocks {
         if let Some(p) = &block.placed {
-            for row in block.rows.iter().skip(if t.view.is_some() { 2 } else { 1 }) {
+            for row in block.rows.iter().skip(super::header_rows(t)) {
                 for (c, text) in row.iter().enumerate() {
                     if p.columns.len() <= c + 1 {
                         return Err("the fixed column bounds are missing");

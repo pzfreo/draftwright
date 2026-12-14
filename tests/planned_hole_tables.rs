@@ -1316,6 +1316,47 @@ fn a_depth_table_whose_note_has_no_place_reads_z_out_without_it() {
     );
 }
 
+// #618 review: the depth note names its face in drawing words, from one source, however the
+// origin was given. editor_pmi's plan view under a Spec origin `z: max` measures its entries
+// from the top face, the face toward the reader: the note says TOP FACE, never the Spec's key
+// (`ORIGIN/Z MAX`) or a face reference.
+#[test]
+fn a_spec_origin_depth_note_names_the_face_in_drawing_words() {
+    let (_, analysis) = cache::native(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/parts/editor_pmi.step"),
+    );
+    let spec = model::edit(
+        &Spec::default(),
+        &serde_json::json!([
+            {"op":"set","path":"hole_table","value":"always"},
+            {"op":"set","path":"sheet/size","value":"A2"},
+            {"op":"set","path":"sheet/scale","value":"2:1"},
+            {"op":"set","path":"origin/z","value":"max"},
+        ]),
+    )
+    .unwrap();
+    let p = model::plan_recovered(&analysis, &spec).unwrap();
+    let t = p
+        .hole_tables
+        .iter()
+        .find(|t| t.id == "hole_schedule_plan")
+        .expect("plan schedule");
+    assert_eq!(t.blocks[0].rows[1][4], "Z IN / DIR", "{}", t.basis);
+    let notes: Vec<_> = p
+        .notes
+        .iter()
+        .filter(|n| n.text.contains(" HOLES Z: DEPTH FROM "))
+        .collect();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].placed.is_some());
+    assert_eq!(notes[0].text, "PLAN HOLES Z: DEPTH FROM TOP FACE");
+    for n in &notes {
+        for row in &n.rows {
+            assert!(!row.contains("ORIGIN/") && !row.contains("FACE:"), "{row}");
+        }
+    }
+}
+
 // The entry column is in the view's frame (X right, Y up, Z out of the page, or into it as a
 // depth from the face toward the reader, #618), as X and Y are: a side or front view never
 // states a part-frame axis there, and lint rejects one.

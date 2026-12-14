@@ -6230,9 +6230,11 @@ fn install_schedules(
 }
 
 /// Installs *selection* ([`install_selection_forms`]). A depth schedule's note names the face
-/// its entries count from (#618), and the table comes first: where the schedules or a depth
-/// note find no place, they are installed `Z OUT`, signed from the same station, with no note
-/// ([`crate::hole_table::Selection::without_depths`]), and the depths only where that fails too.
+/// its entries count from (#618), and the table comes first: a `Z IN` table is kept only with
+/// its note placed. Where the schedules or a depth note find no place, they are installed
+/// `Z OUT`, signed from the same station, with no note
+/// ([`crate::hole_table::Selection::without_depths`]); where that form finds no place either,
+/// the schedules are unavailable, as main's `Z OUT` form was.
 fn install_selection(
     analysis: &Analysis,
     selection: &crate::hole_table::Selection,
@@ -6253,7 +6255,7 @@ fn install_selection(
     if installed.as_ref().is_some_and(noted) {
         return Ok(installed);
     }
-    Ok(install_selection_forms(analysis, &signed, plan)?.or(installed))
+    install_selection_forms(analysis, &signed, plan)
 }
 
 fn install_selection_forms(
@@ -13778,7 +13780,7 @@ fn render_annotations_with_cuts(
             .iter()
             .map(|r| vec![Vec::new(); r.cells.len()])
             .collect();
-        let headers = if t.view.is_some() { 2 } else { 1 };
+        let headers = crate::hole_table::header_rows(t);
         // Body lines in reading order, down each block and then across; a far-step
         // continuation line belongs to the row above it ([`crate::hole_table::row_lines`]).
         let mut source = None::<usize>;
@@ -13836,8 +13838,57 @@ fn render_annotations_with_cuts(
                 interior: false,
             });
         }
-        for (row, cells) in t.rows.iter().zip(row_runs) {
-            if t.view.is_none() {
+        for (row, mut cells) in t.rows.iter().zip(row_runs) {
+            if t.view.is_none() && t.origin.is_some() {
+                // A coordinate cell is checked in its table's origin frame, as a schedule's
+                // is (#618 review): X and Y each prove their own axis, signed from the origin.
+                for (c, axis) in [(3, "x"), (4, "y")] {
+                    let parameter = format!("location.length.{axis}");
+                    let Some(m) = row.measurements.iter().find(|m| m.parameter == parameter) else {
+                        continue;
+                    };
+                    annotations.push(Annotation {
+                        satisfies: Vec::new(),
+                        approved_claims: Vec::new(),
+                        approved_text: Some(row.cells[c].clone()),
+                        coordinate_origin: t.origin,
+                        name: format!("{}/{}/{axis}", t.id, row.key()),
+                        view: Some("v:plan".into()),
+                        runs: std::mem::take(&mut cells[c]),
+                        claims: vec![Claim {
+                            feature: m.feature.clone(),
+                            parameter: m.parameter.clone(),
+                        }],
+                    });
+                }
+                annotations.push(Annotation {
+                    satisfies: Vec::new(),
+                    approved_claims: Vec::new(),
+                    approved_text: Some(
+                        row.cells
+                            .iter()
+                            .take(3)
+                            .skip(1)
+                            .filter(|c| !c.is_empty())
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join(" "),
+                    ),
+                    coordinate_origin: None,
+                    name: format!("{}/{}", t.id, row.key()),
+                    view: Some("v:plan".into()),
+                    runs: cells.into_iter().take(3).flatten().collect(),
+                    claims: row
+                        .measurements
+                        .iter()
+                        .filter(|m| !m.parameter.starts_with("location.length."))
+                        .map(|m| Claim {
+                            feature: m.feature.clone(),
+                            parameter: m.parameter.clone(),
+                        })
+                        .collect(),
+                });
+            } else if t.view.is_none() {
                 annotations.push(Annotation {
                     satisfies: Vec::new(),
                     approved_claims: Vec::new(),
