@@ -435,6 +435,11 @@ fn plan_revision_scoped(
         after = crate::units::record_default(analysis, after);
     }
     crate::engine_pins::persist(analysis, &mut after, Some(before));
+    // The standing pin problems a cold reload of the Spec this leaves reports, from its pins as
+    // just persisted (#614). A pinned load reports its own.
+    if !crate::engine_pins::loading() {
+        crate::engine_pins::standing_reports(analysis, &mut after);
+    }
     Ok(after)
 }
 

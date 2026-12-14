@@ -87,6 +87,12 @@ pub(super) fn wants(
     result
 }
 
+/// The problems [`wants`] finds: under loaded pins, their `engine_pins_origin_changed` among them
+/// (`crate::engine_pins::standing_reports`, #614).
+pub(crate) fn wants_problems(a: &Analysis, s: &Spec) -> Vec<Problem> {
+    wants(a, s).1
+}
+
 /// A pinned location keeps the origin it was drawn from (#611). Where the planner now measures
 /// it from another origin (quiddity's planned origin, a round end's axis), the pinned origin and
 /// value are kept and [`origin_changed`] reports it. On a part whose PMI controls its origins,

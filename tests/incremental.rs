@@ -3072,3 +3072,170 @@ fn a_reference_rung_stays_reference_on_a_pinned_re_plan() {
     assert_eq!(kept.label, "(13.8)");
     assert_eq!(states(&pinned), states(&again));
 }
+
+/// The session's pin problems, and a cold reload's of the Spec it now holds (#614).
+fn pin_problems_as_reloaded(name: &str, bytes: &[u8], s: &Session) -> (Vec<Value>, Vec<Value>) {
+    let set = |s: &Session| {
+        let mut v: Vec<Value> = pin_problems(s).into_iter().map(value).collect();
+        v.sort_by_key(|p| p["id"].to_string());
+        v
+    };
+    (set(s), set(&reopen_bytes(name, bytes, s.spec().clone())))
+}
+/// cadgenbench 245's pins with slot f293's y location recorded from the front side, where the
+/// planner now measures it from the back face (as in
+/// `a_pinned_location_keeps_its_origin_when_the_planner_moves_it`).
+fn cgb245_origin_moved() -> Option<(Vec<u8>, Spec)> {
+    let dir = crate::corpus::dir()?;
+    let bytes = std::fs::read(dir.join("cadgenbench_inputs/cgb245.step")).unwrap();
+    let pinned = pin_bytes("cgb245", &bytes);
+    let lo = pinned.analysis().envelope[0][1];
+    let mut spec = pinned.spec().clone();
+    let basis = spec
+        .engine_pins
+        .as_mut()
+        .unwrap()
+        .annotations
+        .get_mut(CGB245_SLOT)
+        .unwrap()
+        .basis
+        .as_mut()
+        .unwrap();
+    basis.station = lo;
+    basis.from = Some("the part's front side".into());
+    Some((bytes, spec))
+}
+const CGB245_SLOT: &str = "d:f:slot:f293/location_slot_across.length";
+fn origin_changed(s: &Session) -> bool {
+    pin_problems(s)
+        .iter()
+        .any(|p| p.code == "engine_pins_origin_changed" && p.subjects == [CGB245_SLOT])
+}
+
+#[test]
+fn a_session_lists_the_pin_problems_a_reload_lists() {
+    // A live session keeps reporting a pinned origin change after its next incremental and
+    // full applies, as a cold reload of the Spec it holds does (#614).
+    let Some((bytes, spec)) = cgb245_origin_moved() else {
+        return;
+    };
+    let mut s = reopen_bytes("cgb245", &bytes, spec);
+    assert!(origin_changed(&s), "{:?}", pin_problems(&s));
+    s.apply_incremental(&[], true).unwrap();
+    let (session, reload) = pin_problems_as_reloaded("cgb245", &bytes, &s);
+    assert_eq!(session, reload, "after an incremental apply");
+    assert!(origin_changed(&s), "{session:?}");
+    s.apply(&[], true).unwrap();
+    let (session, reload) = pin_problems_as_reloaded("cgb245", &bytes, &s);
+    assert_eq!(session, reload, "after a full apply");
+    assert!(origin_changed(&s), "{session:?}");
+}
+
+#[test]
+fn a_session_clears_a_pin_problem_once_its_cause_is_gone() {
+    // Re-basing the location in a live session ends its origin change; the session then lists
+    // what a cold reload lists (#614).
+    let Some((bytes, spec)) = cgb245_origin_moved() else {
+        return;
+    };
+    let mut s = reopen_bytes("cgb245", &bytes, spec);
+    s.apply_incremental(&[], true).unwrap();
+    assert!(origin_changed(&s), "{:?}", pin_problems(&s));
+    s.apply_incremental(&[Op::add("engine_pins/rebase", json!(CGB245_SLOT))], true)
+        .unwrap();
+    assert!(!origin_changed(&s), "{:?}", pin_problems(&s));
+    let (session, reload) = pin_problems_as_reloaded("cgb245", &bytes, &s);
+    assert_eq!(session, reload);
+    let d = s
+        .plan()
+        .dimensions
+        .iter()
+        .find(|d| d.id == CGB245_SLOT)
+        .unwrap();
+    assert!((d.value - 129.490).abs() < 1e-3, "{}", d.value);
+}
+
+#[test]
+fn a_session_and_a_reload_agree_on_partly_retained_pins() {
+    // CTC-02 with seat f469's y location recorded 10 from where it was drawn: the load releases
+    // seat f473's pin and says so. The session's later applies list what a cold reload of the
+    // Spec they hold lists (#614).
+    let bytes = source("ctc02");
+    let pinned = pin_bytes("ctc02", &bytes);
+    let wire = ctc02_seat_origins_moved(&pinned, false);
+    let mut s = reopen_bytes("ctc02", &bytes, serde_json::from_value(wire).unwrap());
+    assert!(
+        pin_problems(&s)
+            .iter()
+            .any(|p| p.code == "engine_pins_partly_retained"),
+        "{:?}",
+        pin_problems(&s)
+    );
+    s.apply_incremental(&[], true).unwrap();
+    let (session, reload) = pin_problems_as_reloaded("ctc02", &bytes, &s);
+    assert_eq!(session, reload, "after an incremental apply");
+    s.apply(&[], true).unwrap();
+    let (session, reload) = pin_problems_as_reloaded("ctc02", &bytes, &s);
+    assert_eq!(session, reload, "after a full apply");
+}
+
+#[test]
+fn a_session_keeps_reporting_a_location_with_no_drawn_origin() {
+    // The plate-and-pin fixture's hole f23 is located from two plate edges, so its pins can
+    // record no drawn origin and every load reports them unknown. So does the session, after
+    // its next incremental and full applies (#614).
+    let bytes = source("plate_pin");
+    let pinned = pin_bytes("plate_pin", &bytes);
+    let mut s = reopen_bytes("plate_pin", &bytes, pinned.spec().clone());
+    let unknown = |s: &Session| {
+        pin_problems(s)
+            .iter()
+            .any(|p| p.code == "engine_pins_origin_unknown")
+    };
+    assert!(unknown(&s), "{:?}", pin_problems(&s));
+    s.apply_incremental(&[], true).unwrap();
+    let (session, reload) = pin_problems_as_reloaded("plate_pin", &bytes, &s);
+    assert_eq!(session, reload, "after an incremental apply");
+    assert!(unknown(&s), "{session:?}");
+    s.apply(&[], true).unwrap();
+    let (session, reload) = pin_problems_as_reloaded("plate_pin", &bytes, &s);
+    assert_eq!(session, reload, "after a full apply");
+}
+
+/// Tolerance `±0.1` set on *id*, through an incremental apply, then its removal, then an undo: after
+/// each, the session lists the pin problems a cold reload of the Spec it holds lists (#614).
+fn edits_agree_with_a_reload(name: &str, bytes: &[u8], spec: Spec, id: &str) {
+    let path = format!("dimensions/{}/tolerance", draftwright::items::key(id));
+    let mut s = reopen_bytes(name, bytes, spec);
+    for (step, ops) in [
+        ("tolerance", vec![Op::set(&path, json!("±0.1"))]),
+        ("removed", vec![Op::remove(&path)]),
+    ] {
+        s.apply_incremental(&ops, true).unwrap();
+        let (session, reload) = pin_problems_as_reloaded(name, bytes, &s);
+        assert_eq!(session, reload, "{name}: {step}");
+    }
+    s.undo().unwrap();
+    let (session, reload) = pin_problems_as_reloaded(name, bytes, &s);
+    assert_eq!(session, reload, "{name}: undo");
+}
+
+#[test]
+fn a_session_lists_a_reloads_pin_problems_after_an_edit_and_its_undo() {
+    let bytes = source("plate_pin");
+    let pinned = pin_bytes("plate_pin", &bytes);
+    edits_agree_with_a_reload(
+        "plate_pin",
+        &bytes,
+        pinned.spec().clone(),
+        "d:f:hole:f23/location.length.f2.e5",
+    );
+}
+
+#[test]
+fn a_session_lists_a_reloads_origin_change_after_an_edit_and_its_undo() {
+    let Some((bytes, spec)) = cgb245_origin_moved() else {
+        return;
+    };
+    edits_agree_with_a_reload("cgb245", &bytes, spec, CGB245_SLOT);
+}
