@@ -486,6 +486,45 @@ fn default_nominals_preserve_hundredths_and_report_the_three_place_limit() {
     );
 }
 
+/// #605: a label kept with established one-decimal text prints its nominal more coarsely than
+/// the default three places; the same `nominal_rounded` rule names that rounding.
+#[test]
+fn retained_one_decimal_term_reports_its_rounding() {
+    let (_, mut a) = analysed("plate");
+    let hole = a.features.iter_mut().find(|f| f.kind == "hole").unwrap();
+    let id = format!("d:{}/bore.diameter", hole.id);
+    hole.parameters.insert("diameter".into(), json!(6.23456));
+    let mut plan = model::plan(&a, &Spec::default()).unwrap();
+    let d = plan.dimensions.iter_mut().find(|d| d.id == id).unwrap();
+    assert!(d.label.contains("6.235"), "{}", d.label);
+    d.label = d.label.replace("6.235", "6.2");
+    d.terms = d.terms.iter().map(|t| t.replace("6.235", "6.2")).collect();
+    let label = d.label.clone();
+    draftwright::completeness::report(&a, &mut plan);
+    let warning = plan
+        .problems
+        .iter()
+        .find(|p| p.code == "nominal_rounded" && p.subjects.contains(&id))
+        .unwrap_or_else(|| panic!("{label} must report its one-decimal rounding"));
+    assert_eq!(warning.severity, "info");
+    assert!(
+        warning.message.contains("6.23456")
+            && warning.message.contains("prints 6.2 to 1 decimal place"),
+        "{}",
+        warning.message
+    );
+    // A one-decimal term that is the measured value itself is not rounding.
+    let hole = a.features.iter_mut().find(|f| f.kind == "hole").unwrap();
+    hole.parameters.insert("diameter".into(), json!(6.2));
+    let exact = model::plan(&a, &Spec::default()).unwrap();
+    assert!(
+        !exact
+            .problems
+            .iter()
+            .any(|p| p.code == "nominal_rounded" && p.subjects.contains(&id))
+    );
+}
+
 #[test]
 fn rescue_hole_table_reports_its_printed_three_place_nominal_limit() {
     let (part, mut a) = analysed("scattered_holes");
