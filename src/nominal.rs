@@ -87,7 +87,10 @@ pub(crate) fn report(plan: &mut crate::model::Plan) {
     plan.problems.retain(|p| p.code != "nominal_rounded");
     let spec = &plan.spec;
     let mut problems = std::collections::BTreeMap::new();
-    let mut check = |id: &str, measurements: &[crate::dims::Measurement], text: &str| {
+    let mut check = |id: &str,
+                     measurements: &[crate::dims::Measurement],
+                     text: &str,
+                     coarse: bool| {
         for m in measurements {
             let measurement = format!("d:{}/{}", m.feature, m.parameter);
             if spec.precision.contains_key(&measurement)
@@ -111,10 +114,9 @@ pub(crate) fn report(plan: &mut crate::model::Plan) {
             // Report only a numeric term that is actually printed on this carrier.
             // Trimming an angle's trailing zeroes changes spelling, not its
             // rounded numeric value, and must not hide rounding evidence.
-            let printed_here = text
-                .split(|c: char| !c.is_ascii_digit() && c != '.' && c != '-')
-                .find(|token| {
-                    *token == printed
+            let tokens = || text.split(|c: char| !c.is_ascii_digit() && c != '.' && c != '-');
+            let printed_here = tokens().find(|token| {
+                *token == printed
                         // A metric label may drop the rounded value's trailing zeros (a plan
                         // level's 18.61 for 18.609665): still the same rounded value.
                         || (units.is_mm()
@@ -124,19 +126,57 @@ pub(crate) fn report(plan: &mut crate::model::Plan) {
                             || (m.feature.starts_with("f:modelled_thread:")
                                 && m.parameter == "thread"))
                             && token.parse::<f64>().ok() == printed.parse::<f64>().ok())
-                });
-            if let Some(shown) = printed_here
-                && printed
+            });
+            // A term printed to fewer places than the default (an established
+            // one-decimal label, #605) is still this nominal, rounded: the
+            // measured value correctly rounded at the term's own places. A term
+            // another measurement on the carrier prints exactly is that one's.
+            // Authored PMI owns its layout and precision (`authored_pmi` above):
+            // its text is the author's nominal, not a rounding made here. A PMI
+            // carrier is one `pmi_policy::authored` names: a `d:pmi:` id, or a
+            // measurement of a `pmi:` feature (#265). A carrier that does not
+            // print these measurements (a table's superseded spans) rounds none.
+            let places = |t: &str| t.split_once('.').map_or(0, |(_, tail)| tail.len());
+            let coarser = || {
+                if !coarse
+                    || id.starts_with("d:pmi:")
+                    || measurements.iter().any(|m| m.feature.starts_with("pmi:"))
+                {
+                    return None;
+                }
+                tokens().find(|token| {
+                    let k = places(token);
+                    k >= 1
+                        && k < places(&printed)
+                        && !measurements.iter().any(|o| units.format(o.value) == *token)
+                        && token.parse::<f64>().is_ok_and(|v| {
+                            (v - clean(units.from_mm(m.value))).abs()
+                                <= 0.5 * 10f64.powi(-(k as i32)) + 1e-9
+                        })
+                })
+            };
+            let default_limit = printed_here.is_some();
+            if let Some(shown) = printed_here.or_else(coarser)
+                && shown
                     .parse::<f64>()
                     .is_ok_and(|v| (v - clean(units.from_mm(m.value))).abs() > 1e-6 + 1e-12)
             {
+                let limit = if default_limit {
+                    "at the default three-place limit".to_string()
+                } else {
+                    format!(
+                        "to {} decimal place{}, coarser than the default three-place limit",
+                        places(shown),
+                        if places(shown) == 1 { "" } else { "s" }
+                    )
+                };
                 problems.insert((id.to_string(), measurement.clone()), crate::model::Problem {
                     id: format!("p:nominal_rounded:{id}:{measurement}"),
                     code: "nominal_rounded".into(), severity: "info".into(),
                     message: if plan.sheet.units.is_mm() {
-                        format!("The dimension {text:?} has modelled nominal {} but prints {shown} at the default three-place limit.", clean(m.value))
+                        format!("The dimension {text:?} has modelled nominal {} but prints {shown} {limit}.", clean(m.value))
                     } else {
-                        format!("The dimension {text:?}: modelled nominal {} mm prints {shown} in at the default three-place limit.", clean(m.value))
+                        format!("The dimension {text:?}: modelled nominal {} mm prints {shown} in {limit}.", clean(m.value))
                     },
                     subjects: vec![id.into()], ..Default::default()
                 });
@@ -145,12 +185,12 @@ pub(crate) fn report(plan: &mut crate::model::Plan) {
     };
     for d in &plan.dimensions {
         if d.placed.is_some() {
-            check(&d.id, &d.measurements, &d.label);
+            check(&d.id, &d.measurements, &d.label, true);
         }
     }
     for n in &plan.notes {
         if n.placed.is_some() {
-            check(&n.id, &n.measurements, &n.text);
+            check(&n.id, &n.measurements, &n.text, true);
         }
     }
     for t in plan.hole_table.iter().chain(&plan.hole_tables) {
@@ -161,9 +201,10 @@ pub(crate) fn report(plan: &mut crate::model::Plan) {
             .cloned()
             .collect::<Vec<_>>()
             .join(" ");
-        check(&t.id, &t.covered, &text);
+        // `covered` holds measurements the table supersedes, not prints.
+        check(&t.id, &t.covered, &text, false);
         for r in &t.rows {
-            check(&t.id, &r.measurements, &r.cells.join(" "));
+            check(&t.id, &r.measurements, &r.cells.join(" "), true);
         }
     }
     if let Some(t) = &plan.radius_table
@@ -180,7 +221,7 @@ pub(crate) fn report(plan: &mut crate::model::Plan) {
                 parameter: parameter.into(),
                 value,
             });
-            check(&r.dimension, &measurements, &cells.join(" "));
+            check(&r.dimension, &measurements, &cells.join(" "), true);
         }
     }
     if !plan.sheet.units.is_mm() && !problems.is_empty() {

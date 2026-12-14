@@ -2113,6 +2113,41 @@ fn cgb217() -> Option<(std::sync::Arc<draftwright::haecceity::Part>, Analysis)> 
     Some(crate::cache::native(&path))
 }
 
+/// #605: f23's bore keeps the established one-decimal text on its unchanged model-ink run.
+/// Its printed diameter states the measured value at the default precision, or a
+/// `nominal_rounded` problem names the rounding.
+#[test]
+fn cgb217_retained_one_decimal_bore_reports_its_rounding() {
+    let Some((_, a)) = cgb217() else { return };
+    let p = crate::cache::default_plan(&a, true);
+    let id = "d:f:hole:f23/bore.diameter";
+    let d = p.dimensions.iter().find(|d| d.id == id).expect("f23 bore");
+    let m = d
+        .measurements
+        .iter()
+        .find(|m| m.parameter == "bore.diameter")
+        .unwrap();
+    let exact = draftwright::dims::fmt(m.value);
+    let printed: Vec<&str> = d
+        .label
+        .split(|c: char| !c.is_ascii_digit() && c != '.')
+        .filter(|t| t.contains('.') && t.parse::<f64>().is_ok_and(|v| (v - m.value).abs() < 0.5))
+        .collect();
+    assert_eq!(printed.len(), 1, "{}", d.label);
+    let named = p.problems.iter().any(|q| {
+        q.code == "nominal_rounded"
+            && q.subjects.iter().any(|s| s == id)
+            && q.message.contains(printed[0])
+    });
+    assert!(
+        printed[0] == exact || named,
+        "{} prints {} for {}: no nominal_rounded names it",
+        d.label,
+        printed[0],
+        m.value
+    );
+}
+
 const COMPOUND_HOLES: [&str; 3] = ["f:hole:f26", "f:hole:f28", "f:hole:f41"];
 
 fn assert_automatic_auxiliary_witnesses(
