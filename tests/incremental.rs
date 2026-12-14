@@ -3178,3 +3178,26 @@ fn a_session_and_a_reload_agree_on_partly_retained_pins() {
     let (session, reload) = pin_problems_as_reloaded("ctc02", &bytes, &s);
     assert_eq!(session, reload, "after a full apply");
 }
+
+#[test]
+fn a_session_keeps_reporting_a_location_with_no_drawn_origin() {
+    // The plate-and-pin fixture's hole f23 is located from two plate edges, so its pins can
+    // record no drawn origin and every load reports them unknown. So does the session, after
+    // its next incremental and full applies (#614).
+    let bytes = source("plate_pin");
+    let pinned = pin_bytes("plate_pin", &bytes);
+    let mut s = reopen_bytes("plate_pin", &bytes, pinned.spec().clone());
+    let unknown = |s: &Session| {
+        pin_problems(s)
+            .iter()
+            .any(|p| p.code == "engine_pins_origin_unknown")
+    };
+    assert!(unknown(&s), "{:?}", pin_problems(&s));
+    s.apply_incremental(&[], true).unwrap();
+    let (session, reload) = pin_problems_as_reloaded("plate_pin", &bytes, &s);
+    assert_eq!(session, reload, "after an incremental apply");
+    assert!(unknown(&s), "{session:?}");
+    s.apply(&[], true).unwrap();
+    let (session, reload) = pin_problems_as_reloaded("plate_pin", &bytes, &s);
+    assert_eq!(session, reload, "after a full apply");
+}
