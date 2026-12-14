@@ -19,9 +19,14 @@ for name in sorted(metrics):
     changed.append(name)
     assert metrics[name].get('schedule_ink') == 0, f'{name}: new schedule ink collides'
     for table in tables:
+        # An axis may read negative only where the table states an origin off the box minimum (#618).
+        stated = dict(term.split(': ', 1) for term in next(
+            (part.removeprefix('origin: ') for part in table.get('basis', '').split('; ')
+             if part.startswith('origin: ')), '').split(', ') if ': ' in term)
         for row in table['rows']:
             assert len(row['cells']) >= 5 and '/' in row['cells'][4], f'{name}: missing entry distinction'
-            assert all(m['value'] >= -1e-6 for m in row['measurements']
+            assert all(m['value'] >= -1e-6 or stated.get(m['parameter'][-1], 'box minimum') != 'box minimum'
+                       for m in row['measurements']
                        if m['parameter'].startswith('location.length.')), f'{name}: negative ordinate'
             markers = [b for b in plan['balloons'] if row['feature'] in b['features'] and b['certifying']]
             assert len(markers) == 1 and row['tag'] in markers[0]['tag'].split('/'), f'{name}: missing/ambiguous tag'
@@ -37,4 +42,4 @@ for name in sorted(metrics):
                         if r['feature'] in circle['members'])
         assert angles == [30, 60, 90, 120, 150, 210, 240, 270, 300, 330], 'false angular positions'
         assert 'PCD' in table['blocks'][0]['rows'][0][1]
-print(f'{len(changed)} scheduled parts: positive coordinates, entry distinctions, measured clear tags; CTC-05 PCD/angles')
+print(f'{len(changed)} scheduled parts: coordinates signed only off a stated origin, entry distinctions, measured clear tags; CTC-05 PCD/angles')
