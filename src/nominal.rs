@@ -87,7 +87,10 @@ pub(crate) fn report(plan: &mut crate::model::Plan) {
     plan.problems.retain(|p| p.code != "nominal_rounded");
     let spec = &plan.spec;
     let mut problems = std::collections::BTreeMap::new();
-    let mut check = |id: &str, measurements: &[crate::dims::Measurement], text: &str| {
+    let mut check = |id: &str,
+                     measurements: &[crate::dims::Measurement],
+                     text: &str,
+                     coarse: bool| {
         for m in measurements {
             let measurement = format!("d:{}/{}", m.feature, m.parameter);
             if spec.precision.contains_key(&measurement)
@@ -129,10 +132,16 @@ pub(crate) fn report(plan: &mut crate::model::Plan) {
             // measured value correctly rounded at the term's own places. A term
             // another measurement on the carrier prints exactly is that one's.
             // Authored PMI owns its layout and precision (`authored_pmi` above):
-            // its text is the author's nominal, not a rounding made here.
+            // its text is the author's nominal, not a rounding made here. A PMI
+            // carrier is one `pmi_policy::authored` names: a `d:pmi:` id, or a
+            // measurement of a `pmi:` feature (#265). A carrier that does not
+            // print these measurements (a table's superseded spans) rounds none.
             let places = |t: &str| t.split_once('.').map_or(0, |(_, tail)| tail.len());
             let coarser = || {
-                if id.starts_with("d:pmi:") {
+                if !coarse
+                    || id.starts_with("d:pmi:")
+                    || measurements.iter().any(|m| m.feature.starts_with("pmi:"))
+                {
                     return None;
                 }
                 tokens().find(|token| {
@@ -141,7 +150,7 @@ pub(crate) fn report(plan: &mut crate::model::Plan) {
                         && k < places(&printed)
                         && !measurements.iter().any(|o| units.format(o.value) == *token)
                         && token.parse::<f64>().is_ok_and(|v| {
-                            (v - units.from_mm(m.value)).abs()
+                            (v - clean(units.from_mm(m.value))).abs()
                                 <= 0.5 * 10f64.powi(-(k as i32)) + 1e-9
                         })
                 })
@@ -176,12 +185,12 @@ pub(crate) fn report(plan: &mut crate::model::Plan) {
     };
     for d in &plan.dimensions {
         if d.placed.is_some() {
-            check(&d.id, &d.measurements, &d.label);
+            check(&d.id, &d.measurements, &d.label, true);
         }
     }
     for n in &plan.notes {
         if n.placed.is_some() {
-            check(&n.id, &n.measurements, &n.text);
+            check(&n.id, &n.measurements, &n.text, true);
         }
     }
     for t in plan.hole_table.iter().chain(&plan.hole_tables) {
@@ -192,9 +201,10 @@ pub(crate) fn report(plan: &mut crate::model::Plan) {
             .cloned()
             .collect::<Vec<_>>()
             .join(" ");
-        check(&t.id, &t.covered, &text);
+        // `covered` holds measurements the table supersedes, not prints.
+        check(&t.id, &t.covered, &text, false);
         for r in &t.rows {
-            check(&t.id, &r.measurements, &r.cells.join(" "));
+            check(&t.id, &r.measurements, &r.cells.join(" "), true);
         }
     }
     if let Some(t) = &plan.radius_table
@@ -211,7 +221,7 @@ pub(crate) fn report(plan: &mut crate::model::Plan) {
                 parameter: parameter.into(),
                 value,
             });
-            check(&r.dimension, &measurements, &cells.join(" "));
+            check(&r.dimension, &measurements, &cells.join(" "), true);
         }
     }
     if !plan.sheet.units.is_mm() && !problems.is_empty() {

@@ -1497,6 +1497,37 @@ fn authored_pmi_text_is_not_reported_as_a_coarser_rounding() {
     assert_eq!(rounded.len(), 10, "{rounded:?}");
 }
 
+/// #605 review: a carrier that conveys a `pmi:` measurement under a geometry id is
+/// authored too (`pmi_policy::authored`, #265), so its PMI text is not a coarser rounding.
+#[test]
+fn a_geometry_carrier_of_authored_pmi_is_not_reported_as_a_coarser_rounding() {
+    let (_, a, mut plan) = planned("GRM-03_thumbwheel_drive_screw_AP242_PMI");
+    let id = "d:f:turned_step:f12/step.length";
+    let d = plan
+        .dimensions
+        .iter_mut()
+        .find(|d| d.id == id)
+        .expect("f12 step");
+    assert_eq!(d.label, "3.2");
+    assert!(d.measurements.iter().any(|m| m.feature.starts_with("pmi:")));
+    // A modelled 3.2013 under the authored 3.2: the author's nominal, not a rounding here.
+    for m in &mut d.measurements {
+        m.value = 3.2013;
+    }
+    draftwright::completeness::report(&a, &mut plan);
+    assert!(
+        !plan
+            .problems
+            .iter()
+            .any(|p| p.code == "nominal_rounded" && p.subjects.iter().any(|s| s == id)),
+        "{:?}",
+        plan.problems
+            .iter()
+            .filter(|p| p.code == "nominal_rounded")
+            .collect::<Vec<_>>()
+    );
+}
+
 #[test]
 fn an_inch_pmi_span_covers_the_default_extent_despite_geometric_roundoff() {
     let (_, a, plan) = planned("nist_stc_06_asme1_ap242-e3");

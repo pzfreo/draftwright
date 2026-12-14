@@ -525,6 +525,50 @@ fn retained_one_decimal_term_reports_its_rounding() {
     );
 }
 
+/// #605 review: a table's `covered` measurements are superseded, not printed, so no
+/// coordinate or depth cell near one of them reads as its coarser rounding.
+#[test]
+fn hole_table_cells_are_not_a_coarser_rounding_of_covered_measurements() {
+    let (_, a) = analysed("scattered_holes");
+    let spec = Spec {
+        hole_table: draftwright::hole_table::Setting::Always,
+        ..Default::default()
+    };
+    let mut plan = model::plan_recovered(&a, &spec).unwrap();
+    let mut table = plan
+        .hole_tables
+        .pop()
+        .or_else(|| plan.hole_table.take())
+        .expect("the scattered holes produce a placed schedule");
+    // This schedule prints whole millimetres; give its first coordinate cell one place,
+    // and a superseded span within half that place of it.
+    let row = &mut table.rows[0];
+    let n = row
+        .cells
+        .iter()
+        .position(|c| c.parse::<f64>().is_ok())
+        .expect("a coordinate cell");
+    row.cells[n] = format!("{}.4", row.cells[n]);
+    let cell = row.cells[n].clone();
+    let value = cell.parse::<f64>().unwrap() + 0.0013;
+    table.covered.push(dims::Measurement {
+        feature: "f:hole:superseded".into(),
+        parameter: "location.length.x".into(),
+        value,
+    });
+    let id = table.id.clone();
+    plan.hole_tables.push(table);
+    draftwright::completeness::report(&a, &mut plan);
+    let measurement = "d:f:hole:superseded/location.length.x";
+    assert!(
+        !plan
+            .problems
+            .iter()
+            .any(|p| p.code == "nominal_rounded" && p.id.ends_with(measurement)),
+        "{cell} for a covered {value} in {id}"
+    );
+}
+
 #[test]
 fn rescue_hole_table_reports_its_printed_three_place_nominal_limit() {
     let (part, mut a) = analysed("scattered_holes");
