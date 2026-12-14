@@ -902,6 +902,21 @@ fn apply(plan: &mut Plan, pins: &EnginePins, analysis: &Analysis) -> Vec<String>
     furniture::apply(plan, pins, &mut remaining);
     remaining.into_iter().collect()
 }
+/// `engine_pins_origin_changed`, found as a pinned load finds it (#614): *run* (the wants) under
+/// the pins a retained-layout solve's Spec holds ([`crate::incremental::loaded_pins`]). Only
+/// those reports are kept; the solve's own wants are untouched. Nothing on a pinned load.
+pub(crate) fn origin_changes(run: impl FnOnce() -> Vec<Problem>) -> Vec<Problem> {
+    if loading() {
+        return Vec::new();
+    }
+    let Some(pins) = crate::incremental::loaded_pins() else {
+        return Vec::new();
+    };
+    with_pins(pins, run)
+        .into_iter()
+        .filter(|p| p.code == "engine_pins_origin_changed")
+        .collect()
+}
 pub(crate) fn apply_loading(plan: &mut Plan, analysis: &Analysis) {
     views(&mut plan.views);
     LOADING.with(|p| {
@@ -1115,6 +1130,22 @@ fn plan_uncached(a: &Analysis, spec: &Spec, recovered: bool) -> Result<Plan, Inv
     with_pins(filtered.clone(), || {
         persist(a, &mut result, Some(&reference))
     });
+    unknown_origins(&filtered, &mut result);
+    if !dropped.is_empty() {
+        pin_finding(
+            &mut result,
+            "engine_pins_partly_retained",
+            "warning",
+            dropped,
+            "The kept layout was partly retained: missing or changed item pins were dropped. Existing stable item placements and dimension bases were kept; inspect the affected items.",
+        );
+    }
+    Ok(result)
+}
+
+/// `engine_pins_origin_unknown` for *result*, planned under *filtered* pins and holding their
+/// persisted record. A pinned load and a retained-layout solve both report it from here (#614).
+pub(crate) fn unknown_origins(filtered: &EnginePins, result: &mut Plan) {
     // Pins written before drawn origins were recorded cannot show whether a location's origin
     // moved: their locations were re-planned as before (#611), and are named here, once per file;
     // those given an origin now are not named again.
@@ -1146,23 +1177,13 @@ fn plan_uncached(a: &Analysis, spec: &Spec, recovered: bool) -> Result<Plan, Inv
         .collect();
     if !unknown.is_empty() {
         pin_finding(
-            &mut result,
+            result,
             "engine_pins_origin_unknown",
             "warning",
             unknown,
             "Whether these pinned locations are still measured from the origin they were drawn from cannot be checked: their pins predate recorded drawn origins, or no drawn origin can be recorded for them (no single-origin location is planned for them, as for one measured from an edge or merged from several). They were planned as before, with no guess (a pinned datum basis is still held; otherwise the planner's origin is used); check these locations against the pinned drawing.",
         );
     }
-    if !dropped.is_empty() {
-        pin_finding(
-            &mut result,
-            "engine_pins_partly_retained",
-            "warning",
-            dropped,
-            "The kept layout was partly retained: missing or changed item pins were dropped. Existing stable item placements and dimension bases were kept; inspect the affected items.",
-        );
-    }
-    Ok(result)
 }
 
 /// Covered items to release on a pinned re-plan (#616): those merged into a dimension released

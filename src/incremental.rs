@@ -435,6 +435,12 @@ fn plan_revision_scoped(
         after = crate::units::record_default(analysis, after);
     }
     crate::engine_pins::persist(analysis, &mut after, Some(before));
+    // The pin problems a pinned load of this Spec reports, derived here as it derives them (#614).
+    if !crate::engine_pins::loading()
+        && let Some(pins) = loaded(before, spec)
+    {
+        crate::engine_pins::unknown_origins(&pins, &mut after);
+    }
     Ok(after)
 }
 
@@ -475,6 +481,23 @@ fn same_dimension(before: &Plan, spec: &Spec, id: &str) -> bool {
             .iter()
             .filter(|o| matches!(&o.state, crate::items::State::Covered { by } if by == id))
             .all(|o| same(&o.id))
+}
+/// *spec*'s engine pins as a pinned load holds them, for a retained-layout solve of *before*
+/// (#614): those released for re-basing, and those of dimensions this edit changes, are not
+/// held, as [`crate::engine_pins::plan`] drops them.
+fn loaded(before: &Plan, spec: &Spec) -> Option<EnginePins> {
+    let mut pins = (**spec.engine_pins.as_ref()?).clone();
+    let rebase = pins.rebase.clone();
+    pins.annotations
+        .retain(|id, _| !rebase.contains(id) && same_dimension(before, spec, id));
+    Some(pins)
+}
+/// [`loaded`] for the retained-layout solve now running, if any.
+pub(crate) fn loaded_pins() -> Option<EnginePins> {
+    if !active() {
+        return None;
+    }
+    loaded(&*crate::planning::pin_reference_shared()?, &intent()?)
 }
 fn intent() -> Option<Spec> {
     INTENT.with(|s| s.borrow().clone())
