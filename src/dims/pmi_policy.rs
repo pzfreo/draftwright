@@ -58,8 +58,6 @@ pub(super) fn wants(
     Vec<Problem>,
     BTreeMap<String, pmi_dimensions::Note>,
 ) {
-    // A retained-layout solve reports the origin changes a pinned load of its Spec reports (#614).
-    let origin_changes = crate::engine_pins::origin_changes(|| wants(a, s).1);
     let effective = crate::units::effective(a, s);
     let s = effective.as_ref();
     let presentations: Vec<_> = s
@@ -86,8 +84,13 @@ pub(super) fn wants(
     super::blends::count_equal(s, &mut result.0);
     super::gussets::apply(s, &mut result.0);
     keep_pinned_origins(a, s, &mut result.0, &mut result.1);
-    result.1.extend(origin_changes);
     result
+}
+
+/// The problems [`wants`] finds: under loaded pins, their `engine_pins_origin_changed` among them
+/// (`crate::engine_pins::standing_reports`, #614).
+pub(crate) fn wants_problems(a: &Analysis, s: &Spec) -> Vec<Problem> {
+    wants(a, s).1
 }
 
 /// A pinned location keeps the origin it was drawn from (#611). Where the planner now measures

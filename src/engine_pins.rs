@@ -902,21 +902,6 @@ fn apply(plan: &mut Plan, pins: &EnginePins, analysis: &Analysis) -> Vec<String>
     furniture::apply(plan, pins, &mut remaining);
     remaining.into_iter().collect()
 }
-/// `engine_pins_origin_changed`, found as a pinned load finds it (#614): *run* (the wants) under
-/// the pins a retained-layout solve's Spec holds ([`crate::incremental::loaded_pins`]). Only
-/// those reports are kept; the solve's own wants are untouched. Nothing on a pinned load.
-pub(crate) fn origin_changes(run: impl FnOnce() -> Vec<Problem>) -> Vec<Problem> {
-    if loading() {
-        return Vec::new();
-    }
-    let Some(pins) = crate::incremental::loaded_pins() else {
-        return Vec::new();
-    };
-    with_pins(pins, run)
-        .into_iter()
-        .filter(|p| p.code == "engine_pins_origin_changed")
-        .collect()
-}
 pub(crate) fn apply_loading(plan: &mut Plan, analysis: &Analysis) {
     views(&mut plan.views);
     LOADING.with(|p| {
@@ -1029,13 +1014,7 @@ fn plan_uncached(a: &Analysis, spec: &Spec, recovered: bool) -> Result<Plan, Inv
     forced.sheets = None;
     let mut filtered = (**pins).clone();
     filtered.source_sha256.clone_from(&a.binding.source_sha256);
-    let authored = authored_places(&base);
-    let changed: BTreeSet<_> = filtered
-        .annotations
-        .keys()
-        .filter(|id| pins.authored_places.get(*id) != authored.get(*id))
-        .cloned()
-        .collect();
+    let changed = changed_places(pins, &base);
     filtered
         .annotations
         .retain(|id, _| !pins.rebase.contains(id) && !changed.contains(id));
@@ -1184,6 +1163,59 @@ pub(crate) fn unknown_origins(filtered: &EnginePins, result: &mut Plan) {
             "Whether these pinned locations are still measured from the origin they were drawn from cannot be checked: their pins predate recorded drawn origins, or no drawn origin can be recorded for them (no single-origin location is planned for them, as for one measured from an edge or merged from several). They were planned as before, with no guess (a pinned datum basis is still held; otherwise the planner's origin is used); check these locations against the pinned drawing.",
         );
     }
+}
+
+/// The pinned items whose authored place *base* (the Spec without its pins) changes: a pinned
+/// load releases their pins.
+fn changed_places(pins: &EnginePins, base: &Spec) -> BTreeSet<String> {
+    let authored = authored_places(base);
+    pins.annotations
+        .keys()
+        .filter(|id| pins.authored_places.get(*id) != authored.get(*id))
+        .cloned()
+        .collect()
+}
+
+/// The standing pin problems, `engine_pins_origin_changed` and `engine_pins_origin_unknown`,
+/// that a pinned load of *plan*'s Spec reports, for a plan not made by one (a retained-layout
+/// solve, #614). Derived as [`plan`] derives them, from the pins *plan*'s Spec now holds and
+/// the Spec that load would plan, so they last exactly as long as their cause; any pin problem
+/// already listed is replaced. One wants pass under those pins, no layout.
+pub(crate) fn standing_reports(a: &Analysis, plan: &mut Plan) {
+    // The solve makes none itself. Any listed were carried from an earlier state (the restore of
+    // a layout's earlier findings), the one-off reports of a load among them: the pins persisted
+    // since have nothing left to release or re-plan, so a reload does not repeat those.
+    plan.problems
+        .retain(|p| !p.code.starts_with("engine_pins_"));
+    if let Some(pins) = plan.spec.engine_pins.as_deref() {
+        let mut base = plan.spec.clone();
+        base.engine_pins = None;
+        base.schema = model::SPEC_SCHEMA.into();
+        let changed = changed_places(pins, &base);
+        let mut held = pins.clone();
+        held.annotations
+            .retain(|id, _| !pins.rebase.contains(id) && !changed.contains(id));
+        let mut forced = base;
+        forced.units = pins.sheet.units;
+        forced.sheet.size = Some(pins.sheet.size.clone());
+        forced.sheet.scale = Some(pins.sheet.scale.clone());
+        forced.sheet.keep_layout = None;
+        forced.sheets = None;
+        // As on a cold load: outside the retained-layout scope, with these pins loaded.
+        let found = {
+            let _cold = crate::incremental::suspend();
+            with_pins(held.clone(), || {
+                crate::dims::pmi_policy::wants_problems(a, &forced)
+            })
+        };
+        plan.problems.extend(
+            found
+                .into_iter()
+                .filter(|p| p.code == "engine_pins_origin_changed"),
+        );
+        unknown_origins(&held, plan);
+    }
+    plan.status = crate::completeness::status(&plan.problems);
 }
 
 /// Covered items to release on a pinned re-plan (#616): those merged into a dimension released

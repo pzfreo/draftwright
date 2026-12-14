@@ -3201,3 +3201,41 @@ fn a_session_keeps_reporting_a_location_with_no_drawn_origin() {
     let (session, reload) = pin_problems_as_reloaded("plate_pin", &bytes, &s);
     assert_eq!(session, reload, "after a full apply");
 }
+
+/// Tolerance `±0.1` set on *id*, through an incremental apply, then its removal, then an undo: after
+/// each, the session lists the pin problems a cold reload of the Spec it holds lists (#614).
+fn edits_agree_with_a_reload(name: &str, bytes: &[u8], spec: Spec, id: &str) {
+    let path = format!("dimensions/{}/tolerance", draftwright::items::key(id));
+    let mut s = reopen_bytes(name, bytes, spec);
+    for (step, ops) in [
+        ("tolerance", vec![Op::set(&path, json!("±0.1"))]),
+        ("removed", vec![Op::remove(&path)]),
+    ] {
+        s.apply_incremental(&ops, true).unwrap();
+        let (session, reload) = pin_problems_as_reloaded(name, bytes, &s);
+        assert_eq!(session, reload, "{name}: {step}");
+    }
+    s.undo().unwrap();
+    let (session, reload) = pin_problems_as_reloaded(name, bytes, &s);
+    assert_eq!(session, reload, "{name}: undo");
+}
+
+#[test]
+fn a_session_lists_a_reloads_pin_problems_after_an_edit_and_its_undo() {
+    let bytes = source("plate_pin");
+    let pinned = pin_bytes("plate_pin", &bytes);
+    edits_agree_with_a_reload(
+        "plate_pin",
+        &bytes,
+        pinned.spec().clone(),
+        "d:f:hole:f23/location.length.f2.e5",
+    );
+}
+
+#[test]
+fn a_session_lists_a_reloads_origin_change_after_an_edit_and_its_undo() {
+    let Some((bytes, spec)) = cgb245_origin_moved() else {
+        return;
+    };
+    edits_agree_with_a_reload("cgb245", &bytes, spec, CGB245_SLOT);
+}
