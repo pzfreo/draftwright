@@ -1278,4 +1278,157 @@ mod tests {
             }
         }
     }
+
+    /// A plan's hole table, by its ID, with each row's cells by feature.
+    fn table<'p>(plan: &'p crate::model::Plan, id: &str) -> &'p crate::hole_table::HoleTable {
+        plan.hole_tables
+            .iter()
+            .find(|t| t.id == id)
+            .unwrap_or_else(|| panic!("no {id}"))
+    }
+
+    /// A schedule cell's number (`-139.482`, `−34 / −Z`'s `−34`).
+    fn number(cell: &str) -> f64 {
+        let n = cell.split(" / ").next().unwrap().replace('−', "-");
+        n.parse().unwrap_or_else(|_| panic!("{cell}"))
+    }
+
+    /// The plan's location of *feature* along part axis *k* ([`located`]'s want).
+    fn location<'w>(
+        wants: &'w [crate::dims::Want],
+        feature: &str,
+        k: usize,
+    ) -> Option<&'w crate::dims::Want> {
+        let parameter = format!("location.length.{}", AXES[k]);
+        wants.iter().find(|w| {
+            w.measurements
+                .iter()
+                .any(|m| m.feature == feature && m.parameter == parameter)
+        })
+    }
+
+    /// #618: NIST CTC-05's plan-view hole table measures X and Y from the origin the plan's hole
+    /// locations measure from (in y the front side, the tangent of its round face there, since
+    /// #612), and f46's Y is the plan's `location.length.y`, 2.250.
+    #[test]
+    fn ctc05s_hole_table_measures_from_the_planned_origin() {
+        let Some(corpus) = corpus() else { return };
+        let (_, a) =
+            crate::model::analyse_native(&corpus.join("nist/nist_ctc_05_asme1_rd.stp")).unwrap();
+        let planned = hole_locations(&a, &Spec::default()).unwrap();
+        let plan = crate::model::plan_recovered(&a, &Spec::default()).unwrap();
+        let t = table(&plan, "hole_schedule_plan");
+        let origin = t.origin.unwrap();
+        for k in [0, 1] {
+            let o = planned.axis_origin(k).unwrap();
+            assert!(!o.datum, "{o:?}");
+            assert!(
+                (origin[k] - o.at).abs() < 1e-6,
+                "{}: {origin:?} vs {o:?}",
+                AXES[k]
+            );
+        }
+        let (wants, ..) = super::super::wants(&a);
+        let y = location(&wants, "f:hole:f46", 1).unwrap();
+        assert!(
+            y.basis.contains("from the part's front side"),
+            "{}",
+            y.basis
+        );
+        // The sheet is in inches; the plan's locations are in millimetres.
+        assert!(!plan.sheet.units.is_mm());
+        let row = t.rows.iter().find(|r| r.feature == "f:hole:f46").unwrap();
+        assert_eq!(row.cells[3], "2.250");
+        assert!(
+            (number(&row.cells[3]) * 25.4 - y.value).abs() < 1e-6,
+            "{}",
+            y.value
+        );
+        // Every row the plan locates by a location of its own agrees with it.
+        let mut checked = 0;
+        for r in &t.rows {
+            for (k, cell) in [(0, &r.cells[2]), (1, &r.cells[3])] {
+                if let Some(w) = location(&wants, &r.feature, k) {
+                    let v = number(cell) * 25.4;
+                    assert!(
+                        (v - w.value).abs() < 0.0127,
+                        "{} {cell} vs {}",
+                        r.feature,
+                        w.value
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 10, "{checked}");
+    }
+
+    /// #618: cadgenbench 245's plan-view hole table measures from the plan's origin of each
+    /// axis: Y from the back face, as the plan's y locations (so each row's Y is that location
+    /// behind the origin), and its Z column, the entry planes, from the top face the plan
+    /// measures its levels from, as depths into the part since that face is toward the reader
+    /// (main measured both from the minimum corner: 28.875 and 3.226 where the plan states
+    /// 139.482 and 34). The table names that origin.
+    #[test]
+    fn cgb245s_hole_table_measures_from_the_planned_origin_of_each_axis() {
+        let Some(corpus) = corpus() else { return };
+        let (_, a) =
+            crate::model::analyse_native(&corpus.join("cadgenbench_inputs/cgb245.step")).unwrap();
+        let [lo, hi] = a.envelope;
+        let planned = hole_locations(&a, &Spec::default()).unwrap();
+        let plan = crate::model::plan_recovered(&a, &Spec::default()).unwrap();
+        let t = table(&plan, "hole_schedule_plan");
+        let origin = t.origin.unwrap();
+        for k in 0..3 {
+            let o = planned.axis_origin(k).unwrap();
+            assert!(
+                (origin[k] - o.at).abs() < 1e-6,
+                "{}: {origin:?} vs {o:?}",
+                AXES[k]
+            );
+        }
+        assert!((origin[0] - lo[0]).abs() < 1e-6, "{origin:?}");
+        assert!((origin[1] - hi[1]).abs() < 1e-6, "{origin:?}");
+        assert!((origin[2] - hi[2]).abs() < 1e-6, "{origin:?}");
+        assert!(
+            t.basis.contains(
+                "; origin: x: box minimum, y: the part's back face, z: the part's top face;"
+            ),
+            "{}",
+            t.basis
+        );
+        assert!(
+            t.basis
+                .contains("; entry Z is depth into the part from the part's top face"),
+            "{}",
+            t.basis
+        );
+        let (wants, ..) = super::super::wants(&a);
+        let read: BTreeMap<_, _> = crate::bridge::holes::read(&a)
+            .into_iter()
+            .filter_map(|(f, h)| Some((f.id.clone(), h.ok()?)))
+            .collect();
+        let mut checked = 0;
+        for r in &t.rows {
+            if let Some(y) = location(&wants, &r.feature, 1) {
+                assert!(y.basis.contains("from the part's back face"), "{}", y.basis);
+                let v = number(&r.cells[3]);
+                assert!((v + y.value).abs() < 5e-4, "{}: {:?}", r.feature, r.cells);
+                checked += 1;
+            }
+            // The entry plane, a depth into the part from the top face (the face toward the
+            // reader, so positive inward, Paul's ruling on #618) at the hole's own mouth.
+            let h = &read[&r.feature];
+            let mouth = h.at[2] - h.direction[2] * h.opening_offset();
+            let z = number(&r.cells[4]);
+            assert!(z >= -1e-9, "{}: {:?}", r.feature, r.cells);
+            assert!(
+                (z - (hi[2] - mouth)).abs() < 5e-4,
+                "{}: {:?}",
+                r.feature,
+                r.cells
+            );
+        }
+        assert!(checked > 3, "{checked}");
+    }
 }

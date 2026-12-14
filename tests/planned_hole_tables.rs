@@ -825,8 +825,58 @@ fn rounded_datums_and_stacked_openings_are_unambiguous(name: &str) {
     let (_, analysis) = cache::native(&corpus.join(format!("nist/{name}.stp")));
     let plan = cache::default_plan(&analysis, true);
     assert!(!plan.hole_tables.is_empty(), "{name}");
+    // The origin the plan's own hole locations state along each axis (#618), read from their
+    // bases: a box side's face or tangent is that side's station. An axis the plan locates no
+    // hole along is measured from the part's box minimum.
+    let [lo, hi] = analysis.envelope;
+    let mut bases: Vec<(String, String)> = plan
+        .dimensions
+        .iter()
+        .filter(|d| {
+            d.measurements.iter().any(|m| {
+                m.feature.starts_with("f:hole") && m.parameter.starts_with("location.length.")
+            })
+        })
+        .map(|d| (d.measurements[0].parameter.clone(), d.basis.clone()))
+        .collect();
+    bases.extend(plan.omitted.iter().filter_map(|o| {
+        let (feature, parameter) = o.id.strip_prefix("d:")?.split_once('/')?;
+        (feature.starts_with("f:hole") && parameter.starts_with("location.length."))
+            .then(|| (parameter.to_string(), o.basis.clone()))
+    }));
+    let stated: [f64; 3] = std::array::from_fn(|k| {
+        let axis = ["x", "y", "z"][k];
+        let mut stations: Vec<f64> = bases
+            .iter()
+            .filter(|(p, _)| *p == format!("location.length.{axis}"))
+            .map(|(_, basis)| {
+                let from = basis
+                    .split_once(&format!("located in {axis} from "))
+                    .unwrap_or_else(|| panic!("{name}: {basis}"))
+                    .1;
+                assert!(!basis.contains("; measured from "), "{name}: {basis}");
+                if ["left", "front", "bottom"]
+                    .iter()
+                    .any(|s| from.starts_with(&format!("the part's {s} ")))
+                {
+                    lo[k]
+                } else if ["right", "back", "top"]
+                    .iter()
+                    .any(|s| from.starts_with(&format!("the part's {s} ")))
+                {
+                    hi[k]
+                } else {
+                    panic!("{name}: a location from no box side: {basis}")
+                }
+            })
+            .collect();
+        stations.sort_by(f64::total_cmp);
+        stations.dedup();
+        assert!(stations.len() <= 1, "{name}: {axis} from {stations:?}");
+        stations.first().copied().unwrap_or(lo[k])
+    });
     for table in &plan.hole_tables {
-        assert_eq!(table.origin, Some(analysis.envelope[0]));
+        assert_eq!(table.origin, Some(stated), "{name}");
         for row in &table.rows {
             assert!(
                 row.cells[1]
@@ -1063,8 +1113,253 @@ fn each_tag_is_beside_or_leadered_to_its_own_hole(name: &str) {
     }
 }
 
-// The entry column is in the view's frame (X right, Y up, Z out of the page), as X and Y
-// are: a side or front view never states a part-frame axis there, and lint rejects one.
+// A schedule whose entries are depths from the face toward the reader (#618) names that face in
+// a general note after the sheet's others; a schedule counting out of the page gets none. NIST
+// FTC-06's front view looks at its front face, which the plan's y locations run from: its
+// entries are depths from it. CTC-02's tables count out of the page.
+part_cases!(a_depth_table_names_its_face_in_a_general_note;
+    nist_ctc_02_asme1_rc => "nist_ctc_02_asme1_rc",
+    nist_ftc_06_asme1_rd => "nist_ftc_06_asme1_rd",
+);
+fn a_depth_table_names_its_face_in_a_general_note(name: &str) {
+    let Some(corpus) = corpus::dir() else { return };
+    let (_, analysis) = cache::native(&Path::new(&corpus).join(format!("nist/{name}.stp")));
+    let p = cache::default_plan(&analysis, true);
+    assert!(!p.hole_tables.is_empty(), "{name}");
+    let depths: Vec<_> = p
+        .hole_tables
+        .iter()
+        .filter(|t| t.blocks[0].rows[1][4] == "Z IN / DIR")
+        .collect();
+    if name.contains("ftc_06") {
+        assert_eq!(
+            depths.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            ["hole_schedule_front"],
+            "{name}"
+        );
+    } else {
+        assert!(depths.is_empty(), "{name}");
+    }
+    for t in &p.hole_tables {
+        let view = t
+            .view
+            .as_deref()
+            .unwrap()
+            .trim_start_matches("v:")
+            .to_uppercase();
+        let noted: Vec<_> = p
+            .notes
+            .iter()
+            .filter(|n| {
+                n.placed.is_some() && n.text.starts_with(&format!("{view} HOLES Z: DEPTH FROM "))
+            })
+            .collect();
+        if depths.iter().any(|d| d.id == t.id) {
+            assert_eq!(noted.len(), 1, "{name} {}", t.id);
+            assert_eq!(
+                noted[0].text,
+                format!("{view} HOLES Z: DEPTH FROM FRONT FACE")
+            );
+            assert!(noted[0].number > 0, "{name}");
+        } else {
+            assert!(noted.is_empty(), "{name} {}", t.id);
+        }
+    }
+}
+
+// A depth note is numbered as the block's other general notes are (#618): its printed number is
+// its own, the numbers run 1, 2, … without a gap, and the shallow-relief note, which prints no
+// number, stays last (as after a radius note on NIST CTC-03). NIST FTC-09 has only the relief
+// note besides its depth note; cadgenbench 202 has a radius note before its depth note.
+part_cases!(a_depth_note_is_numbered_with_the_other_general_notes;
+    nist_ftc_09_asme1_rd => "nist/nist_ftc_09_asme1_rd.stp",
+    cgb202 => "cadgenbench_inputs/cgb202.step.gz",
+);
+fn a_depth_note_is_numbered_with_the_other_general_notes(file: &str) {
+    let Some(corpus) = corpus::dir() else { return };
+    let (_, analysis) = cache::native(&Path::new(&corpus).join(file));
+    let p = cache::default_plan(&analysis, true);
+    let placed: Vec<_> = p.notes.iter().filter(|n| n.placed.is_some()).collect();
+    let depth = placed
+        .iter()
+        .position(|n| n.text == "FRONT HOLES Z: DEPTH FROM FRONT FACE")
+        .unwrap_or_else(|| panic!("{file}: {placed:?}"));
+    // Each numbered note prints its own number, in order from 1.
+    let numbered: Vec<_> = placed
+        .iter()
+        .filter(|n| n.rows[0].starts_with(&format!("{}  ", n.number)))
+        .collect();
+    assert_eq!(
+        numbered.iter().map(|n| n.number).collect::<Vec<_>>(),
+        (1..=numbered.len()).collect::<Vec<_>>(),
+        "{file}: {placed:?}"
+    );
+    assert_eq!(
+        placed[depth].rows[0],
+        format!(
+            "{}  FRONT HOLES Z: DEPTH FROM FRONT FACE",
+            placed[depth].number
+        ),
+        "{file}"
+    );
+    // The only unnumbered note is the shallow-relief note, last.
+    for (i, n) in placed.iter().enumerate() {
+        if !numbered.iter().any(|m| m.id == n.id) {
+            assert_eq!(n.text, "SHALLOW RELIEF PROFILES PER MODEL", "{file}");
+            assert_eq!(i, placed.len() - 1, "{file}: {placed:?}");
+        }
+    }
+    if file.contains("ftc_09") {
+        assert_eq!(placed[depth].number, 1, "{file}");
+        assert_eq!(placed.len(), 2, "{file}: {placed:?}");
+    } else {
+        assert!(
+            placed[0].text.starts_with("ALL UNSPECIFIED RADII"),
+            "{file}"
+        );
+        assert_eq!(placed[depth].number, 2, "{file}");
+    }
+}
+
+// The table comes first and its depth note only where it fits (#618). editor_pmi's plan-view
+// schedule counts its entries in from datum A, the face toward the reader, on A2 at 2:1. On A3
+// at 2:1 the note leaves the table no place, so the table is printed `Z OUT`, signed from the
+// same station, with no depth note: each entry is the A2 depth negated, drilling the other
+// way, and lint accepts it.
+#[test]
+fn a_depth_table_whose_note_has_no_place_reads_z_out_without_it() {
+    let font = Font::new(
+        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts/IBMPlexMono-Regular.ttf"))
+            .unwrap(),
+    )
+    .unwrap();
+    let (part, analysis) = cache::native(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/parts/editor_pmi.step"),
+    );
+    let on = |size: &str| {
+        let spec = model::edit(
+            &Spec::default(),
+            &serde_json::json!([
+                {"op":"set","path":"hole_table","value":"always"},
+                {"op":"set","path":"sheet/balloons","value":"all"},
+                {"op":"set","path":"sheet/size","value":size},
+                {"op":"set","path":"sheet/scale","value":"2:1"},
+            ]),
+        )
+        .unwrap();
+        model::plan_recovered(&analysis, &spec).unwrap()
+    };
+    let schedule = |p: &Plan| {
+        p.hole_tables
+            .iter()
+            .find(|t| t.id == "hole_schedule_plan")
+            .cloned()
+            .unwrap_or_else(|| panic!("{} {}: no plan schedule", p.sheet.size, p.sheet.scale))
+    };
+    let depth_notes = |p: &Plan| {
+        p.notes
+            .iter()
+            .filter(|n| n.text.contains(" HOLES Z: DEPTH FROM "))
+            .count()
+    };
+    let roomy = on("A2");
+    let depths = schedule(&roomy);
+    assert_eq!(depths.blocks[0].rows[1][4], "Z IN / DIR");
+    assert_eq!(depth_notes(&roomy), 1);
+    let tight = on("A3");
+    assert_eq!((&*tight.sheet.size, &*tight.sheet.scale), ("A3", "2:1"));
+    assert!(
+        !tight
+            .problems
+            .iter()
+            .any(|p| p.code == "hole_table_unavailable"),
+        "{:?}",
+        tight.problems
+    );
+    let signed = schedule(&tight);
+    assert!(signed.blocks.iter().all(|b| b.placed.is_some()));
+    assert_eq!(signed.blocks[0].rows[1][4], "Z OUT / DIR");
+    assert!(
+        !signed.basis.contains("entry Z is depth"),
+        "{}",
+        signed.basis
+    );
+    assert_eq!(depth_notes(&tight), 0);
+    let number = |cell: &str| -> f64 {
+        cell.split(" / ")
+            .next()
+            .unwrap()
+            .replace('−', "-")
+            .parse()
+            .unwrap()
+    };
+    let flip = |cell: &str| {
+        if cell.ends_with("+Z") { "−Z" } else { "+Z" }
+    };
+    assert_eq!(signed.rows.len(), depths.rows.len());
+    for r in &signed.rows {
+        let d = depths.rows.iter().find(|d| d.feature == r.feature).unwrap();
+        assert!(
+            (number(&r.cells[4]) + number(&d.cells[4])).abs() < 1e-9,
+            "{}: {} vs {}",
+            r.feature,
+            r.cells[4],
+            d.cells[4]
+        );
+        assert!(r.cells[4].ends_with(flip(&d.cells[4])), "{}", r.feature);
+    }
+    let drawing = model::render(&part, &analysis, &tight, &font).unwrap();
+    assert!(
+        !draftwright::lint::lint(&analysis, &drawing)
+            .iter()
+            .any(|i| i.code == "hole_table_entry_invalid")
+    );
+}
+
+// #618 review: the depth note names its face in drawing words, from one source, however the
+// origin was given. editor_pmi's plan view under a Spec origin `z: max` measures its entries
+// from the top face, the face toward the reader: the note says TOP FACE, never the Spec's key
+// (`ORIGIN/Z MAX`) or a face reference.
+#[test]
+fn a_spec_origin_depth_note_names_the_face_in_drawing_words() {
+    let (_, analysis) = cache::native(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/parts/editor_pmi.step"),
+    );
+    let spec = model::edit(
+        &Spec::default(),
+        &serde_json::json!([
+            {"op":"set","path":"hole_table","value":"always"},
+            {"op":"set","path":"sheet/size","value":"A2"},
+            {"op":"set","path":"sheet/scale","value":"2:1"},
+            {"op":"set","path":"origin/z","value":"max"},
+        ]),
+    )
+    .unwrap();
+    let p = model::plan_recovered(&analysis, &spec).unwrap();
+    let t = p
+        .hole_tables
+        .iter()
+        .find(|t| t.id == "hole_schedule_plan")
+        .expect("plan schedule");
+    assert_eq!(t.blocks[0].rows[1][4], "Z IN / DIR", "{}", t.basis);
+    let notes: Vec<_> = p
+        .notes
+        .iter()
+        .filter(|n| n.text.contains(" HOLES Z: DEPTH FROM "))
+        .collect();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].placed.is_some());
+    assert_eq!(notes[0].text, "PLAN HOLES Z: DEPTH FROM TOP FACE");
+    for n in &notes {
+        for row in &n.rows {
+            assert!(!row.contains("ORIGIN/") && !row.contains("FACE:"), "{row}");
+        }
+    }
+}
+
+// The entry column is in the view's frame (X right, Y up, Z out of the page, or into it as a
+// depth from the face toward the reader, #618), as X and Y are: a side or front view never
+// states a part-frame axis there, and lint rejects one.
 part_cases!(entry_cells_use_the_view_frame_and_lint_checks_it;
     nist_ctc_02_asme1_rc => "nist_ctc_02_asme1_rc",
     nist_ftc_06_asme1_rd => "nist_ftc_06_asme1_rd",
@@ -1086,7 +1381,26 @@ fn entry_cells_use_the_view_frame_and_lint_checks_it(name: &str) {
         .collect();
     assert!(!off_plan.is_empty(), "{name}");
     for t in &p.hole_tables {
-        assert_eq!(t.blocks[0].rows[1][4], "Z OUT / DIR");
+        // Depths from the face toward the reader count into the part, and the table names the
+        // face (#618); every other entry column counts out of the page.
+        let depth = t.basis.split_once("; entry Z is depth into the part from ");
+        assert_eq!(
+            t.blocks[0].rows[1][4],
+            if depth.is_some() {
+                "Z IN / DIR"
+            } else {
+                "Z OUT / DIR"
+            },
+            "{name} {}",
+            t.id
+        );
+        if let Some((_, face)) = depth {
+            assert!(
+                face.starts_with("the part's ") || face.starts_with("datum "),
+                "{name} {}: {face}",
+                t.id
+            );
+        }
         for r in &t.rows {
             assert!(
                 r.cells[4].ends_with("/ +Z") || r.cells[4].ends_with("/ −Z"),

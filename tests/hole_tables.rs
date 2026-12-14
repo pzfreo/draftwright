@@ -798,3 +798,85 @@ fn balloon_leaders_do_not_cross_the_drawings_dimension_or_extension_lines() {
         }
     }
 }
+
+/// #618 review: the escalated table measures from the plan's origin of each axis, as the
+/// schedules do, and says so. Under a Spec origin `y: max` the scattered plate's holes lie behind
+/// that origin: the table carries the origin, its basis names it and its title row reads ORIGIN,
+/// each Y cell is the hole's signed distance from it (negative), and lint checks each coordinate
+/// cell in that frame, so an unsigned magnitude is refused.
+#[test]
+fn an_escalated_table_states_signed_coordinates_from_its_named_origin() {
+    let ((part, analysis), _) = forced();
+    let spec: Spec = serde_json::from_value(serde_json::json!({"origin": {"y": "max"}})).unwrap();
+    let mut p = model::plan(analysis, &spec).unwrap();
+    let id = p
+        .dimensions
+        .iter()
+        .find(|d| d.view == "v:plan" && d.id.ends_with("/location.length.x"))
+        .unwrap()
+        .id
+        .clone();
+    stand_in_off_sheet(&mut p, id);
+    hole_table::escalate(analysis, &mut p, None);
+    let t = p.hole_table.as_ref().expect("escalated table");
+    let [lo, hi] = analysis.envelope;
+    let origin = t.origin.expect("the table's origin");
+    assert!((origin[0] - lo[0]).abs() < 1e-6, "{origin:?}");
+    assert!((origin[1] - hi[1]).abs() < 1e-6, "{origin:?}");
+    assert!(t.basis.contains("; origin: "), "{}", t.basis);
+    assert!(t.basis.contains("y: origin/y max"), "{}", t.basis);
+    assert_eq!(t.blocks[0].rows[0][4], "ORIGIN");
+    assert_eq!(t.blocks[0].rows[1], hole_table::HEADER);
+    let sites: BTreeMap<String, [f64; 3]> = draftwright::bridge::holes::read(analysis)
+        .into_iter()
+        .filter_map(|(f, h)| Some((f.id.clone(), h.ok()?.at)))
+        .collect();
+    let mut checked = 0;
+    for r in &t.rows {
+        if r.cells[4].is_empty() {
+            continue;
+        }
+        let y: f64 = r.cells[4]
+            .parse()
+            .unwrap_or_else(|_| panic!("{:?}", r.cells));
+        assert!(y < 0.0, "{:?}", r.cells);
+        assert!(
+            (y - (sites[&r.feature][1] - hi[1])).abs() < 5e-4,
+            "{}: {:?}",
+            r.feature,
+            r.cells
+        );
+        checked += 1;
+    }
+    assert!(checked > 10, "{checked}");
+    let mut drawing = model::render(part, analysis, &p, &font()).unwrap();
+    let issues = |d: &draftwright::output::Drawing| {
+        draftwright::lint::lint(analysis, d)
+            .into_iter()
+            .filter(|i| {
+                i.subjects
+                    .iter()
+                    .any(|s| t.rows.iter().any(|r| &r.feature == s))
+            })
+            .map(|i| i.code)
+            .collect::<Vec<_>>()
+    };
+    let before = issues(&drawing);
+    // A Y cell printed as its magnitude no longer states the hole's location.
+    let cell = drawing
+        .annotations
+        .iter()
+        .find(|a| {
+            a.name.starts_with(hole_table::ID)
+                && a.name.ends_with("/y")
+                && a.coordinate_origin == Some(origin)
+        })
+        .expect("a Y coordinate cell checked in the table's frame")
+        .clone();
+    for &run in &cell.runs {
+        let text = drawing.text[run].text.trim_start_matches('-').to_string();
+        drawing.text[run].text = text;
+    }
+    let after = issues(&drawing);
+    assert!(after.len() > before.len(), "{before:?} -> {after:?}");
+}

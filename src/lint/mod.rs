@@ -280,6 +280,14 @@ impl Mark {
     pub fn states_text(&self, text: &str, value: f64) -> bool {
         holes::states_with_precision(text, value, self.units, self.precision)
     }
+
+    /// Whether *text* states the signed coordinate *value*: its magnitude, with a leading minus
+    /// exactly when it is negative (a schedule coordinate behind its origin, #618). A value
+    /// within a thousandth of zero may print either way.
+    pub fn states_signed(&self, text: &str, value: f64) -> bool {
+        let negative = text.trim_start().starts_with(['-', '−']);
+        self.states_text(text, value.abs()) && (negative == (value < 0.0) || value.abs() < 1e-3)
+    }
 }
 
 /// The drawing's annotations as marks: each label's text read back from the drawing's own text
@@ -397,7 +405,7 @@ fn lint_indexed(analysis: &Analysis, drawing: &Drawing) -> Vec<LintIssue> {
                 .iter()
                 .position(|axis| c.parameter == format!("location.length.{axis}"))?;
             let at = sites.get(c.feature.as_str())?;
-            mark.states_text(&mark.text, at[axis] - origin[axis])
+            mark.states_signed(&mark.text, at[axis] - origin[axis])
                 .then(|| coverage::fmt(at[axis] - analysis.envelope[0][axis]))
         });
         if let Some(text) = proof {

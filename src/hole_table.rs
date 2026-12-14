@@ -448,6 +448,16 @@ pub fn escalate(analysis: &Analysis, plan: &mut Plan, table_sheet: Option<u32>) 
     let mut table = None;
     let mut replaced: Vec<usize> = Vec::new();
     let mut table_failure = None;
+    // The origin the rows measure from, by axis ([`table_origins`]), named as a schedule names
+    // its own (#618 review).
+    let stated: [Option<(f64, String, bool)>; 3] =
+        std::array::from_fn(|k| crate::dims::table_origin(analysis, &plan.spec, k));
+    let named = (0..3).any(|k| {
+        stated[k]
+            .as_ref()
+            .is_some_and(|o| (o.0 - analysis.envelope[0][k]).abs() > 1e-6)
+    }) || !plan.spec.origin.is_empty()
+        || crate::dims::pmi_policy::controls_origins(analysis);
     if tabulate {
         let (rows, replace) = rows(analysis, plan, &loose, row_tags);
         if replace.iter().any(|&i| {
@@ -473,7 +483,7 @@ pub fn escalate(analysis: &Analysis, plan: &mut Plan, table_sheet: Option<u32>) 
         match table_sheet
             .filter(|n| *n > 1)
             .map(|_| Vec::new())
-            .or_else(|| place_table(analysis, plan, &attempt, &rows))
+            .or_else(|| place_table(analysis, plan, &attempt, &rows, named))
         {
             Some(blocks) => {
                 table = Some(HoleTable {
@@ -481,17 +491,25 @@ pub fn escalate(analysis: &Analysis, plan: &mut Plan, table_sheet: Option<u32>) 
                     sheet: table_sheet.filter(|n| *n > 1).unwrap_or(1),
                     id: ID.into(),
                     view: None,
-                    origin: None,
+                    origin: Some(table_origins(analysis, &plan.spec)),
                     pcd: None,
                     covered: Vec::new(),
                     rows,
                     default: true,
                     state: crate::items::State::Shown,
                     basis: format!(
-                        "draftwright's drop and escalate: a hole callout or location had no place on the sheet, and the plan view has {} holes outside a pattern (at least {MIN_HOLES}), so each is a row, tagged and ballooned, and the table replaces the plan view's plain callouts and the locations of its holes; towards the sheet's top right in {} block{}",
+                        "draftwright's drop and escalate: a hole callout or location had no place on the sheet, and the plan view has {} holes outside a pattern (at least {MIN_HOLES}), so each is a row, tagged and ballooned, and the table replaces the plan view's plain callouts and the locations of its holes; towards the sheet's top right in {} block{}{}",
                         loose.len(),
                         blocks.len(),
-                        if blocks.len() == 1 { "" } else { "s" }
+                        if blocks.len() == 1 { "" } else { "s" },
+                        if named {
+                            format!(
+                                "; origin: {}",
+                                origin_description(&stated, analysis.envelope[0])
+                            )
+                        } else {
+                            String::new()
+                        }
                     ),
                     blocks,
                 });
@@ -780,7 +798,7 @@ fn rows(
                 })
         })
         .collect();
-    let origin = crate::dims::pmi_policy::origin_point(analysis, &plan.spec);
+    let origin = table_origins(analysis, &plan.spec);
     let location = |f: &str, axis: &str| {
         let parameter = format!("location.length.{axis}");
         let found = locations.iter().find_map(|(_, d)| {
@@ -793,7 +811,8 @@ fn rows(
         // row states the hole's own.
         let k = usize::from(axis == "y");
         match read.get(f).map(|h| h.at[k] - origin[k]) {
-            Some(distance) if (found.1.value - distance.abs()).abs() > 1e-6 => Some((
+            // Signed from the table's origin (#618): a hole behind it reads negative.
+            Some(distance) if (found.1.value - distance).abs() > 1e-6 => Some((
                 plan.sheet.units.format(distance),
                 Measurement {
                     value: distance,
@@ -1062,9 +1081,16 @@ fn place_table(
     plan: &Plan,
     dims: &[PlannedDimension],
     rows: &[HoleRow],
+    named: bool,
 ) -> Option<Vec<PlannedTable>> {
     let obstacles = table_obstacles(analysis, plan, dims);
-    place_rows(rows, &plan.sheet, &obstacles, columns(&plan.spec, ID))
+    place_rows(
+        rows,
+        &plan.sheet,
+        &obstacles,
+        columns(&plan.spec, ID),
+        named,
+    )
 }
 
 /// The same four-block wrapping on a sheet without view/annotation obstacles.
@@ -1073,7 +1099,13 @@ pub fn place_on_sheet(
     sheet: &crate::model::PlannedSheet,
     spec: &crate::model::Spec,
 ) -> Option<Vec<PlannedTable>> {
-    place_rows(&table.rows, sheet, &[sheet.title_block], columns(spec, ID))
+    place_rows(
+        &table.rows,
+        sheet,
+        &[sheet.title_block],
+        columns(spec, ID),
+        names_origin(table),
+    )
 }
 
 /// The tables `sheet/table_columns` may split, by ID.
@@ -1205,7 +1237,7 @@ pub(crate) fn split_sizes(t: &HoleTable, spec: &crate::model::Spec) -> Vec<[f64;
             .map(|n| split_size(&widths, 2 + schedule_per(&cells[2..], n), n))
             .collect()
     } else {
-        let (header, body) = rescue_cells(&t.rows);
+        let (header, body) = rescue_cells(&t.rows, names_origin(t));
         counts
             .map(|n| {
                 let blocks = split(&header, &body, n);
@@ -1218,11 +1250,36 @@ pub(crate) fn split_sizes(t: &HoleTable, spec: &crate::model::Spec) -> Vec<[f64;
 }
 
 /// The rescue table's header row and body rows.
-fn rescue_cells(rows: &[HoleRow]) -> (Vec<Vec<String>>, Vec<Vec<String>>) {
-    (
-        vec![HEADER.iter().map(|s| s.to_string()).collect()],
-        rows.iter().map(|r| r.cells.clone()).collect(),
-    )
+fn rescue_cells(rows: &[HoleRow], named: bool) -> (Vec<Vec<String>>, Vec<Vec<String>>) {
+    let mut header = Vec::new();
+    if named {
+        // As a schedule's title row says ORIGIN where its basis names one (#618 review).
+        header.push(vec![
+            "PLAN HOLES".to_string(),
+            String::new(),
+            String::new(),
+            String::new(),
+            "ORIGIN".into(),
+        ]);
+    }
+    header.push(HEADER.iter().map(|s| s.to_string()).collect());
+    (header, rows.iter().map(|r| r.cells.clone()).collect())
+}
+
+/// Whether a table's basis names the origin its coordinates measure from (`; origin: `), so
+/// its title row reads ORIGIN.
+fn names_origin(t: &HoleTable) -> bool {
+    t.basis.contains("; origin: ")
+}
+
+/// How many header rows a hole table's blocks start with: a schedule's title and column rows,
+/// the escalated table's column row, after a title row where it names its origin.
+pub(crate) fn header_rows(t: &HoleTable) -> usize {
+    if t.view.is_some() || names_origin(t) {
+        2
+    } else {
+        1
+    }
 }
 
 fn place_rows(
@@ -1230,8 +1287,9 @@ fn place_rows(
     sheet: &crate::model::PlannedSheet,
     obstacles: &[Rect],
     fixed: Option<usize>,
+    named: bool,
 ) -> Option<Vec<PlannedTable>> {
-    let (header, body) = rescue_cells(rows);
+    let (header, body) = rescue_cells(rows, named);
     for ncols in fixed.map_or(1..=MAX_COLUMNS, |n| n..=n) {
         let blocks = split(&header, &body, ncols);
         let widths: Vec<Vec<f64>> = blocks.iter().map(|b| tables::widths(b)).collect();
@@ -2520,8 +2578,42 @@ pub(crate) struct Selection {
     pub pmi_replaced: bool,
     dimensions: Vec<PlannedDimension>,
     aliases: Vec<crate::dims::Omitted>,
+    /// A depth schedule's ([`depths`]) entry cells counted toward the reader instead, signed from
+    /// the same station, by table ID: each row's feature, its entry cell's index and that text
+    /// ([`Selection::without_depths`]).
+    signed: BTreeMap<String, Vec<(String, usize, String)>>,
 }
 impl Selection {
+    /// This selection with each depth schedule ([`depths`]) printed `Z OUT`, signed from the
+    /// same station, and so with no depth note (#618): the table comes first, and its note only
+    /// where it fits (the coordinator's ruling). None where no schedule is a depth schedule.
+    pub(crate) fn without_depths(&self) -> Option<Self> {
+        if !self.tables.iter().any(depths) {
+            return None;
+        }
+        let mut signed = self.clone();
+        for t in signed.tables.iter_mut().filter(|t| depths(t)) {
+            if let Some((before, after)) = t.basis.split_once(DEPTH_NOTE) {
+                let rest = after.find(';').map_or("", |i| &after[i..]);
+                t.basis = format!(
+                    "{before}; entry Z counts toward the reader: its depth note had no place{rest}"
+                );
+            }
+            for (feature, i, text) in self.signed.get(&t.id).into_iter().flatten() {
+                if let Some(cell) = t
+                    .rows
+                    .iter_mut()
+                    .find(|r| &r.feature == feature)
+                    .and_then(|r| r.cells.get_mut(*i))
+                {
+                    cell.clone_from(text);
+                }
+            }
+        }
+        signed.signed.clear();
+        Some(signed)
+    }
+
     /// Each schedule's reserved size on *page*: whole, or split into the fewest side-by-side
     /// blocks whose height fits the page (the author's count when `sheet/table_columns` sets
     /// one), as [`install`] first tries to place it.
@@ -2605,6 +2697,37 @@ fn coordinate_number(
     )
 }
 
+/// How a schedule's basis says its entries are depths into the part ([`entry_station`]),
+/// followed by the face they are measured from; the header then reads `Z IN`.
+const DEPTH_NOTE: &str = "; entry Z is depth into the part from ";
+
+/// Whether a schedule's entries are depths into the part from the face toward the reader
+/// (#618): its basis says so ([`DEPTH_NOTE`]). The one rule its header (`Z IN`), its depth note
+/// ([`depth_note`]) and its entry claims ([`entry_claim`]) read, so they agree after
+/// [`Selection::without_depths`] too.
+pub(crate) fn depths(t: &HoleTable) -> bool {
+    t.basis.contains(DEPTH_NOTE)
+}
+
+/// The general note a schedule whose entries are depths ([`DEPTH_NOTE`]) carries on the sheet,
+/// naming the face they are measured from, read from its basis (#618): `FRONT HOLES Z: DEPTH
+/// FROM FRONT FACE`, `… FROM DATUM A`. None for any other schedule.
+pub(crate) fn depth_note(t: &HoleTable) -> Option<crate::notes::NoteSpec> {
+    let (_, face) = t.basis.split_once(DEPTH_NOTE)?;
+    let face = face.split(';').next()?;
+    // `the part's top face`, `datum A (datum:#18090)`: the face as the sheet names it.
+    let face = face
+        .split(" (")
+        .next()?
+        .trim_start_matches("the part's ")
+        .to_uppercase();
+    let view = t.view.as_deref()?.trim_start_matches("v:").to_uppercase();
+    Some(crate::notes::NoteSpec {
+        id: format!("{}/depth", t.id),
+        text: format!("{view} HOLES Z: DEPTH FROM {face}"),
+    })
+}
+
 /// A table carries a view title so its local X/Y cannot be mistaken for another view's.
 fn schedule_cells(t: &HoleTable, units: crate::units::Units) -> Vec<Vec<String>> {
     let mut title = vec![
@@ -2620,7 +2743,7 @@ fn schedule_cells(t: &HoleTable, units: crate::units::Units) -> Vec<Vec<String>>
         String::new(),
         String::new(),
         String::new(),
-        if t.basis.contains("; origin: ") {
+        if names_origin(t) {
             "ORIGIN"
         } else {
             "FROM MIN"
@@ -2632,7 +2755,12 @@ fn schedule_cells(t: &HoleTable, units: crate::units::Units) -> Vec<Vec<String>>
         "ø / DEPTH / THREAD".into(),
         "X".into(),
         "Y".into(),
-        "Z OUT / DIR".into(),
+        if depths(t) {
+            "Z IN / DIR"
+        } else {
+            "Z OUT / DIR"
+        }
+        .into(),
     ];
     if let Some(pcd) = &t.pcd {
         // Invariant: A PCD schedule is constructed with a resolved origin.
@@ -2702,30 +2830,42 @@ pub(crate) fn line_count(t: &HoleTable, units: crate::units::Units) -> usize {
 }
 
 /// A row's entry cell in its view's frame: X right and Y up as the X and Y columns, Z out of
-/// the page toward the reader. The entry plane is measured from the part's rearmost face, as
-/// X and Y are from its minimum faces, and the drilling direction is `+Z` (toward the reader)
-/// or `−Z` (into the page).
+/// the page toward the reader, or into it from the face toward the reader ([`entry_station`],
+/// #618). The entry plane is measured from the table's origin along the view's axis: *from*,
+/// else the part's rearmost face where the origin lies on it; the drilling direction is `+Z` or
+/// `−Z` in the same sense.
 fn entry_cell(
     analysis: &Analysis,
     out: [f64; 3],
+    from: Option<(f64, bool)>,
     at: [f64; 3],
     direction: [f64; 3],
     units: crate::units::Units,
 ) -> String {
     let dot = |p: [f64; 3]| p.iter().zip(out).map(|(a, b)| a * b).sum::<f64>();
     let [lo, hi] = analysis.envelope;
-    let back = (0..8)
-        .map(|i| {
-            dot(std::array::from_fn(|k| {
-                if (i >> k) & 1 == 0 { lo[k] } else { hi[k] }
-            }))
-        })
-        .fold(f64::INFINITY, f64::min);
-    format!(
-        "{} / {}Z",
-        schedule_number(dot(at) - back, units),
-        if dot(direction) > 0.0 { "+" } else { "−" }
-    )
+    let back = from.map_or_else(
+        || {
+            (0..8)
+                .map(|i| {
+                    dot(std::array::from_fn(|k| {
+                        if (i >> k) & 1 == 0 { lo[k] } else { hi[k] }
+                    }))
+                })
+                .fold(f64::INFINITY, f64::min)
+        },
+        |(from, _)| {
+            // Invariant: a schedule's view looks along a principal axis.
+            let k = (0..3)
+                .max_by(|&a, &b| out[a].abs().total_cmp(&out[b].abs()))
+                .unwrap();
+            from * out[k]
+        },
+    );
+    let inward = from.is_some_and(|(_, inward)| inward);
+    let (value, sense) =
+        crate::lint::coverage::entry_text(dot(at) - back, dot(direction) > 0.0, inward);
+    format!("{} / {sense}", schedule_number(value, units))
 }
 
 /// Size cells use the callout's drawn symbols, which the bundled text font does not contain.
@@ -2747,6 +2887,70 @@ fn schedule_widths(cells: &[Vec<String>]) -> Vec<f64> {
         widths[1] = widths[1].max(ink.max[0] - ink.min[0] + 2.0 * tables::PAD);
     }
     widths
+}
+
+/// Where a schedule's entry cells measure from along its view's direction *out* (#618), and
+/// which way they count: the table's origin *origin* there, the origin the plan's locations
+/// along that axis use, and whether it is the face toward the reader. From that face the
+/// entries are depths, positive into the part (Paul, #618), and the column reads `Z IN`;
+/// otherwise they count toward the reader (`Z OUT`); [`crate::lint::coverage::entry_text`]
+/// signs them. None where the origin is the part's
+/// rearmost face, the view's own minimum, from which the cells measured before; the drawing's
+/// entry claims carry any other station and its sense for lint. The one rule for the sign.
+pub(crate) fn entry_station(
+    analysis: &Analysis,
+    origin: [f64; 3],
+    out: [f64; 3],
+) -> Option<(f64, bool)> {
+    // Invariant: a schedule's view looks along a principal axis.
+    let k = (0..3)
+        .max_by(|&a, &b| out[a].abs().total_cmp(&out[b].abs()))
+        .unwrap();
+    let toward = usize::from(out[k] > 0.0);
+    let rearmost = analysis.envelope[1 - toward][k];
+    let reader = analysis.envelope[toward][k];
+    Some(origin[k])
+        .filter(|at| (at - rearmost).abs() > 1e-6)
+        .map(|at| (at, (at - reader).abs() <= 1e-6))
+}
+
+/// The station a schedule *t*'s entry claims name along its view's direction *out*, and whether
+/// they count into the part: [`entry_station`] from the table's origin, inward only where the
+/// table prints depths ([`depths`]).
+pub(crate) fn entry_claim(
+    analysis: &Analysis,
+    t: &HoleTable,
+    out: [f64; 3],
+) -> Option<(f64, bool)> {
+    let (at, _) = entry_station(analysis, t.origin?, out)?;
+    Some((at, depths(t)))
+}
+
+/// The point a hole table measures from, by the part's axis: the origin the plan's hole
+/// locations measure from ([`crate::dims::table_origin`]), else the box minimum.
+fn table_origins(analysis: &Analysis, spec: &crate::model::Spec) -> [f64; 3] {
+    std::array::from_fn(|k| {
+        crate::dims::table_origin(analysis, spec, k).map_or(analysis.envelope[0][k], |o| o.0)
+    })
+}
+
+/// How a schedule's basis names its origin, by the part's axis ([`crate::dims::table_origin`]):
+/// a datum or the Spec's stated origin by its name, quiddity's planned origin by its face where
+/// it is not the box minimum, else the box minimum.
+fn origin_description(stated: &[Option<(f64, String, bool)>; 3], min: [f64; 3]) -> String {
+    ["x", "y", "z"]
+        .iter()
+        .zip(stated)
+        .zip(min)
+        .map(|((axis, o), lo)| {
+            let named = o
+                .as_ref()
+                .filter(|o| !o.2 || (o.0 - lo).abs() > 1e-6)
+                .map_or("box minimum", |o| o.1.as_str());
+            format!("{axis}: {named}")
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn datum_corner(analysis: &Analysis, axes: &[usize]) -> Option<[f64; 3]> {
@@ -2980,14 +3184,30 @@ fn select_with(
         };
         let kept_origin = crate::engine_pins::origin_frame()
             .filter(|_| crate::engine_pins::wants_table(&view.id));
+        // Each axis from the origin the plan's hole locations measure from (#618).
+        let stated: [Option<(f64, String, bool)>; 3] = if kept_origin.is_some() {
+            [None, None, None]
+        } else {
+            std::array::from_fn(|k| crate::dims::table_origin(analysis, &plan.spec, k))
+        };
         if let Some(kept) = kept_origin {
             origin = kept;
-        } else if crate::dims::pmi_policy::controls_origins(analysis)
-            || !plan.spec.origin.is_empty()
-        {
-            origin = crate::dims::pmi_policy::origin_point(analysis, &plan.spec);
+        } else {
+            for (k, o) in stated.iter().enumerate() {
+                if let Some((at, ..)) = o {
+                    origin[k] = *at;
+                }
+            }
         }
+        let entry_from = entry_station(analysis, origin, view.direction);
+        // The origin is stated unless it is the part's minimum corner on every axis.
+        let moved = (0..3).any(|k| {
+            stated[k]
+                .as_ref()
+                .is_some_and(|o| (o.0 - analysis.envelope[0][k]).abs() > 1e-6)
+        });
         let mut rows = Vec::new();
+        let mut signed = Vec::new();
         let mut replaced = BTreeSet::new();
         let mut frees_native = false;
         let mut pmi_replaced = false;
@@ -3135,32 +3355,35 @@ fn select_with(
                                 && (m.value - distance.abs()).abs() <= 1e-6
                         })
                     });
-                    cells.push(
-                        measured
-                            .filter(|_| (origin[k] - analysis.envelope[0][k]).abs() <= 1e-6)
-                            .map_or_else(
-                                || coordinate_number(plan, measured, f, &parameter, distance),
-                                |d| {
-                                    d.terms
-                                        .iter()
-                                        .skip(usize::from(
-                                            d.terms.first().is_some_and(|t| t.ends_with('×')),
-                                        ))
-                                        .map(|t| {
-                                            if has_precision(plan, d) || !plan.sheet.units.is_mm() {
-                                                t.clone()
-                                            } else {
-                                                t.parse::<f64>().map_or_else(
-                                                    |_| t.clone(),
-                                                    |v| schedule_number(v, crate::units::Units::Mm),
-                                                )
-                                            }
-                                        })
-                                        .collect::<Vec<_>>()
-                                        .join(" ")
-                                },
-                            ),
-                    );
+                    // The plan's own label where the table measures from the plan's origin
+                    // and the coordinate is that unsigned distance.
+                    let reused = if stated[k].as_ref().is_some_and(|o| o.2) {
+                        distance > -1e-9
+                    } else {
+                        (origin[k] - analysis.envelope[0][k]).abs() <= 1e-6
+                    };
+                    cells.push(measured.filter(|_| reused).map_or_else(
+                        || coordinate_number(plan, measured, f, &parameter, distance),
+                        |d| {
+                            d.terms
+                                .iter()
+                                .skip(usize::from(
+                                    d.terms.first().is_some_and(|t| t.ends_with('×')),
+                                ))
+                                .map(|t| {
+                                    if has_precision(plan, d) || !plan.sheet.units.is_mm() {
+                                        t.clone()
+                                    } else {
+                                        t.parse::<f64>().map_or_else(
+                                            |_| t.clone(),
+                                            |v| schedule_number(v, crate::units::Units::Mm),
+                                        )
+                                    }
+                                })
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        },
+                    ));
                     // An already rooted coordinate is a schedule restatement in the
                     // same origin frame, not an additional independent locating control.
                     if !source_locations.contains(&(f.to_string(), k)) {
@@ -3179,9 +3402,24 @@ fn select_with(
                         h.direction,
                     )
                 });
+                if let Some((at, true)) = entry_from {
+                    signed.push((
+                        f.to_string(),
+                        cells.len(),
+                        entry_cell(
+                            analysis,
+                            view.direction,
+                            Some((at, false)),
+                            surface,
+                            direction,
+                            plan.sheet.units,
+                        ),
+                    ));
+                }
                 cells.push(entry_cell(
                     analysis,
                     view.direction,
+                    entry_from,
                     surface,
                     direction,
                     plan.sheet.units,
@@ -3351,14 +3589,40 @@ fn select_with(
         );
         selection.replaced.extend(replaced);
         selection.pmi_replaced |= pmi_replaced;
+        if !signed.is_empty() {
+            selection.signed.insert(
+                format!("hole_schedule_{}", view.id.trim_start_matches("v:")),
+                signed,
+            );
+        }
         selection.tables.push(HoleTable {
             row_order_before: Vec::new(),
             sheet: 1,
             id: format!("hole_schedule_{}", view.id.trim_start_matches("v:")), view: Some(view.id.clone()), origin: Some(origin), pcd, covered: Vec::new(),
             rows, default: plan.spec.hole_table == Setting::Auto, basis: {
                 let mut basis = format!("plan-time hole schedule: {n} holes, {crowded} crowded ordinates, {conflicts} leader crossings; local X/Y from the marked datum corner");
-                if !plan.spec.origin.is_empty() || (kept_origin.is_none_or(|origin| origin != analysis.envelope[0]) && crate::dims::pmi_policy::controls_origins(analysis)) {
+                if kept_origin.is_some() && (!plan.spec.origin.is_empty() || (kept_origin.is_some_and(|origin| origin != analysis.envelope[0]) && crate::dims::pmi_policy::controls_origins(analysis))) {
                     basis += &format!("; origin: {}", crate::dims::pmi_policy::origin_description(analysis, &plan.spec));
+                } else if kept_origin.is_none() && (moved || !plan.spec.origin.is_empty() || crate::dims::pmi_policy::controls_origins(analysis)) {
+                    basis += &format!("; origin: {}", origin_description(&stated, analysis.envelope[0]));
+                }
+                if entry_from.is_some_and(|(_, inward)| inward) {
+                    basis += DEPTH_NOTE;
+                    // The face in drawing words, from one source (#618 review): a datum by its
+                    // letter, any other origin there (a Spec key, a face reference, a planned
+                    // plane or tangent) by the part's face it lies on, which is the face toward
+                    // the reader. A kept (pinned) origin reads the plan's origin at its station.
+                    let datum = stated[axis]
+                        .clone()
+                        .or_else(|| {
+                            crate::dims::table_origin(analysis, &plan.spec, axis)
+                                .filter(|o| (o.0 - origin[axis]).abs() <= 1e-6)
+                        })
+                        .map(|o| o.1)
+                        .filter(|name| name.starts_with("datum "));
+                    let face =
+                        datum.or_else(|| crate::dims::box_face(analysis, axis, origin[axis]));
+                    basis += face.as_deref().unwrap_or("the face toward the reader");
                 }
                 basis
             }, state: crate::items::State::Shown, blocks: Vec::new(),
@@ -3767,7 +4031,7 @@ pub(crate) fn reflow_blocks(
     fixed: Option<usize>,
 ) -> Option<Vec<PlannedTable>> {
     if t.view.is_none() {
-        return place_rows(&t.rows, sheet, obstacles, fixed);
+        return place_rows(&t.rows, sheet, obstacles, fixed, names_origin(t));
     }
     let cells = schedule_cells(t, sheet.units);
     let widths = schedule_widths(&cells);
