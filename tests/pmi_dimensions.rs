@@ -1474,6 +1474,29 @@ fn a_basic_pmi_span_covers_defaults_despite_geometric_roundoff() {
     }
 }
 
+/// #605: authored PMI owns its layout and precision, so its text is not a rounding.
+/// STC-06's `12.7 ±0.2032` states 0.5 in for a modelled 12.699451 and raises no
+/// `nominal_rounded`; the sheet keeps its ten geometry reports.
+#[test]
+fn authored_pmi_text_is_not_reported_as_a_coarser_rounding() {
+    let (file, bytes) = fixture("nist_stc_06_asme1_ap242-e3");
+    let (_, a) = analysed(&file, &bytes);
+    let plan = cache::default_plan(&a, true);
+    let id = "d:pmi:dimension.linear:f51,53/linear";
+    let d = plan.dimensions.iter().find(|d| d.id == id).expect("f51,53");
+    assert!(d.label.starts_with("12.7 "), "{}", d.label);
+    let rounded: Vec<_> = plan
+        .problems
+        .iter()
+        .filter(|p| p.code == "nominal_rounded")
+        .collect();
+    assert!(
+        !rounded.iter().any(|p| p.subjects.iter().any(|s| s == id)),
+        "{rounded:?}"
+    );
+    assert_eq!(rounded.len(), 10, "{rounded:?}");
+}
+
 #[test]
 fn an_inch_pmi_span_covers_the_default_extent_despite_geometric_roundoff() {
     let (_, a, plan) = planned("nist_stc_06_asme1_ap242-e3");

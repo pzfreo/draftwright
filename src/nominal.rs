@@ -128,8 +128,13 @@ pub(crate) fn report(plan: &mut crate::model::Plan) {
             // one-decimal label, #605) is still this nominal, rounded: the
             // measured value correctly rounded at the term's own places. A term
             // another measurement on the carrier prints exactly is that one's.
+            // Authored PMI owns its layout and precision (`authored_pmi` above):
+            // its text is the author's nominal, not a rounding made here.
             let places = |t: &str| t.split_once('.').map_or(0, |(_, tail)| tail.len());
             let coarser = || {
+                if id.starts_with("d:pmi:") {
+                    return None;
+                }
                 tokens().find(|token| {
                     let k = places(token);
                     k >= 1
