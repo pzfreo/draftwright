@@ -93,6 +93,36 @@ fn plate_holes_and_grid_are_read_in_the_parts_frame() {
     assert_eq!(native::recognise(&part).unwrap(), n);
 }
 
+/// A slot group quiddity could not separate is published as a `slot_refusals` record
+/// (quiddity#700). The document is still read, and the refusal is counted as unrecognised.
+#[test]
+fn a_slot_refusal_is_counted_not_refused() {
+    let (part, mut doc) = document("plate");
+    let mut r = doc.records[0].clone();
+    r.id = "slot_refusals/0".into();
+    r.family = "slot_refusals".into();
+    r.record_type = "SlotRefusal".into();
+    r.faces = vec![6, 7];
+    r.parameters = serde_json::json!({
+        "reason": "unresolved_colocated_readings",
+        "faces": [6, 7],
+    })
+    .as_object()
+    .unwrap()
+    .clone();
+    doc.records.push(r);
+    let n = native::read(&part, &doc).unwrap();
+    assert_eq!(n.holes.len(), 4);
+    let (_, mut analysis) = model::analyse(&fixture("parts/plate.step")).unwrap();
+    model::recognise_document(&part, &mut analysis, &doc).unwrap();
+    let u = analysis
+        .unrecognised
+        .iter()
+        .find(|u| u.family == "slot_refusals")
+        .expect("slot refusal counted");
+    assert_eq!(u.records, Some(1));
+}
+
 #[test]
 fn the_reader_refuses_what_it_does_not_know() {
     let (part, doc) = document("plate");

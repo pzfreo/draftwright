@@ -167,6 +167,9 @@ pub const FAMILIES: &[(&str, &[&str])] = &[
         &["SectionRecessArray", "SectionRecessGrid"],
     ),
     ("modelled_thread_refusals", &["ModelledThreadRefusal"]),
+    // A slot group quiddity could not separate (quiddity#700): not read, so counted as
+    // unrecognised with its faces, rather than refusing the whole document.
+    ("slot_refusals", &["SlotRefusal"]),
 ];
 
 /// The families consumed here, including evidence and refusals. Oriented slot patterns are
