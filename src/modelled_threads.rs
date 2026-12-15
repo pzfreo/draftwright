@@ -314,7 +314,7 @@ pub(crate) fn carrier(part: &Part, a: &Analysis, spec: &Spec, enabled: bool) -> 
         let frame = Frame::new(t.on, x, geom::cross(t.axis, x), t.axis);
         let (lo, hi) = part.extent_along(&t.feature.faces, t.axis);
         let shift = geom::dot(t.on, t.axis);
-        let span = [(lo - shift).min(t.span[0]), (hi - shift).max(t.span[1])];
+        let mut span = [(lo - shift).min(t.span[0]), (hi - shift).max(t.span[1])];
         // End-face circles are shared with the removed flanks/carrier. Keep
         // their trimming topology, but put the drawing boundary at the crest;
         // a thick full root/chamfer circle would contradict the open root arc.
@@ -405,6 +405,61 @@ pub(crate) fn carrier(part: &Part, a: &Analysis, spec: &Spec, enabled: bool) -> 
             }
         }
         let base = edges.len();
+        // An end face bounded by the crest circle shares the carrier's own: with two coincident
+        // circles, round-off decides how much of each is drawn (#642). Only a loop once round the
+        // axis is that circle: a crescent's arcs run out and back.
+        let mut shared = [false; 2];
+        let turns = |bound: &Loop| {
+            let angles: Vec<f64> = bound
+                .edges
+                .iter()
+                .flat_map(|&(e, forward)| {
+                    let samples = &edges[e].samples;
+                    let last = samples.len().saturating_sub(1);
+                    (0..samples.len()).map(move |k| samples[if forward { k } else { last - k }])
+                })
+                .map(|p| {
+                    let q = frame.to_local(p);
+                    q[1].atan2(q[0])
+                })
+                .collect();
+            let swept: f64 = angles
+                .iter()
+                .zip(angles.iter().cycle().skip(1))
+                .map(|(&a, &b)| geom::nearest_turn(b, a) - a)
+                .sum();
+            (swept / TAU).round()
+        };
+        for bound in faces.iter_mut().flat_map(|f| &mut f.loops) {
+            let rims: Option<Vec<_>> = bound
+                .edges
+                .iter()
+                .map(|&(e, _)| {
+                    let haecceity::geom::Curve::Circle {
+                        frame: circle,
+                        radius,
+                    } = &edges[e].curve
+                    else {
+                        return None;
+                    };
+                    let from = geom::sub(circle.origin, t.on);
+                    ((radius - r).abs() <= 1e-5
+                        && geom::norm(geom::cross(from, t.axis)) <= 1e-5
+                        && geom::dot(circle.z, t.axis).abs() >= 1. - 1e-8)
+                        .then_some(geom::dot(from, t.axis))
+                })
+                .collect();
+            if let Some(rims) = rims
+                && let Some(&z) = rims.first()
+                && let Some(k) = (0..2).find(|&k| rims.iter().all(|z| (z - span[k]).abs() <= 1e-5))
+                && let turns = turns(bound)
+                && turns.abs() == 1.
+            {
+                span[k] = z;
+                shared[k] = true;
+                bound.edges = vec![(base + k, turns > 0.)];
+            }
+        }
         let vertex = edges
             .iter()
             .flat_map(|e| [e.vertices.0, e.vertices.1])
@@ -417,13 +472,20 @@ pub(crate) fn carrier(part: &Part, a: &Analysis, spec: &Spec, enabled: bool) -> 
                 radius: r,
             };
             let p = c.value(0.);
+            // Sight lines within an end face meet the carrier only on this circle, and only
+            // where its chords keep to haecceity's tolerance: coarser ones show the bore's rim.
+            let samples = if shared[i] {
+                haecceity::sampling::sample_edge(&c, p, p, true, true)
+            } else {
+                (0..=64).map(|k| c.value(TAU * k as f64 / 64.)).collect()
+            };
             edges.push(Edge::new(
                 c.clone(),
                 p,
                 p,
                 (vertex + i, vertex + i),
                 true,
-                (0..=64).map(|k| c.value(TAU * k as f64 / 64.)).collect(),
+                samples,
             ));
         }
         let p = edges[base].start;
@@ -1200,6 +1262,229 @@ mod tests {
             matches!(source.edges[2].curve,haecceity::geom::Curve::Circle {radius,..} if radius==9.5)
         );
         assert!((proxy.face_bounds(0).max[0] - 10.).abs() < 1e-6);
+    }
+    /// The edges of *part* in use that are circles of radius *r* about *t*'s axis at *z*.
+    fn circles(part: &Part, t: &Thread, z: f64, r: f64) -> Vec<usize> {
+        let owners = part.edge_faces();
+        (0..part.edges.len())
+            .filter(|&i| {
+                matches!(&part.edges[i].curve, haecceity::geom::Curve::Circle { frame, radius }
+                    if (radius - r).abs() < 1e-5 && geom::dist(frame.origin, t.at(z)) < 1e-5)
+                    && !owners[i].is_empty()
+            })
+            .collect()
+    }
+    /// The projected pieces of *edges*: whether each is visible, and its points.
+    fn pieces(part: &Part, view: &View, edges: &[usize]) -> Vec<(bool, Vec<[f64; 2]>)> {
+        haecceity::hlr::project_with_origin(part, view)
+            .unwrap()
+            .into_iter()
+            .filter(|(_, from)| {
+                matches!(from, haecceity::hlr::ProjectionOrigin::Edge(i) if edges.contains(i))
+            })
+            .map(|(p, _)| (p.visible, p.points))
+            .collect()
+    }
+    /// A tube 8 long, threaded outside at radius *r* and bored at *bore*; its crest circles are
+    /// each in two arcs.
+    fn tube(r: f64, bore: f64) -> Part {
+        let frame = |z| Frame::new([0., 0., z], [1., 0., 0.], [0., 1., 0.], [0., 0., 1.]);
+        let mut edges = Vec::new();
+        for radius in [r, bore] {
+            for z in [0., 8.] {
+                let c = haecceity::geom::Curve::Circle {
+                    frame: frame(z),
+                    radius,
+                };
+                let v = edges.len();
+                for (from, to, ends) in [(0., TAU / 2., (v, v + 1)), (TAU / 2., TAU, (v + 1, v))] {
+                    let (p, q) = (c.value(from), c.value(to));
+                    let samples = haecceity::sampling::sample_edge(&c, p, q, true, false);
+                    edges.push(Edge::new(c.clone(), p, q, ends, true, samples));
+                }
+            }
+        }
+        let round = |e: usize, forward: bool| {
+            Loop::new(if forward {
+                vec![(e, true), (e + 1, true)]
+            } else {
+                vec![(e + 1, false), (e, false)]
+            })
+        };
+        let wall = |radius| Surface::Cylinder {
+            frame: frame(0.),
+            radius,
+        };
+        let mut faces = vec![
+            Face::new(wall(r), vec![round(0, true), round(2, false)]),
+            Face::new(
+                Surface::Plane { frame: frame(0.) },
+                vec![round(0, false), round(4, true)],
+            ),
+            Face::new(
+                Surface::Plane { frame: frame(8.) },
+                vec![round(2, true), round(6, false)],
+            ),
+            Face::new(wall(bore), vec![round(4, false), round(6, true)]),
+        ];
+        faces[1].reversed = true;
+        faces[3].reversed = true;
+        for face in &mut faces {
+            face.solid = Some(0);
+        }
+        Part::new(faces, edges, vec![Solid::new(vec![0, 1, 2, 3])])
+    }
+    /// #642: an end face already bounded by the crest circle (here in two arcs) shares the
+    /// carrier's circle there instead of keeping its own beside it, and the bore's rim behind
+    /// that circle stays hidden, at any size.
+    #[test]
+    fn an_end_face_on_the_crest_shares_the_carriers_end_circle() {
+        let side = View::new([0., -1., 0.], [0., 0., 1.]).unwrap();
+        for r in [4., 10., 400.] {
+            let a = analysis(feature(2. * r, 1., false));
+            let proxy = carrier(&tube(r, 0.8 * r), &a, &Spec::default(), true).unwrap();
+            let t = threads(&a).next().unwrap();
+            // The end faces still run the same way round their boundaries.
+            for (face, z, forward) in [(0, 0., false), (1, 8., true)] {
+                let ends = circles(&proxy, &t, z, t.crest());
+                assert_eq!(ends.len(), 1, "r {r} z {z}");
+                assert_eq!(proxy.edge_faces()[ends[0]].len(), 2);
+                assert_eq!(proxy.faces[face].loops[0].edges, [(ends[0], forward)]);
+                let rim = pieces(&proxy, &side, &circles(&proxy, &t, z, 0.8 * r));
+                assert!(!rim.is_empty());
+                assert!(rim.iter().all(|(visible, _)| !visible), "r {r} z {z}");
+            }
+        }
+    }
+    /// #642: an end face whose arcs run both ways round the crest (the flanks' jagged curves do)
+    /// keeps its direction whichever edge its loop lists first.
+    #[test]
+    fn an_end_face_of_mixed_arcs_keeps_its_direction_from_any_first_edge() {
+        let a = analysis(feature(20., 1., false));
+        let t = threads(&a).next().unwrap();
+        let plain = tube(10., 8.);
+        let crest = plain.edges[2].curve.clone();
+        let first = plain.edges.len();
+        let mut edges = plain.edges.clone();
+        for (k, (from, to)) in [(0., 3.5), (2.5, 3.5), (2.5, TAU)].into_iter().enumerate() {
+            let (p, q) = (crest.value(from), crest.value(to));
+            let samples = haecceity::sampling::sample_edge(&crest, p, q, true, false);
+            let ends = [(90, 91), (92, 91), (92, 90)][k];
+            edges.push(Edge::new(crest.clone(), p, q, ends, true, samples));
+        }
+        for forward in [true, false] {
+            for start in 0..3 {
+                let mut bound = vec![(first, true), (first + 1, false), (first + 2, true)];
+                if !forward {
+                    bound.reverse();
+                    bound.iter_mut().for_each(|(_, f)| *f = !*f);
+                }
+                bound.rotate_left(start);
+                let mut faces = plain.faces.clone();
+                faces[2].loops[0] = Loop::new(bound);
+                let source = Part::new(faces, edges.clone(), plain.solids.clone());
+                let proxy = carrier(&source, &a, &Spec::default(), true).unwrap();
+                let top = proxy.faces[1].loops[0].edges.clone();
+                assert_eq!(top.len(), 1, "from edge {start}: {top:?}");
+                assert_eq!(top[0].1, forward, "from edge {start}");
+                assert!(circles(&proxy, &t, 8., 10.).contains(&top[0].0));
+            }
+        }
+    }
+    /// #642: a crescent end face, crest arc out and flank curve back, is not the whole disc.
+    #[test]
+    fn a_crescent_end_face_keeps_its_own_edges() {
+        let a = analysis(feature(20., 1., false));
+        let plain = tube(10., 8.);
+        let crest = plain.edges[2].curve.clone();
+        let (p, q) = (crest.value(0.), crest.value(0.5));
+        let arc = haecceity::sampling::sample_edge(&crest, p, q, true, false);
+        // The chord stays between the thread's root and crest.
+        let flank = haecceity::geom::Curve::Line {
+            origin: q,
+            dir: geom::unit(geom::sub(p, q)).unwrap(),
+        };
+        let back = (0..=16)
+            .map(|k| geom::add(q, geom::scale(geom::sub(p, q), k as f64 / 16.)))
+            .collect();
+        let edges = vec![
+            Edge::new(crest, p, q, (0, 1), true, arc),
+            Edge::new(flank, q, p, (1, 0), true, back),
+        ];
+        let faces = vec![
+            Face::new(
+                plain.faces[0].surface.clone(),
+                vec![Loop::new(vec![(1, false), (0, false)])],
+            ),
+            Face::new(
+                plain.faces[2].surface.clone(),
+                vec![Loop::new(vec![(0, true), (1, true)])],
+            ),
+        ];
+        let proxy = carrier(&Part::new(faces, edges, vec![]), &a, &Spec::default(), true).unwrap();
+        assert_eq!(proxy.faces[0].loops[0].edges, [(0, true), (1, true)]);
+    }
+    /// #642: cgb243's M75 ends on a face bounded by its crest circle. One circle is drawn
+    /// there, the same whichever way the recognised end rounds, and the ⌀60 rim stays hidden.
+    #[test]
+    fn cgb243_draws_one_end_circle_whatever_its_ends_round_off() {
+        use std::io::Read;
+        let dir = std::env::var_os("DRAFTWRIGHT_CORPUS")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .map(|h| std::path::PathBuf::from(h).join("repos/quiddity/tests/corpus"))
+            })
+            .filter(|d| d.is_dir());
+        let Some(dir) = dir else {
+            assert!(
+                std::env::var_os("DRAFTWRIGHT_CORPUS_REQUIRED").is_none_or(|v| v != "1"),
+                "required corpus missing"
+            );
+            return;
+        };
+        let path = dir.join("cadgenbench_inputs/cgb243.step.gz");
+        let mut bytes = Vec::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(&path).unwrap())
+            .read_to_end(&mut bytes)
+            .unwrap();
+        let (part, source) = crate::model::analyse_native_step(&path, &bytes).unwrap();
+        let side = View::new([0., -1., 0.], [0., 0., 1.]).unwrap();
+        let drawn = |by: f64| {
+            let mut a = source.clone();
+            let end = a
+                .features
+                .iter_mut()
+                .find(|f| f.id == "f:modelled_thread:f160")
+                .and_then(|f| f.parameters.get_mut("end"))
+                .unwrap();
+            *end = json!(end.as_f64().unwrap() + by);
+            let proxy = carrier(&part, &a, &Spec::default(), true).unwrap();
+            let t = threads(&a)
+                .find(|t| t.feature.id == "f:modelled_thread:f160")
+                .unwrap();
+            let ends = circles(&proxy, &t, t.span[1], t.crest());
+            assert_eq!(ends.len(), 1, "{by}: {ends:?}");
+            let rim = pieces(&proxy, &side, &circles(&proxy, &t, t.span[1], 30.));
+            assert!(!rim.is_empty());
+            assert!(rim.iter().all(|(visible, _)| !visible), "{by}");
+            pieces(&proxy, &side, &ends)
+        };
+        let as_recognised = drawn(0.);
+        assert!(as_recognised.iter().any(|(visible, _)| *visible));
+        for by in [-1e-9, 1e-9] {
+            let moved = drawn(by);
+            assert_eq!(moved.len(), as_recognised.len(), "{by}");
+            for ((seen, p), (was, q)) in moved.iter().zip(&as_recognised) {
+                assert_eq!((seen, p.len()), (was, q.len()), "{by}");
+                assert!(
+                    p.iter()
+                        .zip(q)
+                        .all(|(p, q)| (0..2).all(|k| (p[k] - q[k]).abs() < 1e-6)),
+                    "{by}"
+                );
+            }
+        }
     }
     #[test]
     fn oblique_terminations_follow_projected_circles_instead_of_crossing_openings() {
