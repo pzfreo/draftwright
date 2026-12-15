@@ -170,10 +170,10 @@ pub const FAMILIES: &[(&str, &[&str])] = &[
 ];
 
 /// quiddity's optional discovery-refusal families, published only when non-empty and not in
-/// `RECORD_TYPES` (quiddity's private `DISCOVERY_REFUSAL_TYPES`, less `unmeasured_face_refusals`,
-/// read by [`is_unmeasured_face`]). None is read: each is known so that it is counted as
-/// unrecognised, rather than refusing the whole document (`slot_refusals`, quiddity#700).
-/// `tests/native.rs` checks each against `quiddity::recognition::record_types`.
+/// `RECORD_TYPES`: its `DISCOVERY_REFUSAL_TYPES`, less `unmeasured_face_refusals`, read by
+/// [`is_unmeasured_face`] (`tests/native.rs` checks the two agree). None is read: each is known
+/// so that it is counted as unrecognised, rather than refusing the whole document
+/// (`slot_refusals`, quiddity#700).
 pub const DISCOVERY_REFUSALS: &[(&str, &[&str])] = &[
     ("pad_refusals", &["PadRefusal"]),
     ("pocket_refusals", &["PocketRefusal"]),

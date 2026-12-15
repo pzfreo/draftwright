@@ -94,19 +94,19 @@ fn plate_holes_and_grid_are_read_in_the_parts_frame() {
 }
 
 /// quiddity's discovery refusals (`slot_refusals`, quiddity#700, and the rest) are known but not
-/// read: the document is still read, and each is counted as unrecognised. Each family and record
-/// type is quiddity's own. quiddity does not expose its list of these families, so one it adds
-/// later cannot be found here; its records would refuse the document until it is listed.
+/// read: the document is still read, and each is counted as unrecognised. The families and their
+/// record types are quiddity's own list (quiddity#733), so one it adds fails here.
 #[test]
 fn discovery_refusals_are_counted_not_refused() {
+    let published: Vec<_> = quiddity::recognition::DISCOVERY_REFUSAL_TYPES
+        .iter()
+        .filter(|(f, _)| *f != "unmeasured_face_refusals")
+        .copied()
+        .collect();
+    assert_eq!(native::DISCOVERY_REFUSALS, published);
     let (part, doc) = document("plate");
     let (_, plain) = model::analyse(&fixture("parts/plate.step")).unwrap();
     for (family, types) in native::DISCOVERY_REFUSALS {
-        assert_eq!(
-            quiddity::recognition::record_types(family),
-            Some(*types),
-            "{family}"
-        );
         let mut doc = doc.clone();
         let mut r = doc.records[0].clone();
         r.id = format!("{family}/0");
