@@ -167,9 +167,27 @@ pub const FAMILIES: &[(&str, &[&str])] = &[
         &["SectionRecessArray", "SectionRecessGrid"],
     ),
     ("modelled_thread_refusals", &["ModelledThreadRefusal"]),
-    // A slot group quiddity could not separate (quiddity#700): not read, so counted as
-    // unrecognised with its faces, rather than refusing the whole document.
+];
+
+/// quiddity's optional discovery-refusal families, published only when non-empty and not in
+/// `RECORD_TYPES` (quiddity's private `DISCOVERY_REFUSAL_TYPES`, less `unmeasured_face_refusals`,
+/// read by [`is_unmeasured_face`]). None is read: each is known so that it is counted as
+/// unrecognised, rather than refusing the whole document (`slot_refusals`, quiddity#700).
+/// `tests/native.rs` checks each against `quiddity::recognition::record_types`.
+pub const DISCOVERY_REFUSALS: &[(&str, &[&str])] = &[
+    ("pad_refusals", &["PadRefusal"]),
+    ("pocket_refusals", &["PocketRefusal"]),
+    ("prismatic_pocket_refusals", &["PrismaticPocketRefusal"]),
+    ("section_passage_refusals", &["SectionPassageRefusal"]),
+    (
+        "section_recess_source_refusals",
+        &["SectionRecessSourceRefusal"],
+    ),
     ("slot_refusals", &["SlotRefusal"]),
+    ("oriented_slot_refusals", &["OrientedSlotRefusal"]),
+    ("reconciliation_refusals", &["ReconciliationRefusal"]),
+    ("polygonal_boss_refusals", &["PolygonalBossRefusal"]),
+    ("integration_budget_refusals", &["IntegrationBudgetRefusal"]),
 ];
 
 /// The families consumed here, including evidence and refusals. Oriented slot patterns are
@@ -811,6 +829,7 @@ pub fn read(part: &Part, doc: &RecognitionDocument) -> Result<Native, String> {
         }
         let known = FAMILIES
             .iter()
+            .chain(DISCOVERY_REFUSALS)
             .find(|(f, _)| *f == r.family)
             .ok_or_else(|| {
                 format!(

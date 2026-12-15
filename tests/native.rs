@@ -93,34 +93,42 @@ fn plate_holes_and_grid_are_read_in_the_parts_frame() {
     assert_eq!(native::recognise(&part).unwrap(), n);
 }
 
-/// A slot group quiddity could not separate is published as a `slot_refusals` record
-/// (quiddity#700). The document is still read, and the refusal is counted as unrecognised.
+/// quiddity's discovery refusals (`slot_refusals`, quiddity#700, and the rest) are known but not
+/// read: the document is still read, and each is counted as unrecognised. Each family and record
+/// type is quiddity's own. quiddity does not expose its list of these families, so one it adds
+/// later cannot be found here; its records would refuse the document until it is listed.
 #[test]
-fn a_slot_refusal_is_counted_not_refused() {
-    let (part, mut doc) = document("plate");
-    let mut r = doc.records[0].clone();
-    r.id = "slot_refusals/0".into();
-    r.family = "slot_refusals".into();
-    r.record_type = "SlotRefusal".into();
-    r.faces = vec![6, 7];
-    r.parameters = serde_json::json!({
-        "reason": "unresolved_colocated_readings",
-        "faces": [6, 7],
-    })
-    .as_object()
-    .unwrap()
-    .clone();
-    doc.records.push(r);
-    let n = native::read(&part, &doc).unwrap();
-    assert_eq!(n.holes.len(), 4);
-    let (_, mut analysis) = model::analyse(&fixture("parts/plate.step")).unwrap();
-    model::recognise_document(&part, &mut analysis, &doc).unwrap();
-    let u = analysis
-        .unrecognised
-        .iter()
-        .find(|u| u.family == "slot_refusals")
-        .expect("slot refusal counted");
-    assert_eq!(u.records, Some(1));
+fn discovery_refusals_are_counted_not_refused() {
+    let (part, doc) = document("plate");
+    let (_, plain) = model::analyse(&fixture("parts/plate.step")).unwrap();
+    for (family, types) in native::DISCOVERY_REFUSALS {
+        assert_eq!(
+            quiddity::recognition::record_types(family),
+            Some(*types),
+            "{family}"
+        );
+        let mut doc = doc.clone();
+        let mut r = doc.records[0].clone();
+        r.id = format!("{family}/0");
+        r.family = family.to_string();
+        r.record_type = types[0].into();
+        r.faces = vec![6, 7];
+        r.parameters = serde_json::json!({"reason": "unproved source roles", "faces": [6, 7]})
+            .as_object()
+            .unwrap()
+            .clone();
+        doc.records.push(r);
+        let n = native::read(&part, &doc).unwrap_or_else(|e| panic!("{family}: {e}"));
+        assert_eq!(n.holes.len(), 4, "{family}");
+        let mut analysis = plain.clone();
+        model::recognise_document(&part, &mut analysis, &doc).unwrap();
+        let u = analysis
+            .unrecognised
+            .iter()
+            .find(|u| u.family == *family)
+            .unwrap_or_else(|| panic!("{family} not counted"));
+        assert_eq!(u.records, Some(1), "{family}");
+    }
 }
 
 #[test]
