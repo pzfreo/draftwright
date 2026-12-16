@@ -2588,6 +2588,11 @@ fn separate_views_inner(
     Some(plan)
 }
 
+/// Removing control frames and step-height ladders is a prediction, not a bound, because
+/// narrowing can also shift other labels a little (#586), so near misses within this allowance
+/// (paper mm) are still planned a second time.
+const NARROW_ROW_ALLOWANCE: f64 = 5.0;
+
 /// Whether a single-sheet table reflow on `[w, h]` refused for a principal view's block width or
 /// height could fit its principal row if every view's control frames and step-height ladders took
 /// no room at all (#586). Uncertain view orders err towards `true` ("could fit").
@@ -2597,7 +2602,7 @@ fn narrow_row_fits(
     views: &[PlannedView],
     owned: &dyn Fn(&str, bool) -> Plan,
     (obstacles, peers): (&[[f64; 4]], &[[f64; 4]]),
-    [w, h]: [f64; 2],
+    page: [f64; 2],
     row_lift: f64,
 ) -> bool {
     if !crate::sheet_policy::widened_blocks(source) {
@@ -2608,13 +2613,35 @@ fn narrow_row_fits(
     if n == 0 || views[n..].iter().any(|v| is_p(&v.id)) {
         return true;
     }
-    let mut raw = Vec::with_capacity(n);
-    for v in &views[..n] {
-        let ink = crate::sheet_fit::view_ink(analysis, &owned(&v.id, true));
-        if ink.is_empty() {
+    let inks: Vec<_> = views[..n]
+        .iter()
+        .map(|v| {
+            (
+                v.id.as_str(),
+                crate::sheet_fit::view_ink(analysis, &owned(&v.id, true)),
+            )
+        })
+        .collect();
+    let fixed: Vec<_> = obstacles
+        .iter()
+        .copied()
+        .filter(|b| !peers.contains(b))
+        .collect();
+    narrow_principals_fit(&inks, &fixed, page, row_lift)
+}
+
+fn narrow_principals_fit(
+    inks: &[(&str, Vec<[f64; 4]>)],
+    fixed: &[[f64; 4]],
+    [w, h]: [f64; 2],
+    row_lift: f64,
+) -> bool {
+    let mut raw = Vec::with_capacity(inks.len());
+    for (id, ink) in inks {
+        let Some(&first) = ink.first() else {
             return true;
-        }
-        let b = ink.iter().fold(ink[0], |a, b| {
+        };
+        let b = ink.iter().fold(first, |a, b| {
             [
                 a[0].min(b[0]),
                 a[1].min(b[1]),
@@ -2622,12 +2649,12 @@ fn narrow_row_fits(
                 a[3].max(b[3]),
             ]
         });
-        raw.push((v.id.as_str(), ink, b));
+        raw.push((*id, ink.as_slice(), b));
     }
     let left = raw
         .iter()
         .filter(|v| v.0 != "v:side")
-        .flat_map(|v| &v.1)
+        .flat_map(|v| v.1)
         .map(|b| b[0])
         .fold(f64::INFINITY, f64::min);
     for (id, _, b) in &mut raw {
@@ -2635,16 +2662,10 @@ fn narrow_row_fits(
             b[0] = b[0].min(left);
         }
     }
-    let fixed: Vec<_> = obstacles
-        .iter()
-        .copied()
-        .filter(|b| !peers.contains(b))
-        .collect();
+    let a = NARROW_ROW_ALLOWANCE;
     let m = layout::margin();
-    let (frame, region) = (
-        [m, m, w - m, h - m],
-        [m + 2., m + 2., w - m - 2., h - m - 2.],
-    );
+    let frame = [m - a, m - a, w - m + a, h - m + a];
+    let region = [m + 2., m + 2., w - m - 2. + a, h - m - 2. + a];
     let pad = |q: [f64; 4], d: [f64; 2], p: f64| {
         [
             q[0] + d[0] - p,
@@ -2653,18 +2674,25 @@ fn narrow_row_fits(
             q[3] + d[1] + p,
         ]
     };
+    let non_empty = |q: [f64; 4]| q[0] < q[2] && q[1] < q[3];
     let inside =
         |q: [f64; 4], r: [f64; 4]| q[0] >= r[0] && q[1] >= r[1] && q[2] <= r[2] && q[3] <= r[3];
     let clear = |ink: &[[f64; 4]], obs: &[[f64; 4]], d| {
-        ink.iter()
-            .all(|q| obs.iter().all(|f| !overlap(pad(*q, d, 2.), *f)))
+        ink.iter().all(|q| {
+            let q = pad(*q, d, 2. - a / 2.);
+            !non_empty(q)
+                || obs.iter().all(|f| {
+                    let f = pad(*f, [0., 0.], -a / 2.);
+                    !non_empty(f) || !overlap(q, f)
+                })
+        })
     };
     let mut y0 = region[1] + row_lift;
     if raw[0].0 != "v:side"
         && let Some((_, ink, _)) = raw.iter().find(|v| v.0 == "v:side")
         && let Some(sy) = ink.iter().map(|b| b[1]).reduce(f64::min)
     {
-        y0 = y0.max(raw[0].2[1] + region[1] - sy);
+        y0 = y0.max(raw[0].2[1] + region[1] - a - sy);
     }
     let mut ys = vec![y0];
     ys.extend(
@@ -2673,13 +2701,14 @@ fn narrow_row_fits(
             .map(|f| f[3] + 2.)
             .filter(|y| *y > y0 && *y <= region[3]),
     );
+    let steps = 96 + (2. * a).round() as usize;
     for y in ys {
         let b0 = raw[0].2;
         let r0 = [region[0], y, region[2], region[3]];
         let Some(at0) = layout::fit_box(
             [b0[2] - b0[0], b0[3] - b0[1]],
             r0,
-            &fixed,
+            fixed,
             layout::Corner::BottomLeft,
             2.,
         ) else {
@@ -2688,18 +2717,18 @@ fn narrow_row_fits(
         let d0 = [at0[0] - b0[0], at0[1] - b0[1]];
         let (mut areas, mut deltas) = (vec![pad(b0, d0, 0.)], vec![d0]);
         if (1..raw.len()).all(|j| {
-            let (vid, ref ink, b) = raw[j];
+            let (vid, ink, b) = raw[j];
             if vid == "v:side" {
                 let x0 = areas.iter().map(|a| a[2]).fold(f64::NEG_INFINITY, f64::max) + 6. - b[0];
-                let mut obs = fixed.clone();
+                let mut obs = fixed.to_vec();
                 for ((pid, pink, _), pd) in raw[..j].iter().zip(&deltas) {
                     if *pid != "v:side" {
                         obs.extend(pink.iter().map(|q| pad(*q, *pd, 0.)));
                     }
                 }
-                let Some(d) = (0..=24)
+                let Some(d) = (0..=steps)
                     .rev()
-                    .map(|k| [x0 - 2. * k as f64, d0[1]])
+                    .map(|k| [x0 - 0.5 * k as f64, d0[1]])
                     .find(|d| {
                         ink.iter().all(|q| inside(pad(*q, *d, 2.), frame)) && clear(ink, &obs, *d)
                     })
@@ -2717,7 +2746,7 @@ fn narrow_row_fits(
                 let rect = pad(b, d, 0.);
                 areas.push(rect);
                 deltas.push(d);
-                inside(rect, region) && clear(ink, &fixed, d)
+                inside(rect, region) && clear(ink, fixed, d)
             }
         }) {
             return true;
@@ -3232,6 +3261,67 @@ pub(crate) fn overlap(a: [f64; 4], b: [f64; 4]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn narrow_row_allowance_admits_near_misses_and_rejects_larger_ones() {
+        let a4 = [297.0, 210.0];
+        let m = layout::margin();
+        let exact_plan_h = (a4[1] - 2.0 * (m + 2.0)) - 106.0;
+        let column = |plan_h: f64| {
+            vec![
+                ("v:front", vec![[0.0, 0.0, 80.0, 100.0]]),
+                ("v:plan", vec![[0.0, 0.0, 80.0, plan_h]]),
+            ]
+        };
+        assert!(narrow_principals_fit(
+            &column(exact_plan_h + 4.5),
+            &[],
+            a4,
+            0.0
+        ));
+        assert!(!narrow_principals_fit(
+            &column(exact_plan_h + 5.5),
+            &[],
+            a4,
+            0.0
+        ));
+
+        // Obstacle clearance is 2 mm, relaxed by 5 mm; an obstacle <= 5 mm across shrinks empty.
+        let exact_obs_x = m + 84.0;
+        let fixed_at = |x: f64| [[x, 120.0, 280.0, 180.0]];
+        assert!(narrow_principals_fit(
+            &column(60.0),
+            &fixed_at(exact_obs_x - 4.5),
+            a4,
+            0.0
+        ));
+        assert!(!narrow_principals_fit(
+            &column(60.0),
+            &fixed_at(exact_obs_x - 5.5),
+            a4,
+            0.0
+        ));
+        assert!(narrow_principals_fit(
+            &column(60.0),
+            &[[m + 20.0, 120.0, m + 24.5, 160.0]],
+            a4,
+            0.0
+        ));
+
+        // Side view: 0.5 mm step hits x0 - 52.5 (m + 75.5) where 2 mm steps jump m + 74 -> m + 76.
+        let max_side_w = a4[0] - 2.0 * m - 72.5;
+        let row = |side_w: f64| {
+            vec![
+                (
+                    "v:front",
+                    vec![[0.0, 0.0, 76.1, 60.0], [76.1, 0.0, 120.0, 10.0]],
+                ),
+                ("v:side", vec![[0.0, 20.0, side_w, 60.0]]),
+            ]
+        };
+        assert!(narrow_principals_fit(&row(max_side_w - 0.3), &[], a4, 0.0));
+        assert!(!narrow_principals_fit(&row(max_side_w + 0.7), &[], a4, 0.0));
+    }
 
     #[test]
     fn spilling_section_reflow_transports_both_pictorials_as_one_block() {
