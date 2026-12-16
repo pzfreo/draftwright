@@ -1455,6 +1455,37 @@ fn holes_on_the_same_faces_are_left_out_with_their_pattern_and_counted() {
     );
 }
 
+/// Two plates with blind holes open at one place on the face they share each keep their own grid
+/// of their own holes: the holes are told apart by their bores' faces (#643).
+#[test]
+fn mating_plates_keep_their_own_hole_grids() {
+    for (name, upper) in [("six", 6), ("eight", 8)] {
+        let (part, doc) = document_at(&format!("parts/mating-plates-{name}.step.gz"));
+        let n = native::read(&part, &doc).unwrap();
+        assert!(n.unread.is_empty(), "{name}: {:?}", n.unread);
+        let holes: BTreeMap<&str, &Feature> = n.holes.iter().map(|f| (f.id.as_str(), f)).collect();
+        assert_eq!(holes.len(), 6 + upper, "{name}");
+        let mut grids = Vec::new();
+        for p in &n.patterns {
+            assert_eq!(p.arrangement, "grid", "{name}");
+            // The way a hole opens tells its plate: up from the lower, down from the upper.
+            let ways: Vec<bool> = p
+                .members
+                .iter()
+                .map(|m| holes[m.as_str()].geometry.position[2] > 12.0)
+                .collect();
+            assert!(ways.iter().all(|w| *w == ways[0]), "{name}: {ways:?}");
+            assert!(p.members.iter().all(|m| {
+                let hole = holes[m.as_str()].geometry.pattern.as_ref();
+                hole.unwrap().count == p.members.len()
+            }));
+            grids.push((ways[0], p.members.len()));
+        }
+        grids.sort_unstable();
+        assert_eq!(grids, [(false, 6), (true, upper)], "{name}");
+    }
+}
+
 /// Two hole patterns of the same holes have the same faces, so no ID apart: both are left out
 /// and counted, and their holes are read singly (#589).
 #[test]
