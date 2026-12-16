@@ -34,23 +34,27 @@ thread_local! {
     static NARROW_BLOCKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static PROCESS: std::cell::Cell<Option<crate::process::Process>> = const { std::cell::Cell::new(None) };
     static ORIGIN: RefCell<BTreeMap<String, String>> = const { RefCell::new(BTreeMap::new()) };
-    static ROW_FITS: RefCell<BTreeMap<String, [usize; 2]>> = const { RefCell::new(BTreeMap::new()) };
+    static ROW_FITS: RefCell<BTreeMap<String, [usize; 3]>> = const { RefCell::new(BTreeMap::new()) };
+    #[cfg(test)]
+    static NARROW_PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// *run*'s result, and for each paper single-sheet table reflows tried, how many of their
-/// trials fitted all the views on it and how many found a principal view's block too wide or
-/// tall for its place beside its peers ([`note_rows`]).
-pub(crate) fn watch_rows<T>(run: impl FnOnce() -> T) -> (T, BTreeMap<String, [usize; 2]>) {
-    struct Restore(BTreeMap<String, [usize; 2]>);
+/// trials fitted all the views on it, how many found a principal view's block too wide or tall
+/// for its place beside its peers, and whether any of those (1 or more) could fit without
+/// control frames and step-height ladders ([`note_rows`], [`note_row_refused`]).
+pub(crate) fn watch_rows<T>(run: impl FnOnce() -> T) -> (T, BTreeMap<String, [usize; 3]>) {
+    struct Restore(BTreeMap<String, [usize; 3]>);
     impl Drop for Restore {
         fn drop(&mut self) {
             let outer = std::mem::take(&mut self.0);
             ROW_FITS.with(|r| {
                 let mut r = r.borrow_mut();
-                for (size, [fit, over]) in outer {
+                for (size, [fit, over, narrow]) in outer {
                     let n = r.entry(size).or_default();
                     n[0] += fit;
                     n[1] += over;
+                    n[2] += narrow;
                 }
             });
         }
@@ -68,11 +72,28 @@ pub(crate) fn note_rows(size: &str, fit: bool) {
     ROW_FITS.with(|r| r.borrow_mut().entry(size.to_string()).or_default()[usize::from(!fit)] += 1);
 }
 
+/// A single-sheet repack on *size* found a principal view's block too wide or tall for its place
+/// beside its peers; *could_fit* decides whether the arrangement could fit *size* without control
+/// frames and step-height ladders, checked only outside [`narrowing`] and only until one could.
+pub(crate) fn note_row_refused(size: &str, could_fit: impl FnOnce() -> bool) {
+    let check = ROW_FITS.with(|r| {
+        let mut r = r.borrow_mut();
+        let n = r.entry(size.to_string()).or_default();
+        n[1] += 1;
+        !narrowing() && n[2] == 0
+    });
+    if check && could_fit() {
+        ROW_FITS.with(|r| r.borrow_mut().entry(size.to_string()).or_default()[2] = 1);
+    }
+}
+
 /// Planning in which a view's block width decides the sheet (#586): the paper selection found
 /// that narrower view blocks may let the drawing onto smaller paper or a larger scale, so GD&T
 /// frames and step-height ladders are charged for standing beside their views
 /// ([`crate::sheet_policy`]'s narrowed selection). Every planning memo is keyed by it.
 pub(crate) fn narrow_blocks<T>(run: impl FnOnce() -> T) -> T {
+    #[cfg(test)]
+    NARROW_PASSES.set(NARROW_PASSES.get() + 1);
     struct Restore(bool);
     impl Drop for Restore {
         fn drop(&mut self) {
@@ -81,6 +102,13 @@ pub(crate) fn narrow_blocks<T>(run: impl FnOnce() -> T) -> T {
     }
     let _restore = Restore(NARROW_BLOCKS.replace(true));
     run()
+}
+
+#[cfg(test)]
+pub(crate) fn count_narrow_passes<T>(run: impl FnOnce() -> T) -> (T, usize) {
+    let before = NARROW_PASSES.get();
+    let value = run();
+    (value, NARROW_PASSES.get() - before)
 }
 
 pub(crate) fn narrowing() -> bool {
