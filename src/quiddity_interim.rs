@@ -1,5 +1,5 @@
 //! Interim copies of quiddity code that draftwright still uses, each marked with its quiddity
-//! issue; everything else comes from quiddity's public API. Draftwright builds on quiddity 0.7.3-rc.2.
+//! issue; everything else comes from quiddity's public API. Draftwright builds on quiddity 0.7.3.
 //! quiddity 0.7.1 shipped both issues (#423 made the riser and outer-profile readers public;
 //! #424 added drafted face levels, off by default), but draftwright has not yet moved onto them.
 //! Copied from quiddity-rust v0.1.0 (Apache-2.0, Copyright Paul Fremantle), read on the part as
