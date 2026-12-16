@@ -41,8 +41,8 @@ thread_local! {
 
 /// *run*'s result, and for each paper single-sheet table reflows tried, how many of their
 /// trials fitted all the views on it, how many found a principal view's block too wide or tall
-/// for its place beside its peers, and how many of those could fit without control frames and
-/// step-height ladders ([`note_rows`], [`note_row_refused`]).
+/// for its place beside its peers, and whether any of those (1 or more) could fit without
+/// control frames and step-height ladders ([`note_rows`], [`note_row_refused`]).
 pub(crate) fn watch_rows<T>(run: impl FnOnce() -> T) -> (T, BTreeMap<String, [usize; 3]>) {
     struct Restore(BTreeMap<String, [usize; 3]>);
     impl Drop for Restore {

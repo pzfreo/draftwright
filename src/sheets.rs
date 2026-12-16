@@ -2702,15 +2702,24 @@ fn narrow_principals_fit(
             .filter(|y| *y > y0 && *y <= region[3]),
     );
     let steps = 96 + (2. * a).round() as usize;
-    for y in ys {
+    // The first view is tried at its exact clearance and at the relaxed one `clear` allows.
+    let relaxed: Vec<_> = fixed
+        .iter()
+        .map(|f| pad(*f, [0., 0.], 2. - a))
+        .filter(|f| non_empty(*f))
+        .collect();
+    let trials = ys
+        .iter()
+        .flat_map(|&y| [(y, fixed, 2.), (y, relaxed.as_slice(), 0.)]);
+    for (y, first_obs, clearance) in trials {
         let b0 = raw[0].2;
         let r0 = [region[0], y, region[2], region[3]];
         let Some(at0) = layout::fit_box(
             [b0[2] - b0[0], b0[3] - b0[1]],
             r0,
-            fixed,
+            first_obs,
             layout::Corner::BottomLeft,
-            2.,
+            clearance,
         ) else {
             continue;
         };
@@ -3307,6 +3316,19 @@ mod tests {
             a4,
             0.0
         ));
+
+        // The first view gets the same allowance: 1 mm short of the title block's clearance, it
+        // stays at the foot of the sheet instead of rising above the block.
+        let title = [[167.0, 10.0, 287.0, 50.0]];
+        let wide = |w: f64| {
+            vec![
+                ("v:front", vec![[0.0, 0.0, w, 100.0]]),
+                ("v:plan", vec![[0.0, 0.0, w, 60.0]]),
+            ]
+        };
+        assert!(narrow_principals_fit(&wide(151.0), &title, a4, 0.0));
+        assert!(narrow_principals_fit(&wide(154.5), &title, a4, 0.0));
+        assert!(!narrow_principals_fit(&wide(155.5), &title, a4, 0.0));
 
         // Side view: 0.5 mm step hits x0 - 52.5 (m + 75.5) where 2 mm steps jump m + 74 -> m + 76.
         let max_side_w = a4[0] - 2.0 * m - 72.5;
