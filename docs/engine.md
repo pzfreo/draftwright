@@ -4,7 +4,7 @@ This is the engine's technical guide: building it, recognition and revision work
 does not do, known limitations, and how to check a change. For an overview, see the
 [README](../README.md).
 
-**Status: 0.7.0**, on quiddity `0.7.3` (see `Cargo.toml`). Layout regressions
+**Status: 0.7.0-rc.1** (a release candidate), on quiddity `0.7.3` (see `Cargo.toml`). Layout regressions
 are tracked in [#452](https://github.com/pzfreo/draftwright/issues/452).
 Every drawing reports what it could not state; the output still needs review.
 See [the public examples](https://github.com/pzfreo/dw-examples), [known limitations](#known-limitations)

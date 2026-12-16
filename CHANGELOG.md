@@ -6,7 +6,9 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
-## 0.7.0 (2026-12-16)
+## 0.7.0-rc.1 (2026-12-16)
+
+A release candidate for 0.7.0, for trying out. 0.6.1 is still the current release.
 
 - Specs `/1` and `/2` stay readable for the ten releases promised from 0.2.15: 0.2.15, 0.6.0, 0.6.1
   and 0.7.0 to 0.7.6. The cutoff was written as 0.6.8, expecting every release to be a 0.6; left
@@ -14,7 +16,7 @@ All notable changes to draftwright are recorded here, in the style of
 
 - Auxiliary views (#555, #559, for #521). An inclined hole or boss that needs a dimension no planned
   view can carry gets an auxiliary view: a hole end-on where that can be measured, a boss edge-on for
-  its height and inclination. Features may share one, and the purpose `outline` skips them. `views/aux:<anchor>` requests one square to a face or axis, or edge-on to it, from a
+  its height and inclination. Features may share one, and `omit` on its `views/aux:<anchor>` entry leaves one out. `views/aux:<anchor>` requests one square to a face or axis, or edge-on to it, from a
   principal view or another auxiliary; `place`, `sheet`, `hidden` and `omit` apply to both kinds.
   The sheet may grow to hold one; `auxiliary_unplaceable` reports one that does not fit.
 

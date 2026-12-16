@@ -401,9 +401,8 @@ Draftwright adds a view when an inclined cylindrical hole or boss needs a
 dimension and the planned views do not show the feature end-on. Features can
 share the same auxiliary camera. A near-end-on view already shows the diameter
 when foreshortening is within 0.001 mm. Inclined grids whose location edges
-have no stock reference keep their existing locating findings. Set `"purpose": {"kind": "outline"}` to skip
-automatic auxiliaries. With no purpose, Draftwright uses the geometry review
-defaults. An inclined face on its own keeps its dimensions in the principal views.
+have no stock reference keep their existing locating findings. An inclined face
+on its own keeps its dimensions in the principal views.
 
 Use a view's `aux:<anchor>` key to apply `place`, `sheet`, `hidden` or `omit`
 to an automatic view. An automatic edge view also accepts the `/edge` suffix.
