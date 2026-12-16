@@ -1142,7 +1142,7 @@ fn take_twins<T, K: PartialEq>(
     twins
 }
 
-/// A hole pattern's members, each by its location and diameter, sorted.
+/// A hole pattern's members, each by its [`hole_key`], sorted.
 fn members_key(q: &QHolePattern) -> Vec<String> {
     let mut key: Vec<String> = q
         .holes
