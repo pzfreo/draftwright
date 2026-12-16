@@ -91,15 +91,15 @@ or `cargo install draftwright`, or see [Releases](https://github.com/pzfreo/draf
 | --- | --- | --- |
 | **Python 3.11+ (abi3)** | `pip install draftwright`, or `uv add draftwright` in a uv project ([PyPI](https://pypi.org/project/draftwright/), [Python guide](docs/python.md)); no Rust needed | Linux x86_64 and aarch64, macOS arm64 and x86_64, Windows x64 |
 | **Command line** | `uv tool install draftwright`; installs `draftwright` and `draftwright-mcp` | The same five wheel platforms |
-| **Rust crate** | `cargo install draftwright` for both binaries; `draftwright = "0.6"` for the library ([operations](docs/model.md#the-five-operations)) | Native Rust toolchain |
+| **Rust crate** | `cargo install draftwright` for both binaries; `draftwright = "0.7"` for the library ([operations](docs/model.md#the-five-operations)) | Native Rust toolchain |
 | **Prebuilt archives** | Download a CLI archive from [Releases](https://github.com/pzfreo/draftwright/releases); includes both binaries, schemas and agent docs | macOS arm64 / Intel, Linux x86_64 / arm64, Windows x64; availability depends on the release |
 | **Browser** | [draftwright.io](https://draftwright.io) | WebAssembly ([package guide](docs/wasm.md)) |
 
-0.6 replaces the old Python package of the same name; pin `draftwright<0.6` to keep it.
+From 0.6, this replaces the old Python package of the same name; pin `draftwright<0.6` to keep it.
 
 **Upgrading from the old Python package.** If you installed 0.4 or 0.5 as a tool with uv or pipx,
 its `draftwright` command stays on your PATH and the new install won't replace it. Remove the old
-one first, then install 0.6:
+one first, then install the current version:
 
 ```sh
 uv tool uninstall draftwright        # if you used uv

@@ -57,7 +57,7 @@ edited.
 
 ```json
 {
-  "schema": "draftwright.analysis/8",
+  "schema": "draftwright.analysis/9",
   "binding": { "source_sha256": "…", "part": "10127", "face_count": 27, "loader": "haecceity 0.1" },
   "frame": { "origin": [0, 0, 0], "axes": [[1, 0, 0], [0, 1, 0], [0, 0, 1]] },
   "envelope": { "min": [0, 0, 0], "max": [28.8, 32.3, 44.7] },
@@ -2763,11 +2763,11 @@ Analysis document that `analyse` returned, carried inline as the spec is, so the
 analyse again (typed: `api::plan_analysed`, `api::render_analysed`, `api::review_analysed`). The
 output is byte-identical to analysing the same STEP with the same features.
 
-- `plan` with `analysis` reads no file: `step` may be omitted, and plans any Analysis version
-  `plan` reads (`draftwright.analysis/2` or `/3`).
+- `plan` with `analysis` reads no file: `step` may be omitted. The Analysis must be
+  `draftwright.analysis/9`; an older one is refused.
 - `render` and `review` still need the part's geometry, so they take `step` beside `analysis`
   and read it without recognition. They take only the version this build writes
-  (`draftwright.analysis/3`), and refuse, as `invalid`, an Analysis whose binding's
+  (`draftwright.analysis/9`), and refuse, as `invalid`, an Analysis whose binding's
   `source_sha256` or `face_count` is not the STEP file's, naming both digests: one part is never
   drawn with another's analysis. `plan` given both checks them the same way.
 - `analysis` beside `features` is refused (the analysis already carries the features it was made
@@ -2851,7 +2851,7 @@ be told from (ADR R1 invariant 5). Problems about PMI records still name the rec
 
 **Spec versions and identity migration.** This build writes `draftwright.spec/3` for ordinary
 drawings, and `draftwright.spec/4` when engine-written layout pins are present, and
-`draftwright.analysis/8`. Automatic features and hole patterns use
+`draftwright.analysis/9`. Automatic features and hole patterns use
 `f:<kind>:f<lowest face>`; `_0`, `_1`, … are added only within a kind sharing that face,
 ordered by the full face list. Their optional `legacy_id` is the exact previous rank ID.
 Authored `f:declared:<name>` and `f:hole_pattern:<name>` names are unchanged; automatic

@@ -273,7 +273,8 @@ Either way, save the final Spec to a file with your deliverables.
 
 ## Known limits on 0.7.0 (state them; do not work around them)
 
-- An inclined hole or boss gets an auxiliary view by itself; ask for others with
+- An inclined hole or boss usually gets an auxiliary view by itself (a hole end-on, a boss edge-on;
+  `auxiliary_unplaceable` means there was no room); ask for others with
   `views/aux:<anchor>` (docs/model.md, "Requested auxiliary views"). An inclined face gets none by
   itself, and no datum or face label (#522). Where `feature_not_dimensioned` still names an
   inclined bore, leave it open, note "BORE LOCATION AND DIRECTION: TAKE
