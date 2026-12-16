@@ -49,6 +49,8 @@ All notable changes to draftwright are recorded here, in the style of
 
 - Rust library: `demand::face_levels` and `recognition_corrections::face_fingerprint` are gone, and
   the signatures in `lint::holes` changed (#590 and the planner's adoption, #578).
+  `bridge::Fingerprint` and `bridge::FINGERPRINT_VERSION` are gone too: a feature's `fingerprint` is
+  now `geometry`, in the browser engine's snapshots as well.
 
 - Fixed: bodies that meet with equal blind holes open at one place each keep their own hole pattern, and its pitch is dimensioned. The patterns were left out, or named the other body's holes (#643).
 - Built on quiddity and haecceity 0.7.3 (#643; was 0.7.2). Two chamfers quiddity used to miss are found: cgb243's `36× C0.5` is now `42× C0.5`, and mfcadpp/10127 gains `C0.173`. cgb217's ⌀60 boss is read as turned steps (`2× ø60`, with lengths 4 and 1, in place of the boss's ø60 and 5). mfcadpp_holdout/464 loses one refused section recess; its drawing is unchanged. cgb242 is laid out differently, with the same dimensions: round-off now lets a leader of exactly 6 mm through (#645); `label_crowded` 2 → 5, `leader_across_view` 5 → 4. Curves are resampled by at most 0.04 mm on the sheet, and some hidden line on cgb202 is drawn visible, in pieces of 0.03 to 0.09 mm (quiddity#745). The reader now knows quiddity's discovery-refusal families (`slot_refusals` and nine more): each is counted as unrecognised, where one such record used to refuse the whole part. A render costs a median 6.5% fewer instructions. `serde` moves off the yanked 1.0.229 (lock only). Equal hole grids on separate bodies side by side are each found (quiddity#737). A saved Analysis with planner input built by 0.7.2 must be made again from the STEP file.

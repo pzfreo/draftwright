@@ -70,9 +70,13 @@ edited.
 }
 ```
 
+Only `draftwright.analysis/9` is accepted; an older Analysis is refused, so analyse the STEP file
+again. The versions named below say when each part was added, and what they say of older
+Analyses describes the builds that read them.
+
 - **Levels** (`draftwright.analysis/3`) are the heights of the part's horizontal face levels,
   read from the geometry as quiddity's `step_level_records` reads them but in the part's own
-  frame: what a prismatic part's height ladder dimensions. Older analyses read with none.
+  frame: what a prismatic part's height ladder dimensions.
 - **Level supports and risers** (`draftwright.analysis/4`): each level's support (its height and
   the x and y extents of its faces, per solid) and the step risers between the levels (quiddity's
   `FaceLevel` and `RiserEvidence`, read with Rust quiddity in the part's own frame, as
@@ -212,8 +216,7 @@ edited.
   quiddity's parameters are in. Every quiddity record type has one home: a feature, evidence
   (`recognition.evidence`, e.g. face levels and risers) or a refusal (`recognition.refusals`,
   with quiddity's reason); a record type the bridge does not know is refused. `recognition` and
-  `features` were added to `draftwright.analysis/1` as optional fields, so analyses written
-  before them still read. Rust quiddity's CLI (quiddity-rust at c9ce1cd) emits, beside its
+  `features` were added to `draftwright.analysis/1` as optional fields. Rust quiddity's CLI (quiddity-rust at c9ce1cd) emits, beside its
   records, fingerprints that name each feature's defining faces, but its records themselves do
   not carry their defining faces, so the bridge does not read it yet.
 - **Slot patterns** are features: quiddity's derived `slot_patterns` (`SlotArray`, `SlotGrid`)
@@ -221,8 +224,7 @@ edited.
   faces, with quiddity's record (its pitch and direction, or its rows, columns, pitches, angle and
   centre) whose `slots` names the members by feature ID in quiddity's order. A member must be one
   slot record, and the members' own pattern links must agree, or the read is refused; members
-  and pattern carry the pattern's count and pitch in their fingerprints. No new field: analyses
-  written before read as they did (with no slot patterns).
+  and pattern carry the pattern's count and pitch in their fingerprints.
 - **What the bridge knows** (ADR3-4): it reads quiddity's document format `quiddity-recognition`
   version 3, written by a quiddity release it is checked against (`bridge::QUIDDITY_VERSIONS`:
   0.3.9 and 0.4.0.dev0, and the one the wrapper names), in local coordinates, with only the
