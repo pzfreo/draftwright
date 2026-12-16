@@ -93,6 +93,44 @@ fn plate_holes_and_grid_are_read_in_the_parts_frame() {
     assert_eq!(native::recognise(&part).unwrap(), n);
 }
 
+/// quiddity's discovery refusals (`slot_refusals`, quiddity#700, and the rest) are known but not
+/// read: the document is still read, and each is counted as unrecognised. The families and their
+/// record types are quiddity's own list (quiddity#733), so one it adds fails here.
+#[test]
+fn discovery_refusals_are_counted_not_refused() {
+    let published: Vec<_> = quiddity::recognition::DISCOVERY_REFUSAL_TYPES
+        .iter()
+        .filter(|(f, _)| *f != "unmeasured_face_refusals")
+        .copied()
+        .collect();
+    assert_eq!(native::DISCOVERY_REFUSALS, published);
+    let (part, doc) = document("plate");
+    let (_, plain) = model::analyse(&fixture("parts/plate.step")).unwrap();
+    for (family, types) in native::DISCOVERY_REFUSALS {
+        let mut doc = doc.clone();
+        let mut r = doc.records[0].clone();
+        r.id = format!("{family}/0");
+        r.family = family.to_string();
+        r.record_type = types[0].into();
+        r.faces = vec![6, 7];
+        r.parameters = serde_json::json!({"reason": "unproved source roles", "faces": [6, 7]})
+            .as_object()
+            .unwrap()
+            .clone();
+        doc.records.push(r);
+        let n = native::read(&part, &doc).unwrap_or_else(|e| panic!("{family}: {e}"));
+        assert_eq!(n.holes.len(), 4, "{family}");
+        let mut analysis = plain.clone();
+        model::recognise_document(&part, &mut analysis, &doc).unwrap();
+        let u = analysis
+            .unrecognised
+            .iter()
+            .find(|u| u.family == *family)
+            .unwrap_or_else(|| panic!("{family} not counted"));
+        assert_eq!(u.records, Some(1), "{family}");
+    }
+}
+
 #[test]
 fn the_reader_refuses_what_it_does_not_know() {
     let (part, doc) = document("plate");
@@ -1415,6 +1453,37 @@ fn holes_on_the_same_faces_are_left_out_with_their_pattern_and_counted() {
         "{}",
         p.message
     );
+}
+
+/// Two plates with blind holes open at one place on the face they share each keep their own grid
+/// of their own holes: the holes are told apart by their bores' faces (#643).
+#[test]
+fn mating_plates_keep_their_own_hole_grids() {
+    for (name, upper) in [("six", 6), ("eight", 8)] {
+        let (part, doc) = document_at(&format!("parts/mating-plates-{name}.step.gz"));
+        let n = native::read(&part, &doc).unwrap();
+        assert!(n.unread.is_empty(), "{name}: {:?}", n.unread);
+        let holes: BTreeMap<&str, &Feature> = n.holes.iter().map(|f| (f.id.as_str(), f)).collect();
+        assert_eq!(holes.len(), 6 + upper, "{name}");
+        let mut grids = Vec::new();
+        for p in &n.patterns {
+            assert_eq!(p.arrangement, "grid", "{name}");
+            // The way a hole opens tells its plate: up from the lower, down from the upper.
+            let ways: Vec<bool> = p
+                .members
+                .iter()
+                .map(|m| holes[m.as_str()].geometry.position[2] > 12.0)
+                .collect();
+            assert!(ways.iter().all(|w| *w == ways[0]), "{name}: {ways:?}");
+            assert!(p.members.iter().all(|m| {
+                let hole = holes[m.as_str()].geometry.pattern.as_ref();
+                hole.unwrap().count == p.members.len()
+            }));
+            grids.push((ways[0], p.members.len()));
+        }
+        grids.sort_unstable();
+        assert_eq!(grids, [(false, 6), (true, upper)], "{name}");
+    }
 }
 
 /// Two hole patterns of the same holes have the same faces, so no ID apart: both are left out

@@ -62,7 +62,7 @@ use haecceity::Part;
 use quiddity::recognition::RecognitionDocument;
 use serde_json::{Map, Value};
 
-use super::{Feature, Geometry, HolePattern, QHolePattern};
+use super::{Feature, Geometry, HolePattern, QHolePattern, hole_key};
 
 /// The one document schema this reader knows.
 pub const SCHEMA_VERSION: &str = "quiddity-rust/recognition/6";
@@ -167,6 +167,27 @@ pub const FAMILIES: &[(&str, &[&str])] = &[
         &["SectionRecessArray", "SectionRecessGrid"],
     ),
     ("modelled_thread_refusals", &["ModelledThreadRefusal"]),
+];
+
+/// quiddity's optional discovery-refusal families, published only when non-empty and not in
+/// `RECORD_TYPES`: its `DISCOVERY_REFUSAL_TYPES`, less `unmeasured_face_refusals`, read by
+/// [`is_unmeasured_face`] (`tests/native.rs` checks the two agree). None is read: each is known
+/// so that it is counted as unrecognised, rather than refusing the whole document
+/// (`slot_refusals`, quiddity#700).
+pub const DISCOVERY_REFUSALS: &[(&str, &[&str])] = &[
+    ("pad_refusals", &["PadRefusal"]),
+    ("pocket_refusals", &["PocketRefusal"]),
+    ("prismatic_pocket_refusals", &["PrismaticPocketRefusal"]),
+    ("section_passage_refusals", &["SectionPassageRefusal"]),
+    (
+        "section_recess_source_refusals",
+        &["SectionRecessSourceRefusal"],
+    ),
+    ("slot_refusals", &["SlotRefusal"]),
+    ("oriented_slot_refusals", &["OrientedSlotRefusal"]),
+    ("reconciliation_refusals", &["ReconciliationRefusal"]),
+    ("polygonal_boss_refusals", &["PolygonalBossRefusal"]),
+    ("integration_budget_refusals", &["IntegrationBudgetRefusal"]),
 ];
 
 /// The families consumed here, including evidence and refusals. Oriented slot patterns are
@@ -808,6 +829,7 @@ pub fn read(part: &Part, doc: &RecognitionDocument) -> Result<Native, String> {
         }
         let known = FAMILIES
             .iter()
+            .chain(DISCOVERY_REFUSALS)
             .find(|(f, _)| *f == r.family)
             .ok_or_else(|| {
                 format!(
@@ -945,16 +967,17 @@ pub fn read(part: &Part, doc: &RecognitionDocument) -> Result<Native, String> {
         )
         .flat_map(|faces| faces.iter().copied())
         .collect();
-    let at = |r: &Map<String, Value>| (r.get("location").cloned(), r.get("diameter").cloned());
     let (holes, refused): (Vec<_>, Vec<_>) = holes
         .into_iter()
         .partition(|r| !r.faces.iter().any(|f| threaded.contains(f)));
     let qs: Vec<(QHolePattern, Vec<usize>)> = qs
         .into_iter()
         .filter(|(q, _)| {
-            !q.holes
-                .iter()
-                .any(|h| refused.iter().any(|r| at(&r.parameters) == at(h)))
+            !q.holes.iter().any(|h| {
+                refused
+                    .iter()
+                    .any(|r| hole_key(&r.parameters) == hole_key(h))
+            })
         })
         .collect();
     // Two holes on the same faces have no ID apart: both are left out and counted as
@@ -967,13 +990,13 @@ pub fn read(part: &Part, doc: &RecognitionDocument) -> Result<Native, String> {
         .iter()
         .map(|r| (r.family.clone(), r.faces.clone()))
         .collect();
-    let keys: Vec<Vec<String>> = qs.iter().map(|(q, _)| members_key(q, at)).collect();
+    let keys: Vec<Vec<String>> = qs.iter().map(|(q, _)| members_key(q)).collect();
     let (qs, left): (Vec<_>, Vec<_>) = qs.into_iter().zip(&keys).partition(|((q, _), key)| {
         keys.iter().filter(|k| k == key).count() == 1
             && !q
                 .holes
                 .iter()
-                .any(|h| twins.iter().any(|r| at(&r.parameters) == at(h)))
+                .any(|h| twins.iter().any(|r| hole_key(&r.parameters) == hole_key(h)))
     });
     let qs: Vec<QHolePattern> = qs.into_iter().map(|((q, _), _)| q).collect();
     unread.extend(
@@ -1119,15 +1142,12 @@ fn take_twins<T, K: PartialEq>(
     twins
 }
 
-/// A hole pattern's members, each by its location and diameter, sorted.
-fn members_key(
-    q: &QHolePattern,
-    at: impl Fn(&Map<String, Value>) -> (Option<Value>, Option<Value>),
-) -> Vec<String> {
+/// A hole pattern's members, each by its [`hole_key`], sorted.
+fn members_key(q: &QHolePattern) -> Vec<String> {
     let mut key: Vec<String> = q
         .holes
         .iter()
-        .map(|h| serde_json::to_string(&at(h)).expect("JSON values serialise"))
+        .map(|h| serde_json::to_string(&hole_key(h)).expect("JSON values serialise"))
         .collect();
     key.sort();
     key

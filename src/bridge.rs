@@ -867,11 +867,17 @@ fn evenly_on_circle(q: &QHolePattern) -> bool {
         .all(|g| (g - even).abs() <= CIRCLE_SPACING_TOL_DEG)
 }
 
+/// What tells a hole record from the others: where it is, its diameter and its bore's faces. Two
+/// bodies that meet can each have an equal hole at one place, and only the faces differ. A record
+/// from before `bore_faces` (an older Analysis) has none, in its pattern as in itself.
+fn hole_key(r: &Map<String, Value>) -> [Option<&Value>; 3] {
+    ["location", "diameter", "bore_faces"].map(|k| r.get(k))
+}
+
 /// quiddity's hole patterns, each with its members found among *features* (the holes whose
 /// records quiddity lists, matched as [`hole_pattern`] matches them). A pattern whose member is
 /// not one of the holes is refused; a bolt circle not [`evenly_on_circle`] is dropped.
 fn hole_patterns(qs: &[QHolePattern], features: &[Feature]) -> Result<Vec<HolePattern>, String> {
-    let at = |r: &Map<String, Value>| (r.get("location").cloned(), r.get("diameter").cloned());
     let mut out = Vec::new();
     for q in qs {
         let mut members = Vec::new();
@@ -879,7 +885,7 @@ fn hole_patterns(qs: &[QHolePattern], features: &[Feature]) -> Result<Vec<HolePa
         for h in &q.holes {
             let hole = features
                 .iter()
-                .find(|f| f.kind == "hole" && at(&f.parameters) == at(h))
+                .find(|f| f.kind == "hole" && hole_key(&f.parameters) == hole_key(h))
                 .ok_or("a hole pattern has a member that is not a recognised hole")?;
             members.push(hole.id.clone());
             faces.extend(hole.faces.iter().copied());
@@ -1044,14 +1050,13 @@ fn hole_pattern(
     patterns: &[QHolePattern],
     record: &Map<String, Value>,
 ) -> Result<Option<Pattern>, String> {
-    let at = |r: &Map<String, Value>| (r.get("location").cloned(), r.get("diameter").cloned());
-    let this = at(record);
-    if this.0.is_none() {
+    let this = hole_key(record);
+    if this[0].is_none() {
         return Ok(None);
     }
     let Some(p) = patterns
         .iter()
-        .find(|p| p.holes.iter().any(|h| at(h) == this))
+        .find(|p| p.holes.iter().any(|h| hole_key(h) == this))
     else {
         return Ok(None);
     };
