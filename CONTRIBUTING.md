@@ -139,17 +139,17 @@ successful `run ID/attempt` for all manual publishing runs.
 The repository is `pzfreo/draftwright`; `pzfreo/draftwright-python` is the earlier
 Python implementation, being retired.
 
-The current release is 0.6.0-alpha.2; 0.6.0 is in alpha (pre-release). The release commit
+The current release is 0.7.0. The release commit
 updates the native, WASM and Python-extension Cargo versions together, `Cargo.lock`,
 README status and CHANGELOG. Wheel packaging lives in the root
 `pyproject.toml`, using maturin's `bindings = "pyo3"`, the unpublished
 `crates/draftwright-py` manifest and a dynamic Cargo-derived version. The mixed
 package lives in `python/draftwright`; the extension is `draftwright._native`
-(abi3, Python 3.9+). PyO3 must remain outside the published native crate and WASM
+(abi3, Python 3.11+). PyO3 must remain outside the published native crate and WASM
 dependency graphs.
 The Cargo versions remain at the current release until that coordinated release commit.
 There is no separate wheel version to bump: release tag `vX.Y.Z`, Cargo version `X.Y.Z`
-and every wheel's METADATA version `X.Y.Z` must agree. PyPI publishing uses 0.6.0 and its pre-releases.
+and every wheel's METADATA version `X.Y.Z` must agree. PyPI publishing uses 0.6.0 and later, including pre-releases.
 
 Run formatting, strict release workspace/all-target Clippy, library tests and the full
 required-corpus workspace nextest suite before releasing. Build the local wheel with
