@@ -2145,11 +2145,13 @@ fn separate_views_inner(
     let mut pages = vec![occupied];
     let principal = |id: &str| ["v:front", "v:plan", "v:side"].contains(&id);
     let mut primary_frames = BTreeMap::<usize, ([f64; 2], Vec<[f64; 4]>)>::new();
-    let owned = |id: &str| {
+    let owned = |id: &str, narrow: bool| {
         let mut own = source.clone();
         own.views.retain(|v| v.id == id);
-        own.dimensions.retain(|d| d.view == id);
-        own.gdt.retain(|g| g.view == id);
+        own.dimensions
+            .retain(|d| d.view == id && (!narrow || !crate::sheet_policy::widening_dimension(d)));
+        own.gdt
+            .retain(|g| g.view == id && (!narrow || !crate::sheet_policy::widening_gdt(g)));
         own.balloons.retain(|b| b.view == id);
         own.captions.retain(|c| c.view == id);
         own.tables.clear();
@@ -2172,7 +2174,7 @@ fn separate_views_inner(
         ["v:front", "v:plan"]
             .iter()
             .filter(|id| source.views.iter().any(|v| v.id == **id))
-            .flat_map(|id| crate::sheet_fit::view_ink(analysis, &owned(id)))
+            .flat_map(|id| crate::sheet_fit::view_ink(analysis, &owned(id, false)))
             .map(|b| b[0])
             .fold(f64::INFINITY, f64::min)
     } else {
@@ -2213,7 +2215,7 @@ fn separate_views_inner(
                 tables_placed = true;
             }
         }
-        let own = owned(&id);
+        let own = owned(&id, false);
         let mut ink = crate::sheet_fit::view_ink(analysis, &own);
         ink.extend(
             crate::sheet_fit::furniture_footprints(analysis, &own)
@@ -2247,7 +2249,7 @@ fn separate_views_inner(
                 .iter()
                 .filter(|v| !principal(&v.id) && v.id != "v:iso")
                 .filter_map(|v| {
-                    crate::sheet_fit::view_ink(analysis, &owned(&v.id))
+                    crate::sheet_fit::view_ink(analysis, &owned(&v.id, false))
                         .into_iter()
                         .reduce(|a, b| {
                             [
@@ -2265,6 +2267,20 @@ fn separate_views_inner(
             bounds[2] += extra;
         }
         let mut block = [bounds[2] - bounds[0], bounds[3] - bounds[1]];
+        let could_fit = |n, obs: &[_], peers: &[_]| {
+            n != 0
+                || max != 1
+                || refined
+                || narrow_row_fits(
+                    analysis,
+                    source,
+                    &plan.views,
+                    &owned,
+                    (obs, peers),
+                    [*w, *h],
+                    row_lift,
+                )
+        };
         let mut allocation = if let Some(frame) = frame {
             let target = frame.views.iter().find(|v| v.id == id)?;
             if (target.scale - plan.views[i].scale).abs() > 1e-9 {
@@ -2315,7 +2331,7 @@ fn separate_views_inner(
                             let old = source.views.iter().find(|v| v.id == peer.id)?;
                             let d = [peer.at[0] - old.at[0], peer.at[1] - old.at[1]];
                             fixed.extend(
-                                crate::sheet_fit::view_ink(analysis, &owned(&peer.id))
+                                crate::sheet_fit::view_ink(analysis, &owned(&peer.id, false))
                                     .into_iter()
                                     .map(|b| [b[0] + d[0], b[1] + d[1], b[2] + d[0], b[3] + d[1]]),
                             );
@@ -2341,7 +2357,9 @@ fn separate_views_inner(
                             }
                         }
                         if reflow {
-                            crate::planning::note_rows(size, false);
+                            crate::planning::note_row_refused(size, || {
+                                could_fit(n, obstacles, peers)
+                            });
                         }
                         return None;
                     }
@@ -2353,7 +2371,9 @@ fn separate_views_inner(
                         || rect[3] > region[3]
                     {
                         if reflow {
-                            crate::planning::note_rows(size, false);
+                            crate::planning::note_row_refused(size, || {
+                                could_fit(n, obstacles, peers)
+                            });
                         }
                         return None;
                     }
@@ -2566,6 +2586,144 @@ fn separate_views_inner(
     plan.sheet.fill = crate::sheet_fit::fill(analysis, &plan);
     plan.status = crate::completeness::status(&plan.problems);
     Some(plan)
+}
+
+/// Whether a single-sheet table reflow on `[w, h]` refused for a principal view's block width or
+/// height could fit its principal row if every view's control frames and step-height ladders took
+/// no room at all (#586). Uncertain view orders err towards `true` ("could fit").
+fn narrow_row_fits(
+    analysis: &Analysis,
+    source: &Plan,
+    views: &[PlannedView],
+    owned: &dyn Fn(&str, bool) -> Plan,
+    (obstacles, peers): (&[[f64; 4]], &[[f64; 4]]),
+    [w, h]: [f64; 2],
+    row_lift: f64,
+) -> bool {
+    if !crate::sheet_policy::widened_blocks(source) {
+        return false;
+    }
+    let is_p = |id: &str| ["v:front", "v:plan", "v:side"].contains(&id);
+    let n = views.iter().take_while(|v| is_p(&v.id)).count();
+    if n == 0 || views[n..].iter().any(|v| is_p(&v.id)) {
+        return true;
+    }
+    let mut raw = Vec::with_capacity(n);
+    for v in &views[..n] {
+        let ink = crate::sheet_fit::view_ink(analysis, &owned(&v.id, true));
+        if ink.is_empty() {
+            return true;
+        }
+        let b = ink.iter().fold(ink[0], |a, b| {
+            [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ]
+        });
+        raw.push((v.id.as_str(), ink, b));
+    }
+    let left = raw
+        .iter()
+        .filter(|v| v.0 != "v:side")
+        .flat_map(|v| &v.1)
+        .map(|b| b[0])
+        .fold(f64::INFINITY, f64::min);
+    for (id, _, b) in &mut raw {
+        if *id != "v:side" {
+            b[0] = b[0].min(left);
+        }
+    }
+    let fixed: Vec<_> = obstacles
+        .iter()
+        .copied()
+        .filter(|b| !peers.contains(b))
+        .collect();
+    let m = layout::margin();
+    let (frame, region) = (
+        [m, m, w - m, h - m],
+        [m + 2., m + 2., w - m - 2., h - m - 2.],
+    );
+    let pad = |q: [f64; 4], d: [f64; 2], p: f64| {
+        [
+            q[0] + d[0] - p,
+            q[1] + d[1] - p,
+            q[2] + d[0] + p,
+            q[3] + d[1] + p,
+        ]
+    };
+    let inside =
+        |q: [f64; 4], r: [f64; 4]| q[0] >= r[0] && q[1] >= r[1] && q[2] <= r[2] && q[3] <= r[3];
+    let clear = |ink: &[[f64; 4]], obs: &[[f64; 4]], d| {
+        ink.iter()
+            .all(|q| obs.iter().all(|f| !overlap(pad(*q, d, 2.), *f)))
+    };
+    let mut y0 = region[1] + row_lift;
+    if raw[0].0 != "v:side"
+        && let Some((_, ink, _)) = raw.iter().find(|v| v.0 == "v:side")
+        && let Some(sy) = ink.iter().map(|b| b[1]).reduce(f64::min)
+    {
+        y0 = y0.max(raw[0].2[1] + region[1] - sy);
+    }
+    let mut ys = vec![y0];
+    ys.extend(
+        fixed
+            .iter()
+            .map(|f| f[3] + 2.)
+            .filter(|y| *y > y0 && *y <= region[3]),
+    );
+    for y in ys {
+        let b0 = raw[0].2;
+        let r0 = [region[0], y, region[2], region[3]];
+        let Some(at0) = layout::fit_box(
+            [b0[2] - b0[0], b0[3] - b0[1]],
+            r0,
+            &fixed,
+            layout::Corner::BottomLeft,
+            2.,
+        ) else {
+            continue;
+        };
+        let d0 = [at0[0] - b0[0], at0[1] - b0[1]];
+        let (mut areas, mut deltas) = (vec![pad(b0, d0, 0.)], vec![d0]);
+        if (1..raw.len()).all(|j| {
+            let (vid, ref ink, b) = raw[j];
+            if vid == "v:side" {
+                let x0 = areas.iter().map(|a| a[2]).fold(f64::NEG_INFINITY, f64::max) + 6. - b[0];
+                let mut obs = fixed.clone();
+                for ((pid, pink, _), pd) in raw[..j].iter().zip(&deltas) {
+                    if *pid != "v:side" {
+                        obs.extend(pink.iter().map(|q| pad(*q, *pd, 0.)));
+                    }
+                }
+                let Some(d) = (0..=24)
+                    .rev()
+                    .map(|k| [x0 - 2. * k as f64, d0[1]])
+                    .find(|d| {
+                        ink.iter().all(|q| inside(pad(*q, *d, 2.), frame)) && clear(ink, &obs, *d)
+                    })
+                else {
+                    return false;
+                };
+                areas.push(pad(b, d, 0.));
+                deltas.push(d);
+                true
+            } else {
+                let mut d = d0;
+                if vid == "v:plan" {
+                    d[1] = areas[0][3] + 6. - b[1];
+                }
+                let rect = pad(b, d, 0.);
+                areas.push(rect);
+                deltas.push(d);
+                inside(rect, region) && clear(ink, &fixed, d)
+            }
+        }) {
+            return true;
+        }
+    }
+    false
 }
 
 fn shift(view: &mut PlannedView, delta: [f64; 2]) {

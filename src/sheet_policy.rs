@@ -1403,14 +1403,14 @@ fn select_scales_full(
     let selected = selected?;
     // A GD&T frame or a step-height ladder standing beside its view widens the view's block,
     // which can cost the drawing its paper or scale (#586). Where a single-sheet repack onto
-    // smaller paper found the views' blocks too wide for their rows, select again with them
-    // charged for that width. The narrowed drawing is kept only where its narrower blocks
-    // decide the sheet: they win smaller paper or a larger scale. A drawing whose sheet no
-    // width decides is unchanged.
+    // smaller paper refused an arrangement that could fit without control frames and step-height
+    // ladders, select again with them charged for that width. The narrowed drawing is kept only
+    // where its narrower blocks decide the sheet: they win smaller paper or a larger scale. A
+    // drawing whose sheet no width decides is unchanged.
     let page = |size: &str| spec.pages().iter().position(|q| q.0 == size);
     let smaller = |size: &str| page(size) < page(&selected.sheet.size);
     if crate::planning::narrowing()
-        || !rows.iter().any(|(size, n)| n[1] > 0 && smaller(size))
+        || !rows.iter().any(|(size, n)| n[2] > 0 && smaller(size))
         || !automatic(spec)
         || !widened_blocks(&selected)
         || spec
@@ -1478,18 +1478,26 @@ fn no_new_problems(plan: &Plan, other: &Plan) -> bool {
     })
 }
 
+pub(crate) fn widening_gdt(g: &crate::dims::gdt::PlannedGdt) -> bool {
+    g.kind == "control_frame"
+}
+
+pub(crate) fn widening_dimension(d: &crate::dims::PlannedDimension) -> bool {
+    d.measurements
+        .iter()
+        .any(|m| m.feature == "step_level" && m.parameter.starts_with("step_height.length"))
+}
+
 /// Whether *plan* draws anything the narrowed selection charges for widening a block: a
 /// feature control frame or a step-height dimension (#586).
-fn widened_blocks(plan: &Plan) -> bool {
+pub(crate) fn widened_blocks(plan: &Plan) -> bool {
     plan.gdt
         .iter()
-        .any(|g| g.kind == "control_frame" && g.placed.is_some())
-        || plan.dimensions.iter().any(|d| {
-            d.placed.is_some()
-                && d.measurements.iter().any(|m| {
-                    m.feature == "step_level" && m.parameter.starts_with("step_height.length")
-                })
-        })
+        .any(|g| g.placed.is_some() && widening_gdt(g))
+        || plan
+            .dimensions
+            .iter()
+            .any(|d| d.placed.is_some() && widening_dimension(d))
 }
 
 fn select_scales_widths(
@@ -6024,6 +6032,37 @@ mod compact_sheet_regressions {
         assert!(model::finished_sheets_fit(&a, &p));
         assert_eq!(model::undrawn_gdt(&p), 0);
         p
+    }
+
+    fn assert_narrow_passes(file: &str, size: &str, scale: &str, expected: usize) {
+        let a = model::analyse_native(&fixture(file)).unwrap().1;
+        let spec = Spec {
+            units: crate::units::Units::Mm,
+            ..Spec::default()
+        };
+        let (p, second_passes) =
+            crate::planning::count_narrow_passes(|| model::plan_recovered(&a, &spec).unwrap());
+        assert_eq!(
+            (p.sheet.size.as_str(), p.sheet.scale.as_str()),
+            (size, scale)
+        );
+        assert!(p.sheets.is_empty());
+        assert_eq!(second_passes, expected);
+    }
+
+    #[test]
+    fn hopeless_smaller_paper_plans_once() {
+        assert_narrow_passes(
+            "samples/specify-0.1.4-plate-plus-minus.step.gz",
+            "A3",
+            "1:2",
+            0,
+        );
+    }
+
+    #[test]
+    fn narrowing_winner_plans_twice_and_keeps_smaller_paper() {
+        assert_narrow_passes("pmi/step/nist_ctc_02_asme1_ap242-e2.stp.gz", "A2", "1:5", 1);
     }
 
     #[test]
