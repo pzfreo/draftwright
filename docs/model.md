@@ -57,7 +57,7 @@ edited.
 
 ```json
 {
-  "schema": "draftwright.analysis/8",
+  "schema": "draftwright.analysis/9",
   "binding": { "source_sha256": "…", "part": "10127", "face_count": 27, "loader": "haecceity 0.1" },
   "frame": { "origin": [0, 0, 0], "axes": [[1, 0, 0], [0, 1, 0], [0, 0, 1]] },
   "envelope": { "min": [0, 0, 0], "max": [28.8, 32.3, 44.7] },
@@ -70,9 +70,13 @@ edited.
 }
 ```
 
+Only `draftwright.analysis/9` is accepted; an older Analysis is refused, so analyse the STEP file
+again. The versions named below say when each part was added, and what they say of older
+Analyses describes the builds that read them.
+
 - **Levels** (`draftwright.analysis/3`) are the heights of the part's horizontal face levels,
   read from the geometry as quiddity's `step_level_records` reads them but in the part's own
-  frame: what a prismatic part's height ladder dimensions. Older analyses read with none.
+  frame: what a prismatic part's height ladder dimensions.
 - **Level supports and risers** (`draftwright.analysis/4`): each level's support (its height and
   the x and y extents of its faces, per solid) and the step risers between the levels (quiddity's
   `FaceLevel` and `RiserEvidence`, read with Rust quiddity in the part's own frame, as
@@ -212,8 +216,7 @@ edited.
   quiddity's parameters are in. Every quiddity record type has one home: a feature, evidence
   (`recognition.evidence`, e.g. face levels and risers) or a refusal (`recognition.refusals`,
   with quiddity's reason); a record type the bridge does not know is refused. `recognition` and
-  `features` were added to `draftwright.analysis/1` as optional fields, so analyses written
-  before them still read. Rust quiddity's CLI (quiddity-rust at c9ce1cd) emits, beside its
+  `features` were added to `draftwright.analysis/1` as optional fields. Rust quiddity's CLI (quiddity-rust at c9ce1cd) emits, beside its
   records, fingerprints that name each feature's defining faces, but its records themselves do
   not carry their defining faces, so the bridge does not read it yet.
 - **Slot patterns** are features: quiddity's derived `slot_patterns` (`SlotArray`, `SlotGrid`)
@@ -221,8 +224,7 @@ edited.
   faces, with quiddity's record (its pitch and direction, or its rows, columns, pitches, angle and
   centre) whose `slots` names the members by feature ID in quiddity's order. A member must be one
   slot record, and the members' own pattern links must agree, or the read is refused; members
-  and pattern carry the pattern's count and pitch in their fingerprints. No new field: analyses
-  written before read as they did (with no slot patterns).
+  and pattern carry the pattern's count and pitch in their fingerprints.
 - **What the bridge knows** (ADR3-4): it reads quiddity's document format `quiddity-recognition`
   version 3, written by a quiddity release it is checked against (`bridge::QUIDDITY_VERSIONS`:
   0.3.9 and 0.4.0.dev0, and the one the wrapper names), in local coordinates, with only the
@@ -399,9 +401,8 @@ Draftwright adds a view when an inclined cylindrical hole or boss needs a
 dimension and the planned views do not show the feature end-on. Features can
 share the same auxiliary camera. A near-end-on view already shows the diameter
 when foreshortening is within 0.001 mm. Inclined grids whose location edges
-have no stock reference keep their existing locating findings. Set `"purpose": {"kind": "outline"}` to skip
-automatic auxiliaries. With no purpose, Draftwright uses the geometry review
-defaults. An inclined face on its own keeps its dimensions in the principal views.
+have no stock reference keep their existing locating findings. An inclined face
+on its own keeps its dimensions in the principal views.
 
 Use a view's `aux:<anchor>` key to apply `place`, `sheet`, `hidden` or `omit`
 to an automatic view. An automatic edge view also accepts the `/edge` suffix.
@@ -2763,11 +2764,11 @@ Analysis document that `analyse` returned, carried inline as the spec is, so the
 analyse again (typed: `api::plan_analysed`, `api::render_analysed`, `api::review_analysed`). The
 output is byte-identical to analysing the same STEP with the same features.
 
-- `plan` with `analysis` reads no file: `step` may be omitted, and plans any Analysis version
-  `plan` reads (`draftwright.analysis/2` or `/3`).
+- `plan` with `analysis` reads no file: `step` may be omitted. The Analysis must be
+  `draftwright.analysis/9`; an older one is refused.
 - `render` and `review` still need the part's geometry, so they take `step` beside `analysis`
   and read it without recognition. They take only the version this build writes
-  (`draftwright.analysis/3`), and refuse, as `invalid`, an Analysis whose binding's
+  (`draftwright.analysis/9`), and refuse, as `invalid`, an Analysis whose binding's
   `source_sha256` or `face_count` is not the STEP file's, naming both digests: one part is never
   drawn with another's analysis. `plan` given both checks them the same way.
 - `analysis` beside `features` is refused (the analysis already carries the features it was made
@@ -2851,7 +2852,7 @@ be told from (ADR R1 invariant 5). Problems about PMI records still name the rec
 
 **Spec versions and identity migration.** This build writes `draftwright.spec/3` for ordinary
 drawings, and `draftwright.spec/4` when engine-written layout pins are present, and
-`draftwright.analysis/8`. Automatic features and hole patterns use
+`draftwright.analysis/9`. Automatic features and hole patterns use
 `f:<kind>:f<lowest face>`; `_0`, `_1`, … are added only within a kind sharing that face,
 ordered by the full face list. Their optional `legacy_id` is the exact previous rank ID.
 Authored `f:declared:<name>` and `f:hole_pattern:<name>` names are unchanged; automatic
@@ -2917,10 +2918,10 @@ substitution composes embedded references. Unknown keys are never mapped specula
 The browser method returns this object as a JSON string. The editor and MCP should persist
 the returned Spec and apply `ids` to their external saved references.
 
-Specs `/1` and `/2` are accepted for ten releases from 0.2.15, through 0.6.8
-(0.2.15, then 0.6.0–0.6.8).
-From 0.6.9 (including 0.6.9-alpha.1) they are refused with the approved conversion instructions: run
-`draftwright plan PART.step --spec FILE` with 0.6.8 and keep the `spec` it prints. The
+Specs `/1` and `/2` are accepted for ten releases from 0.2.15, through 0.7.6
+(0.2.15, 0.6.0, 0.6.1, then 0.7.0–0.7.6).
+From 0.7.7 (including 0.7.7-alpha.1) they are refused with the approved conversion instructions: run
+`draftwright plan PART.step --spec FILE` with 0.7.6 and keep the `spec` it prints. The
 single cutoff is `stable_ids::LAST_LEGACY_SPEC_READER`; there is no permanent migrate command.
 A spec/1 or spec/2 containing rank-keyed feature entries cannot be migrated using
 analysis/2–7: those analyses lack the exact face identity map. Opening it is refused,

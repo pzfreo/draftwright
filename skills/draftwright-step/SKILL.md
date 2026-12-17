@@ -5,8 +5,8 @@ description: Produce drawings from any STEP file with the draftwright CLI or MCP
 
 # Drawings from STEP files with draftwright
 
-Covers **draftwright 0.6.1 and later** and **specify-pmi 0.3.0**. Everything below was run
-on those releases (specify-core was renamed specify-pmi in 0.3.0; the old command name still works through 0.3.x).
+Covers **draftwright 0.7.0-rc.1 and later** and **specify-pmi 0.3.0**. The recipes below were run on
+draftwright 0.6.1 (specify-core was renamed specify-pmi in 0.3.0; the old command name still works through 0.3.x).
 Over MCP this file is the resource `draftwright://skill/draftwright-step`.
 
 ## Rules (always)
@@ -44,10 +44,10 @@ the geometry route with `UNSPECIFIED` and list the open questions in the report 
 ## Setup and versions
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/pzfreo/draftwright/main/install.sh | sh
-# (release binaries; or cargo install draftwright, or pipx install 'draftwright>=0.6.1')
+curl -fsSL https://raw.githubusercontent.com/pzfreo/draftwright/main/install.sh | DRAFTWRIGHT_VERSION=v0.7.0-rc.1 sh
+# (release binaries; or cargo install draftwright --version 0.7.0-rc.1, or pipx install --force draftwright==0.7.0rc1)
 pipx install specify-pmi==0.3.0      # only for the requirements route
-draftwright --version                    # draftwright 0.6.1 (quiddity-rust 0.5.4) or later
+draftwright --version                    # draftwright 0.7.0-rc.1 (quiddity-rust 0.7.3) or later
 pipx list --short                        # specify-pmi has no --version flag
 ```
 
@@ -113,7 +113,7 @@ jq -r '.problems[] | [.tier, .code, (.subjects | join(" "))] | @tsv' r.json
 ```
 
 Schema: `draftwright spec_schema` → `.spec.properties`, shapes in `.spec.$defs` (`view`, `break`,
-`dimension`, `place`, `sheet`). Prose: https://github.com/pzfreo/draftwright/blob/v0.6.1/docs/model.md
+`dimension`, `place`, `sheet`). Prose: https://github.com/pzfreo/draftwright/blob/v0.7.0-rc.1/docs/model.md
 
 Render, review and plan flags: `--size A3`, `--max-size A3` (largest paper the engine may
 pick), `--scale 1:2` (or `0.5`, `2`), `--units in`, `--paper ansi`, `--part K`, and repeatable
@@ -271,11 +271,13 @@ stem), `review` (problems plus the drawing as SVG text to check by eye), `spec {
 
 Either way, save the final Spec to a file with your deliverables.
 
-## Known limits on 0.6.1 (state them; do not work around them)
+## Known limits on 0.7.0-rc.1 (state them; do not work around them)
 
-- No auxiliary views; no dimension to an inclined axis or a point along it; no angle to a
-  cylinder's axis; no datum or face label on an inclined face. An inclined bore can't be fully
-  dimensioned: leave `feature_not_dimensioned` open, note "BORE LOCATION AND DIRECTION: TAKE
+- An inclined hole or boss usually gets an auxiliary view by itself (a hole end-on, a boss edge-on;
+  `auxiliary_unplaceable` gives the reason when it can't: no room, or too little geometry); ask for others with
+  `views/aux:<anchor>` (docs/model.md, "Requested auxiliary views"). An inclined face gets none by
+  itself, and no datum or face label (#522). Where `feature_not_dimensioned` still names an
+  inclined bore, leave it open, note "BORE LOCATION AND DIRECTION: TAKE
   FROM part.step" without inventing values, and tell the person.
 - Section views carry no dimensions of their own; pictorials (`views/iso/direction`) take none.
 - A corner cut is dimensioned the way it is designed: its start point (a station from a face)
