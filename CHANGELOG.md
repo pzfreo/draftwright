@@ -6,7 +6,7 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
-## 0.7.0-rc.1 (2026-12-16)
+## 0.7.0-rc.1 (2026-12-17)
 
 A release candidate for 0.7.0, for trying out. 0.6.1 is still the current release.
 
