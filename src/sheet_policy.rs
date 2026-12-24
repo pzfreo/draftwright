@@ -6369,7 +6369,32 @@ mod compact_sheet_regressions {
         let Some(a) = corpus_analysis("mfcadpp/10163.step") else {
             return;
         };
+        // Its through hexagon's callout and centre (#661) widen the plan's left band past what
+        // the reserved-footprint estimate allows on A4, so the default is A3 at the same scale.
         let p = model::plan_recovered(&a, &Spec::default()).unwrap();
+        assert_eq!(
+            (p.sheet.size.as_str(), p.sheet.scale.as_str()),
+            ("A3", "1:1")
+        );
+        assert!(model::findings(&p).clean());
+        assert!(model::finished_sheets_fit(&a, &p));
+        // Without them the measured packing still keeps the holes on A4.
+        let mut spec = Spec::default();
+        let hexagon: Vec<_> = p
+            .dimensions
+            .iter()
+            .filter(|d| {
+                d.id.ends_with("/polygon_across_flats.length")
+                    || d.id.contains("/location_pocket.location.")
+            })
+            .map(|d| d.id.clone())
+            .collect();
+        assert_eq!(hexagon.len(), 3, "{hexagon:?}");
+        for id in hexagon {
+            spec.dimensions
+                .insert(id, serde_json::from_str(r#"{"omit": true}"#).unwrap());
+        }
+        let p = model::plan_recovered(&a, &spec).unwrap();
         assert_eq!(p.sheet.size, "A4");
         assert!(p.sheet.scale_factor >= 1.0);
         assert!(model::findings(&p).clean());

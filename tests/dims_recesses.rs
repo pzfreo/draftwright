@@ -643,3 +643,31 @@ fn level_hexagons_share_the_height_of_their_centres() {
         assert!(codes.is_empty(), "{codes:?}");
     }
 }
+
+/// Hexagons round a pattern's holes are placed by the pattern: a bolt circle by its centre and
+/// diameter, a grid by its location and both pitches, wherever the drawing states them. Without
+/// one of the pitches their centres are not stated, and the heights to their sides return.
+#[test]
+fn hexagons_round_a_hole_pattern_are_placed_by_all_of_it() {
+    let none = serde_json::json!({});
+    let (plan, rungs, _) = hexagon_part("hexagon-bolt-circle.step.gz", none.clone());
+    assert!(plan.dimensions.iter().any(|d| d.label.contains("BC")));
+    assert!(rungs.is_empty(), "{rungs:?}");
+    let grid = "hexagon-grid.step.gz";
+    let (plan, rungs, _) = hexagon_part(grid, none);
+    assert!(rungs.is_empty(), "{rungs:?}");
+    let pitches: Vec<_> = plan
+        .dimensions
+        .iter()
+        .filter(|d| d.id.contains("/grid_pitch.length."))
+        .map(|d| d.id.clone())
+        .collect();
+    assert_eq!(pitches.len(), 2, "{pitches:?}");
+    for id in pitches {
+        let spec = serde_json::json!({"dimensions": {id.clone(): {"omit": true}}});
+        assert_eq!(hexagon_part(grid, spec).1.len(), 4, "{id}");
+    }
+    let (plan, rungs, _) = hexagon_part(grid, serde_json::json!({"hole_table": "always"}));
+    assert!(!plan.hole_tables.is_empty());
+    assert!(rungs.is_empty(), "{rungs:?}");
+}

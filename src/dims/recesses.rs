@@ -534,9 +534,27 @@ pub(super) fn level_faces(a: &crate::model::Analysis, z: f64) -> Vec<usize> {
 /// The height ladder's rungs that only reach a hexagon's own sides are covered by its size across
 /// flats and its centre: a reader measures neither side (#661). Only while the size and both
 /// coordinates of the centre are kept, the hexagon's own or those of the hole on its axis;
-/// leaving any out brings the rungs back, as does a Spec entry for the rung itself.
+/// leaving any out brings the rungs back, as does a Spec entry for the rung itself. An item a
+/// hole table took (*excluded*) is on the drawing too.
 pub(super) fn cover_hex_levels(
     analysis: &crate::model::Analysis,
+    spec: &crate::model::Spec,
+    excluded: &std::collections::BTreeSet<String>,
+    kept: &mut Vec<Kept>,
+    omitted: &mut Vec<super::Omitted>,
+) {
+    if pockets::hexes(analysis).is_empty() {
+        return;
+    }
+    let (planned, ..) = super::pmi_policy::wants(analysis, spec);
+    cover_hex_levels_of(analysis, &planned, excluded, kept, omitted);
+}
+
+/// [`cover_hex_levels`] against everything the part's plan would state, *planned*.
+fn cover_hex_levels_of(
+    analysis: &crate::model::Analysis,
+    planned: &[Want],
+    excluded: &std::collections::BTreeSet<String>,
     kept: &mut Vec<Kept>,
     omitted: &mut Vec<super::Omitted>,
 ) {
@@ -550,12 +568,27 @@ pub(super) fn cover_hex_levels(
     }
     let states = |feature: &str, parameter: &str| {
         kept.iter()
-            .find(|(w, ..)| {
+            .map(|(w, ..)| w)
+            .chain(planned.iter().filter(|w| excluded.contains(&w.id)))
+            .find(|w| {
                 w.measurements
                     .iter()
-                    .any(|m| m.feature == feature && m.parameter.starts_with(parameter))
+                    .any(|m| m.feature == feature && m.parameter == parameter)
             })
-            .map(|(w, ..)| w.id.clone())
+            .map(|w| w.id.clone())
+    };
+    // A hole pattern places its members by its own location and all of its spacing: each pitch,
+    // or the bolt circle's diameter.
+    let spaced = |pattern: &str| {
+        let spacing = |m: &&Measurement| {
+            m.feature == pattern
+                && (m.parameter.contains("pitch") || m.parameter == "bolt_circle.diameter")
+        };
+        let mut wanted = planned
+            .iter()
+            .flat_map(|w| w.measurements.iter().filter(spacing))
+            .peekable();
+        wanted.peek().is_some() && wanted.all(|m| states(pattern, &m.parameter).is_some())
     };
     let [lo, hi] = analysis.envelope;
     // The item stating a hexagon's size, when its centre is stated too.
@@ -571,11 +604,7 @@ pub(super) fn cover_hex_levels(
                         r.patterns.iter().any(|p| {
                             p.members.iter().any(|m| m == id)
                                 && states(&p.id, &along).is_some()
-                                && kept.iter().any(|(w, ..)| {
-                                    w.measurements
-                                        .iter()
-                                        .any(|m| m.feature == p.id && m.parameter.contains("pitch"))
-                                })
+                                && spaced(&p.id)
                         })
                     })
             }
@@ -1669,7 +1698,7 @@ mod tests {
             (w, default, None, Vec::new())
         }));
         let mut omitted = Vec::new();
-        cover_hex_levels(a, &mut kept, &mut omitted);
+        cover_hex_levels_of(a, stated, &Default::default(), &mut kept, &mut omitted);
         kept.iter()
             .filter(|(w, ..)| w.id.starts_with("d:step_level/"))
             .map(|(w, ..)| match w.shape {
