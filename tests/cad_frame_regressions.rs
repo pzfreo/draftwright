@@ -32,7 +32,10 @@ fn accepted_cad_frame_layout(file: &str) {
         // Sixteen bounded offset trials shortened/flipped these routes, but
         // increased extension-line crossings and displaced source-PMI frames.
         // Keep the exact remaining counts until a no-regression route exists.
-        "nist_stc_09_asme1_ap242-e4.stp" => ("ANSI E", "1:1", [80, 30, 0, 1, 5, 1], [5, 26, 46]),
+        // 2026-12-24, the new quiddity reads the exact half round f91 as a cylindrical profile:
+        // its R.070 callout moves the profile frame on f91, clearing four leader crossings and
+        // one label_crowded and adding two extension-line crossings (80 → 78 crossings).
+        "nist_stc_09_asme1_ap242-e4.stp" => ("ANSI E", "1:1", [78, 30, 0, 1, 4, 1], [5, 26, 48]),
         // 2026-11-14: below-band preference restores the approved A2 1:2.
         // 2026-11-14: repair clears 3 crossings and 4 feature contacts.
         // 2026-11-15, Paul accepted: on A2 1:2 the 4x 7.137 counterbore callout's leader crosses

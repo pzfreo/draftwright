@@ -1228,7 +1228,9 @@ fn ctc04_radius_labels_keep_the_schedule_origin_leader_clear() {
         .expect("retain the schedule origin")
         .leader
         .unwrap();
-    let d = p.dimensions.iter().find(|d| d.label == "8× R25").unwrap();
+    // The new quiddity reads the concave half round f300 as a cylindrical profile of R25 too,
+    // which joins the eight R25 fillets' callout (was 8× R25).
+    let d = p.dimensions.iter().find(|d| d.label == "9× R25").unwrap();
     let b = d.placed.as_ref().expect("retain the radius").label_box;
     let inside = |q: P| q[0] > b[0] && q[0] < b[2] && q[1] > b[1] && q[1] < b[3];
     let side = |a: P, b: P, c: P| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
