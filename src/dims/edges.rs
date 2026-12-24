@@ -285,12 +285,20 @@ pub(super) fn route_profile(analysis: &crate::model::Analysis, w: &mut Want, vie
     if shown.is_empty() {
         return;
     }
-    if sites.iter().all(|(p, r)| {
-        *r == 0.0
-            && shown
-                .iter()
-                .any(|arc| arc.on_arc(page(*p)) && arc.middle(page(*p)))
-    }) {
+    // An exact half round's site stands in for its axis ([`half_round_site`]); its leader is
+    // still routed to its arcs, as when the site was the axis.
+    let half_round = w
+        .measurements
+        .iter()
+        .any(|m| exact_half_round(analysis, &m.feature));
+    if !half_round
+        && sites.iter().all(|(p, r)| {
+            *r == 0.0
+                && shown
+                    .iter()
+                    .any(|arc| arc.on_arc(page(*p)) && arc.middle(page(*p)))
+        })
+    {
         return;
     }
     // The middle half of each arc the view sees end-on: the leader's tip is set on it towards its
@@ -314,6 +322,31 @@ pub(super) fn route_profile(analysis: &crate::model::Analysis, w: &mut Want, vie
     if !middles.is_empty() {
         *arcs = middles;
     }
+}
+
+/// Whether feature *id* is an exact half round: a cylindrical profile sweeping π.
+fn exact_half_round(analysis: &crate::model::Analysis, id: &str) -> bool {
+    analysis.features.iter().any(|f| {
+        f.id == id
+            && f.kind == "cylindrical_profile"
+            && f.parameters
+                .get("sweep")
+                .and_then(Value::as_f64)
+                .is_some_and(|s| (s - std::f64::consts::PI).abs() <= 1e-6)
+    })
+}
+
+/// The middle of an exact half round's proven trimmed arc about a principal axis, its leader
+/// site; `None` for any other edge.
+fn half_round_site(analysis: &crate::model::Analysis, e: &Edge) -> Option<P3> {
+    if e.oriented || !exact_half_round(analysis, &e.feature.id) {
+        return None;
+    }
+    analysis
+        .radius_arcs
+        .get(&e.feature.id)?
+        .iter()
+        .find_map(|arc| arc.tips.get(arc.tips.len() / 2).copied())
 }
 
 /// A group's key: its family (chamfers 0, fillets 1) and what its members share ([`Edge::same`]).
@@ -456,6 +489,12 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
         let sites = visible
             .iter()
             .map(|e| {
+                // An exact half round's axis lies on its mouth, in line with the face it is cut
+                // into, so a tip there would read as pointing at that face: lead to the middle of
+                // its proven trimmed arc instead.
+                if let Some(tip) = half_round_site(analysis, e) {
+                    return (tip, 0.0);
+                }
                 let on = (e.turned && !e.oriented)
                     .then(|| turning_axis(&bands, cx.turned.as_ref(), e.axis, e.at, e.value))
                     .flatten();
