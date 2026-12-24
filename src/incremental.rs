@@ -481,6 +481,20 @@ fn same_dimension(before: &Plan, spec: &Spec, id: &str) -> bool {
             .filter(|o| matches!(&o.state, crate::items::State::Covered { by } if by == id))
             .all(|o| same(&o.id))
 }
+/// Whether an omitted item stands as it did: neither it nor anything its basis says it depends
+/// on was edited. A covered item names one owner, but may rest on several.
+fn same_omission(before: &Plan, spec: &Spec, o: &crate::dims::Omitted) -> bool {
+    same_dimension(before, spec, &o.id)
+        && o.basis
+            .rsplit_once("; dependencies: ")
+            .is_none_or(|(_, ids)| {
+                ids.split("; ")
+                    .next()
+                    .unwrap_or_default()
+                    .split(", ")
+                    .all(|id| same_dimension(before, spec, id))
+            })
+}
 fn intent() -> Option<Spec> {
     INTENT.with(|s| s.borrow().clone())
 }
@@ -539,7 +553,7 @@ pub(crate) fn excluded(spec: &Spec) -> std::collections::BTreeSet<String> {
             before
                 .omitted
                 .iter()
-                .filter(|o| same_dimension(&before, spec, &o.id) || restored.contains(&o.id))
+                .filter(|o| same_omission(&before, spec, o) || restored.contains(&o.id))
                 .map(|o| o.id.clone()),
         )
         .collect()
@@ -637,7 +651,7 @@ fn retain_from(plan: &mut Plan, before: &Plan, spec: &Spec) {
     for o in before
         .omitted
         .iter()
-        .filter(|o| same_dimension(before, spec, &o.id) || restored.contains(&o.id))
+        .filter(|o| same_omission(before, spec, o) || restored.contains(&o.id))
     {
         plan.omitted.retain(|a| a.id != o.id);
         plan.omitted.push(o.clone());

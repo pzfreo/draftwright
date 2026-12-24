@@ -33,6 +33,7 @@ fn source(name: &str) -> Vec<u8> {
         "bracket_positions" => "tests/fixtures/pmi/step/bracket_positions.step.gz",
         "bolt" => "tests/fixtures/pmi/step/bolt_thread_knurl.step.gz",
         "string_post" => "tests/fixtures/pmi/step/string_post_tapped.step.gz",
+        "hexagon_row" => "tests/fixtures/parts/hexagon-row.step.gz",
         _ => panic!("unknown fixture"),
     };
     let mut bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
@@ -3238,4 +3239,48 @@ fn a_session_lists_a_reloads_origin_change_after_an_edit_and_its_undo() {
         return;
     };
     edits_agree_with_a_reload("cgb245", &bytes, spec, CGB245_SLOT);
+}
+
+/// The heights to a hexagon's sides rest on its callout and on both dimensions of its centre. A
+/// quick edit that takes any of them away brings the heights back, as a full apply does (#661);
+/// an unrelated one leaves them covered.
+#[test]
+fn heights_to_a_hexagons_sides_return_when_a_quick_edit_removes_its_centre() {
+    let rungs = |p: &model::Plan| {
+        p.dimensions
+            .iter()
+            .filter(|d| d.id.starts_with("d:step_level/step_height"))
+            .count()
+    };
+    let start = open("hexagon_row");
+    assert_eq!(rungs(start.plan()), 0);
+    let ids: Vec<String> = start
+        .plan()
+        .dimensions
+        .iter()
+        .map(|d| d.id.clone())
+        .filter(|id| id.contains("f:section_recess:") || id.ends_with("/width.length"))
+        .collect();
+    for part in [
+        "polygon_across_flats.length",
+        "location_pocket.x",
+        "location_pocket.z",
+    ] {
+        let id = ids.iter().find(|id| id.ends_with(part)).unwrap();
+        let mut s = open("hexagon_row");
+        let omit = Op::set(
+            format!("dimensions/{}/omit", draftwright::items::key(id)),
+            json!(true),
+        );
+        s.apply_incremental(&[omit], true).unwrap();
+        assert_eq!(rungs(s.plan()), 2, "{part}");
+    }
+    let width = ids.iter().find(|id| id.ends_with("/width.length")).unwrap();
+    let mut s = open("hexagon_row");
+    let omit = Op::set(
+        format!("dimensions/{}/omit", draftwright::items::key(width)),
+        json!(true),
+    );
+    s.apply_incremental(&[omit], true).unwrap();
+    assert_eq!(rungs(s.plan()), 0);
 }

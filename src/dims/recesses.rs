@@ -584,37 +584,53 @@ fn cover_hex_levels_of(
             m.feature == pattern
                 && (m.parameter.contains("pitch") || m.parameter == "bolt_circle.diameter")
         };
-        let mut wanted = planned
+        let wanted: Vec<_> = planned
             .iter()
             .flat_map(|w| w.measurements.iter().filter(spacing))
-            .peekable();
-        wanted.peek().is_some() && wanted.all(|m| states(pattern, &m.parameter).is_some())
+            .collect();
+        (!wanted.is_empty())
+            .then(|| {
+                wanted
+                    .into_iter()
+                    .map(|m| states(pattern, &m.parameter))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .flatten()
     };
     let [lo, hi] = analysis.envelope;
-    // The item stating a hexagon's size, when its centre is stated too.
-    let stated = |f: &Feature, axis: usize, at: P3| {
-        let size = states(&f.id, "polygon_across_flats.length")?;
+    // The items stating a hexagon's size and, all of it, its centre.
+    let stated = |f: &Feature, axis: usize, at: P3| -> Option<Vec<String>> {
+        let mut by = vec![states(&f.id, "polygon_across_flats.length")?];
         let centre = pockets::hex_centre(analysis, axis, at);
-        let placed = (0..3).filter(|&k| k != axis).all(|k| match &centre {
-            Some(pockets::HexCentre::Turning) => true,
-            Some(pockets::HexCentre::Hole(id)) => {
-                let along = format!("location.length.{}", AXES[k]);
-                states(id, &along).is_some()
-                    || analysis.recognition.as_ref().is_some_and(|r| {
-                        r.patterns.iter().any(|p| {
-                            p.members.iter().any(|m| m == id)
-                                && states(&p.id, &along).is_some()
-                                && spaced(&p.id)
-                        })
-                    })
+        if centre == Some(pockets::HexCentre::Turning) {
+            return Some(by);
+        }
+        for k in (0..3).filter(|&k| k != axis) {
+            let along = format!("location.length.{}", AXES[k]);
+            match &centre {
+                Some(pockets::HexCentre::Hole(id)) => {
+                    if let Some(own) = states(id, &along) {
+                        by.push(own);
+                        continue;
+                    }
+                    let pattern = analysis.recognition.as_ref().and_then(|r| {
+                        r.patterns
+                            .iter()
+                            .find(|p| p.members.iter().any(|m| m == id))
+                    })?;
+                    by.push(states(&pattern.id, &along)?);
+                    by.extend(spaced(&pattern.id)?);
+                }
+                _ if [lo[k], hi[k]]
+                    .iter()
+                    .any(|face| (at[k] - face).abs() <= 1e-6) =>
+                {
+                    by.extend(states(&f.id, &pockets::hex_location(axis, k)));
+                }
+                _ => by.push(states(&f.id, &pockets::hex_location(axis, k))?),
             }
-            None => {
-                states(&f.id, &pockets::hex_location(axis, k)).is_some()
-                    || (at[k] - lo[k]).abs() <= 1e-6
-                    || (at[k] - hi[k]).abs() <= 1e-6
-            }
-        });
-        placed.then_some(size)
+        }
+        Some(by)
     };
     let mut gone = std::collections::BTreeMap::new();
     for (i, (w, default, ..)) in kept.iter().enumerate() {
@@ -628,14 +644,20 @@ fn cover_hex_levels_of(
             continue;
         }
         // Every face at this height is some stated hexagon's side.
-        let owners: Option<Vec<String>> = level_faces(analysis, b[2])
+        let owners: Option<Vec<Vec<String>>> = level_faces(analysis, b[2])
             .iter()
             .map(|face| {
                 let (f, axis, at) = hexes.iter().find(|(f, ..)| f.faces.contains(face))?;
                 stated(f, *axis, *at)
             })
             .collect();
-        if let Some(by) = owners.and_then(|o| o.into_iter().next()) {
+        let mut by: Vec<String> = Vec::new();
+        for id in owners.into_iter().flatten().flatten() {
+            if !by.contains(&id) {
+                by.push(id);
+            }
+        }
+        if !by.is_empty() {
             gone.insert(i, by);
         }
     }
@@ -648,9 +670,11 @@ fn cover_hex_levels_of(
             id: w.id.clone(),
             label: w.terms.join(" "),
             basis: format!(
-                "conveyed by {by}: this height only reaches a hexagon's own side, which its size across flats and its centre state"
+                "conveyed by {}: this height only reaches a hexagon's own side, which its size across flats and its centre state; dependencies: {}",
+                by[0],
+                by.join(", ")
             ),
-            state: crate::items::State::Covered { by },
+            state: crate::items::State::Covered { by: by[0].clone() },
         });
         false
     });
