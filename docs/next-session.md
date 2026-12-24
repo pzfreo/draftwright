@@ -1592,9 +1592,8 @@ improvement plan and questions are the current work. Still open from before it:
     `dimensions_not_ported` (the not-ported filter in `dims::wants` reads only stated features).
     Pads are quiddity's `RaisedPad` records, not section recesses: out of this stream's scope.
   - Questions for the maintainer:
-    - draftwright locates no hexagonal pocket (only pockets and seats are locatable), and the port
-      follows it; a hex pocket's position is then unstated. Locate it from the box like a boss
-      (beyond draftwright), or keep draftwright's choice?
+    - Decided 2026-12-24 (#661): a hexagonal pocket is located from the box by its centre, beyond
+      draftwright, which locates none; a hexagon right through is called out and located too.
     - draftwright locates a seat along its own axis to the axis's midpoint, and sends x and z to
       the front and y to the side whatever the seat's axis. The port states the same three values
       but puts the two across the seat in the view along it and the one along it in its first
