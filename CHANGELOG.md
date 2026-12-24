@@ -13,6 +13,10 @@ All notable changes to draftwright are recorded here, in the style of
   scale is fully legible, the drawing keeps the smallest sheet at a legible scale and reports the
   short steps.
 
+- A hexagonal pocket is located by its centre, as a rectangular one is, and a hexagon right through
+  the part is called out too (`HEX 2.784 A/F THRU`) (#661). Heights to a hexagon's own sides are
+  then no longer drawn; leaving the callout or the centre out brings them back.
+
 - Reads quiddity's recognition/7 documents as well as recognition/6.
 
 ## 0.7.0-rc.1 (2026-12-17)

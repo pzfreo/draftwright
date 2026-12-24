@@ -123,15 +123,18 @@ pub struct BlindSlot {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Grammar {
     Pocket(Pocket),
-    /// A regular hexagonal blind pocket: its run axis, depth and across-flats size, and the
-    /// centre of its mouth.
+    /// A regular hexagonal pocket, blind or right through: its run axis, depth and across-flats
+    /// size, and the centre of its mouth.
     HexPocket {
         axis: usize,
         depth: f64,
         across_flats: f64,
         at: P3,
-        /// Its floor's coordinate along the run axis (the mouth's is `at`'s).
+        /// Its floor's coordinate along the run axis (the mouth's is `at`'s); a through
+        /// hexagon's other end.
         floor: f64,
+        /// Open at both ends (quiddity's hexagonal passage; beyond draftwright, #661).
+        through: bool,
     },
     /// A part-cylindrical channel: its run axis, radius, length and swept angle (degrees), the
     /// midpoint of its cylinder's axis, and its anchor (the arc's middle, mid-run).
@@ -361,7 +364,7 @@ pub fn grammar(f: &Feature) -> Result<Grammar, Refusal> {
     }
     match (g.kind, g.shape) {
         ("channel", "circular") => return circular_channel(&g),
-        ("pocket", "hexagonal") => return hex_pocket(&g),
+        ("pocket" | "passage", "hexagonal") => return hex_pocket(&g),
         ("pocket", "obround") => return obround_pocket(&g).map(Grammar::Pocket),
         ("pocket", "general") => return rounded_pocket(&g).map(Grammar::Pocket),
         ("pocket", "rectangular") | ("edge_open_recess", "polygonal") => {
@@ -959,10 +962,12 @@ fn circular_channel(g: &Geometry) -> Result<Grammar, Refusal> {
     })
 }
 
-/// A regular hexagonal blind pocket (`hex_pocket_fields`, `hex_pocket_geometry`): six straight
-/// walls fitting a regular hexagon within quiddity's 0.001 mm rounding of its vertices.
+/// A regular hexagonal pocket (`hex_pocket_fields`, `hex_pocket_geometry`): six straight walls
+/// fitting a regular hexagon within quiddity's 0.001 mm rounding of its vertices. A blind one ends
+/// in a planar floor; one open at both ends goes through, whatever faces it opens on.
 fn hex_pocket(g: &Geometry) -> Result<Grammar, Refusal> {
-    if !g.perpendicular_ends() || g.ends[0].open == g.ends[1].open {
+    let through = g.kind == "passage" && g.ends.iter().all(|e| e.open);
+    if !through && (!g.perpendicular_ends() || g.ends[0].open == g.ends[1].open) {
         return unsupported("hex pocket requires one open end and one planar floor");
     }
     if !g.closed || g.vertices.len() != 6 || g.vertices.iter().any(|v| v.bulge != 0.0) {
@@ -1053,6 +1058,7 @@ fn hex_pocket(g: &Geometry) -> Result<Grammar, Refusal> {
         across_flats,
         at,
         floor,
+        through,
     })
 }
 

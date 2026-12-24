@@ -2172,6 +2172,7 @@ fn lanes_uncached(
         .map(|(w, view)| (w, true, view, Vec::new()))
         .collect();
     let mut omitted = Vec::new();
+    recesses::cover_hex_levels(analysis, &mut kept, &mut omitted);
     plates::consolidate(analysis, &mut kept, &mut omitted);
     bosses::consolidate(analysis, &mut kept, &mut omitted);
     pmi_dimensions::yield_to_spec(spec, &notes, &mut kept, &mut problems);
@@ -3465,6 +3466,7 @@ fn plan_inventory_ordered(
             .map(|(w, view)| (w, true, view, Vec::new()))
             .collect();
         let mut unused = Vec::new();
+        recesses::cover_hex_levels(analysis, &mut defaults, &mut unused);
         plates::consolidate(analysis, &mut defaults, &mut unused);
         bosses::consolidate(analysis, &mut defaults, &mut unused);
         let mut nominal = vec![Vec::new(); defaults.len()];
@@ -3573,6 +3575,7 @@ fn plan_inventory_ordered(
             problems.extend(holes::route_view(analysis, w, f.toward()));
         }
     }
+    recesses::cover_hex_levels(analysis, &mut kept, &mut omitted);
     plates::consolidate(analysis, &mut kept, &mut omitted);
     bosses::consolidate(analysis, &mut kept, &mut omitted);
     pmi_dimensions::yield_to_spec(spec, &notes, &mut kept, &mut problems);

@@ -25,8 +25,12 @@
 //!   omission). An edge-open pocket is not located: its edge fixes it, as in draftwright.
 //! - **A hexagonal pocket**: `HEX AF A/F × D DEEP` in the view down its axis, with a leader to its
 //!   inscribed circle; identical pockets along one axis opening the same way (away from the box
-//!   around their faces) are counted once (`2× HEX …`), as draftwright batches them. draftwright locates no hexagonal pocket, and nor
-//!   does the port (a maintainer question in `docs/next-session.md`).
+//!   around their faces) are counted once (`2× HEX …`), as draftwright batches them. One that goes
+//!   right through reads `HEX AF A/F THRU`; pieces of it on one axis are one hexagon. Each is
+//!   located by its centre, as a pocket is, unless a hole's or the turning axis fixes it.
+//!   draftwright locates none and has no through hexagon (the maintainer's decision of
+//!   2026-12-24, #661). The height ladder's rungs to a hexagon's own sides are then covered by
+//!   its size and centre ([`cover_hex_levels`]).
 //! - **A circular seat** (a part-cylindrical channel open at both ends): `øD × L LONG × A° ARC`
 //!   in the view along it, the leader to its arc's middle or quarter stations; coaxial seats with the same label
 //!   project onto one arc and are counted once (`2× ø…`), as draftwright groups them. Its axis is
@@ -358,75 +362,199 @@ fn pocket_wants(cx: &Context, out: &mut Vec<Want>, problems: &mut Vec<Problem>) 
 
 fn hex_wants(cx: &Context, out: &mut Vec<Want>, problems: &mut Vec<Problem>) {
     let fmt = |v| crate::dims::fmt_in(v, cx.spec.units);
-    // Callouts by axis, the side the pocket opens to, size across flats and depth, in quiddity's
-    // order of their first member.
-    type Member<'a> = (&'a Feature, P3, f64, f64);
-    type Key = (usize, i64, i64, i64);
+    let [lo, _] = cx.analysis.envelope;
+    // Callouts by axis, the side the pocket opens to (none for a through one), size across flats
+    // and depth, in quiddity's order of their first member.
+    type Member<'a> = (P3, pockets::Hex<'a>);
+    type Key = (usize, Option<i64>, i64, i64);
     let mut groups: Vec<(Key, Vec<Member>)> = Vec::new();
     for h in pockets::hexes(cx.analysis) {
-        let (axis, at) = match h.placed {
-            Ok(placed) => placed,
+        let (axis, at) = match &h.placed {
+            Ok(placed) => *placed,
             Err(why) => {
-                problems.push(not_dimensioned(h.feature, &why));
+                problems.push(not_dimensioned(h.feature, why));
                 continue;
             }
         };
-        // It opens away from its faces' box, which lies below its mouth.
-        let opens = (at[axis] - h.feature.geometry.position[axis]).signum() as i64;
-        let k = (axis, opens, key(h.across_flats), key(h.depth));
-        let member = (h.feature, at, h.across_flats, h.depth);
+        let k = if h.through {
+            (axis, None, key(h.across_flats), 0)
+        } else {
+            // It opens away from its faces' box, which lies below its mouth.
+            let opens = (at[axis] - h.feature.geometry.position[axis]).signum() as i64;
+            (axis, Some(opens), key(h.across_flats), key(h.depth))
+        };
         match groups.iter_mut().find(|(g, _)| *g == k) {
-            Some((_, members)) => members.push(member),
-            None => groups.push((k, vec![member])),
+            Some((_, members)) => members.push((at, h)),
+            None => groups.push((k, vec![(at, h)])),
         }
     }
     for ((axis, ..), members) in groups {
-        let (first, _, across, depth) = members[0];
+        let first = &members[0].1;
         let view = end_on(axis);
-        let n = members.len();
+        // The hexagons seen in that view: a through one cut by a gap is one, not one per piece.
+        let mut seen: Vec<(P3, Vec<&pockets::Hex>)> = Vec::new();
+        for (at, h) in &members {
+            let same = |p: &P3| (0..3).all(|k| k == axis || (p[k] - at[k]).abs() < 1e-3);
+            match seen.iter_mut().find(|(p, _)| h.through && same(p)) {
+                Some((_, pieces)) => pieces.push(h),
+                None => seen.push((*at, vec![h])),
+            }
+        }
+        let n = seen.len();
         let mut terms = Vec::new();
         if n > 1 {
             terms.push(format!("{n}×"));
         }
-        terms.extend(["HEX".into(), fmt(across), "A/F".into(), "×".into()]);
-        terms.extend([fmt(depth), "DEEP".into()]);
-        out.push(Want { units: cx.spec.units,
-            id: want_id(&first.id, "polygon_across_flats.length"),
+        terms.extend(["HEX".into(), fmt(first.across_flats), "A/F".into()]);
+        if first.through {
+            terms.push("THRU".into());
+        } else {
+            terms.extend(["×".into(), fmt(first.depth), "DEEP".into()]);
+        }
+        let states = if first.through {
+            "size across flats"
+        } else {
+            "size across flats and depth"
+        };
+        out.push(Want {
+            units: cx.spec.units,
+            id: want_id(&first.feature.id, "polygon_across_flats.length"),
             views: vec![view],
-            value: across,
+            value: first.across_flats,
             terms,
             measurements: members
                 .iter()
-                .flat_map(|(f, _, a, d)| {
-                    [
-                        ("polygon_across_flats.length", *a),
-                        ("pocket_depth.length", *d),
-                    ]
-                    .map(|(parameter, value)| Measurement {
-                        feature: f.id.clone(),
-                        parameter: parameter.into(),
-                        value,
-                    })
+                .flat_map(|(_, h)| {
+                    let depth = (!h.through).then_some(("pocket_depth.length", h.depth));
+                    std::iter::once(("polygon_across_flats.length", h.across_flats))
+                        .chain(depth)
+                        .map(|(parameter, value)| Measurement {
+                            feature: h.feature.id.clone(),
+                            parameter: parameter.into(),
+                            value,
+                        })
                 })
                 .collect(),
             turning: None,
             basis: if n > 1 {
                 format!(
-                    "{n} identical hexagonal pockets along {} are called out once and counted: their size across flats and depth, in the view down them",
+                    "{n} identical hexagonal pockets along {} are called out once and counted: their {states}, in the view down them",
                     AXES[axis]
                 )
             } else {
-                "a hexagonal pocket's size across flats and depth in one callout, in the view down it"
-                    .into()
+                format!("a hexagonal pocket's {states} in one callout, in the view down it")
             },
-            shape: Shape::Callout { arcs: Vec::new(),
-                sites: members
+            shape: Shape::Callout {
+                arcs: Vec::new(),
+                sites: seen
                     .iter()
-                    .map(|(_, at, a, _)| (*at, 0.5 * a))
+                    .map(|(at, _)| (*at, 0.5 * first.across_flats))
                     .collect(),
             },
         });
+        for (at, pieces) in &seen {
+            if pockets::hex_centred(cx.analysis, axis, *at) {
+                continue;
+            }
+            let owners: Vec<&Feature> = pieces.iter().map(|h| h.feature).collect();
+            for k in (0..3).filter(|&k| k != axis) {
+                if (at[k] - lo[k]).abs() <= 1e-6 {
+                    problems.push(on_datum(cx.analysis, &owners[0].id, k));
+                    continue;
+                }
+                out.push(location(
+                    &owners,
+                    &pockets::hex_location(axis, k),
+                    *at,
+                    k,
+                    lo[k],
+                    view,
+                    format!(
+                        "a hexagonal pocket located in {} from the part's {} face to its centre, in the view that looks into it",
+                        AXES[k],
+                        ["left", "front", "bottom"][k]
+                    ),
+                    cx.spec.units,
+                ));
+            }
+        }
     }
+}
+
+/// The height ladder's rungs that only reach a hexagon's own sides are covered by its size across
+/// flats and its centre's height: a reader measures neither side (#661). Only while both are
+/// kept; leaving either out brings the rungs back, as does a Spec entry for the rung itself.
+pub(super) fn cover_hex_levels(
+    analysis: &crate::model::Analysis,
+    kept: &mut Vec<Kept>,
+    omitted: &mut Vec<super::Omitted>,
+) {
+    let hexes: Vec<(&Feature, usize, P3)> = pockets::hexes(analysis)
+        .into_iter()
+        .filter_map(|h| h.placed.ok().map(|(axis, at)| (h.feature, axis, at)))
+        .filter(|(_, axis, _)| *axis != 2)
+        .collect();
+    if hexes.is_empty() {
+        return;
+    }
+    let base = analysis.envelope[0][2];
+    let states = |kept: &[Kept], feature: &str, parameter: &str| {
+        kept.iter()
+            .find(|(w, ..)| {
+                w.measurements
+                    .iter()
+                    .any(|m| m.feature == feature && m.parameter == parameter)
+            })
+            .map(|(w, ..)| w.id.clone())
+    };
+    let mut gone = std::collections::BTreeMap::new();
+    for (i, (w, default, ..)) in kept.iter().enumerate() {
+        let [m] = &w.measurements[..] else { continue };
+        if !default || m.feature != "step_level" || !m.parameter.starts_with("step_height.length.")
+        {
+            continue;
+        }
+        let supports: Vec<usize> = analysis
+            .level_supports
+            .iter()
+            .filter(|s| (s.z - base - m.value).abs() <= 5e-4)
+            .flat_map(|s| s.faces.iter().copied())
+            .collect();
+        if supports.is_empty() {
+            continue;
+        }
+        // Every face at this height is some stated hexagon's side.
+        let owners: Option<Vec<String>> = supports
+            .iter()
+            .map(|face| {
+                let (f, axis, at) = hexes.iter().find(|(f, ..)| f.faces.contains(face))?;
+                let size = states(kept, &f.id, "polygon_across_flats.length")?;
+                if pockets::hex_centred(analysis, *axis, *at) || (at[2] - base).abs() <= 1e-6 {
+                    return Some(size);
+                }
+                states(kept, &f.id, &pockets::hex_location(*axis, 2))?;
+                Some(size)
+            })
+            .collect();
+        if let Some(by) = owners.and_then(|o| o.into_iter().next()) {
+            gone.insert(i, by);
+        }
+    }
+    let mut i = 0;
+    kept.retain(|(w, ..)| {
+        let by = gone.remove(&i);
+        i += 1;
+        let Some(by) = by else { return true };
+        omitted.push(super::Omitted {
+            id: w.id.clone(),
+            label: w.terms.join(" "),
+            basis: format!(
+                "conveyed by {by}: this height only reaches a hexagon's own side, which its size across flats and its centre state"
+            ),
+            state: crate::items::State::Covered { by },
+        });
+        false
+    });
 }
 
 fn seat_wants(cx: &Context, out: &mut Vec<Want>, problems: &mut Vec<Problem>) {
@@ -1344,5 +1472,147 @@ mod tests {
             (w[1].id.as_str(), w[1].value),
             ("d:f:section_recess:1/location_pocket.location.y", 40.0)
         );
+    }
+
+    /// A hexagon 4 mm across flats along y, its centre at (30, 6), two flats square to z.
+    fn hexagon(kind: &str, open: [bool; 2]) -> crate::model::Analysis {
+        let r = 4. / 3f64.sqrt();
+        let sides: Vec<([f64; 2], f64)> = (0..6)
+            .map(|i| std::f64::consts::PI / 3. * i as f64)
+            .map(|a| ([r * a.cos(), r * a.sin()], 0.))
+            .collect();
+        let frame = [[30., 0., 6.], [0., 1., 0.], [0., 0., 1.], [1., 0., 0.]];
+        // v = x is the first of the section's coordinates here, so a corner points along z's
+        // normal and the flats at z = 4 and z = 8 are level.
+        let turned: Vec<_> = sides.iter().map(|([a, b], c)| ([*b, *a], *c)).collect();
+        let mut a = part(
+            "section_recess",
+            recess(kind, "hexagonal", frame, [0., 5.], open, true, &turned),
+        );
+        a.level_supports = [4., 8.]
+            .map(|z| crate::model::LevelSupport {
+                faces: vec![0],
+                z,
+                x_span: [28., 32.],
+                y_span: [0., 5.],
+            })
+            .into();
+        a
+    }
+
+    fn texts(w: &[Want]) -> Vec<(String, String)> {
+        w.iter()
+            .map(|w| {
+                let id = w.id.rsplit('/').next().unwrap();
+                (id.to_string(), w.terms.join(" "))
+            })
+            .collect()
+    }
+
+    /// A hexagonal pocket is called out and located by its centre; one that goes through reads
+    /// THRU and has no depth (#661).
+    #[test]
+    fn a_hexagon_is_called_out_and_located_by_its_centre() {
+        let centre = [("location_pocket.x", "30"), ("location_pocket.z", "6")];
+        for (kind, open, text) in [
+            ("pocket", [true, false], "HEX 4 A/F × 5 DEEP"),
+            ("passage", [true, true], "HEX 4 A/F THRU"),
+        ] {
+            let a = hexagon(kind, open);
+            let (wants, problems) = planned(&a);
+            assert!(problems.is_empty(), "{:?}", problems[0].message);
+            let mut expected = vec![("polygon_across_flats.length", text)];
+            expected.extend(centre);
+            let got = texts(&wants);
+            let got: Vec<_> = got.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+            assert_eq!(got, expected);
+            let depth = |m: &Measurement| m.parameter == "pocket_depth.length";
+            assert_eq!(wants[0].measurements.iter().any(depth), kind == "pocket");
+        }
+    }
+
+    /// Two coaxial pieces of one through hexagon are one callout and one centre; the same
+    /// hexagon elsewhere is a second.
+    #[test]
+    fn a_through_hexagon_cut_by_a_gap_is_one() {
+        let mut a = hexagon("passage", [true, true]);
+        let again = |a: &mut crate::model::Analysis, id: &str, at: [f64; 3]| {
+            let mut f = a.features[0].clone();
+            f.id = id.into();
+            f.parameters["geometry"]["frame"]["origin"] = serde_json::json!(at);
+            a.features.push(f);
+        };
+        again(&mut a, "f:section_recess:2", [30., 20., 6.]);
+        let (wants, _) = planned(&a);
+        assert_eq!(wants.len(), 3);
+        assert_eq!(wants[0].terms.join(" "), "HEX 4 A/F THRU");
+        assert!(wants.iter().all(|w| w.measurements.len() == 2));
+        again(&mut a, "f:section_recess:3", [50., 0., 6.]);
+        let (wants, _) = planned(&a);
+        assert_eq!(wants[0].terms.join(" "), "2× HEX 4 A/F THRU");
+        assert_eq!(wants.len(), 5);
+    }
+
+    /// A hexagon round a hole takes the hole's location.
+    #[test]
+    fn a_hexagon_on_a_holes_axis_is_located_by_the_hole() {
+        let mut a = hexagon("pocket", [true, false]);
+        let mut hole = part(
+            "hole",
+            serde_json::json!({ "diameter": 2.0, "location": [30.0, 0.0, 6.0],
+                "axis": [0.0, -1.0, 0.0], "bottom": "through", "depth": 100.0,
+                "cbore": null, "csink": null, "spotface": null }),
+        );
+        a.features.append(&mut hole.features);
+        assert!(
+            crate::bridge::holes::read(&a)
+                .iter()
+                .any(|(_, h)| h.is_ok()),
+            "the stand-in hole is read"
+        );
+        assert_eq!(planned(&a).0.len(), 1);
+    }
+
+    /// The rungs to a hexagon's own sides go only while its callout and its centre's height are
+    /// both kept, only if the author has not set the rung, and only if no other face lies there.
+    #[test]
+    fn rungs_to_a_hexagons_sides_yield_to_its_size_and_centre() {
+        let a = hexagon("passage", [true, true]);
+        let rung = |z: f64| Want {
+            id: format!("d:step_level/step_height.length.z{z}"),
+            measurements: vec![Measurement {
+                feature: "step_level".into(),
+                parameter: format!("step_height.length.z{z}"),
+                value: z,
+            }],
+            ..planned(&a).0[1].clone()
+        };
+        let left = |a: &crate::model::Analysis, without: &str, default: bool| {
+            let mut kept: Vec<Kept> = planned(a)
+                .0
+                .into_iter()
+                .filter(|w| without.is_empty() || !w.id.ends_with(without))
+                .map(|w| (w, true, None, Vec::new()))
+                .collect();
+            kept.extend([4., 8.].map(|z| (rung(z), default, None, Vec::new())));
+            let mut omitted = Vec::new();
+            cover_hex_levels(a, &mut kept, &mut omitted);
+            let rungs = |id: &str| id.starts_with("d:step_level/");
+            assert_eq!(
+                omitted.iter().filter(|o| rungs(&o.id)).count(),
+                omitted.len()
+            );
+            let n = kept.iter().filter(|(w, ..)| rungs(&w.id)).count();
+            assert_eq!(n + omitted.len(), 2);
+            n
+        };
+        assert_eq!(left(&a, "", true), 0);
+        assert_eq!(left(&a, "location_pocket.x", true), 0);
+        assert_eq!(left(&a, "location_pocket.z", true), 2);
+        assert_eq!(left(&a, "polygon_across_flats.length", true), 2);
+        assert_eq!(left(&a, "", false), 2);
+        let mut shared = a.clone();
+        shared.level_supports[0].faces.push(7);
+        assert_eq!(left(&shared, "", true), 1);
     }
 }
