@@ -846,6 +846,18 @@ pub(super) fn lanes<'a>(
     items: impl ExactSizeIterator<Item = (&'a Want, Option<&'a str>)>,
     owner: &[Option<usize>],
 ) -> (Vec<Option<Side>>, Vec<usize>) {
+    lanes_apart(analysis, frames, items, owner, &[])
+}
+
+/// [`lanes`], where an item *apart* (by index; [`apart`]) shares only a linear lane its survivor
+/// holds in the same view.
+pub(super) fn lanes_apart<'a>(
+    analysis: &Analysis,
+    frames: &BTreeMap<&str, Frame>,
+    items: impl ExactSizeIterator<Item = (&'a Want, Option<&'a str>)>,
+    owner: &[Option<usize>],
+    apart: &[bool],
+) -> (Vec<Option<Side>>, Vec<usize>) {
     let items: Vec<_> = items.collect();
     let n = items.len();
     let ordinary = physical_witness_retry(analysis)
@@ -1061,11 +1073,12 @@ pub(super) fn lanes<'a>(
         }
     }
     share_lanes(owner, &mut sides, &mut lane, |i, s| {
-        items[i].1 == items[s].1
-            && matches!(
-                items[s].0.shape,
-                Shape::Linear { .. } | Shape::Aligned { .. }
-            )
+        !(apart.get(i) == Some(&true) || super::recesses::hex_side_height(analysis, items[i].0))
+            || (items[i].1 == items[s].1
+                && matches!(
+                    items[s].0.shape,
+                    Shape::Linear { .. } | Shape::Aligned { .. }
+                ))
     });
     (sides, lane)
 }
@@ -1141,9 +1154,29 @@ fn chain_lanes(frame: &Frame, items: &[&Want]) -> Vec<usize> {
     lanes
 }
 
-/// Gives each item merged away its survivor's lane number and a parallel strip, when the
-/// survivor holds a linear lane in the same view. Equal walls on different projected axes keep
-/// their own strip orientation; a callout or an owner in another view holds no lane here.
+/// Whether an item merged away is held apart from its survivor's lane unless the survivor holds a
+/// linear lane in the same view (a callout or an owner in another view holds none there): a height
+/// to a hexagon's own sides (#661), or an item drawn while its survivor is not (*drawn*, by index).
+pub(super) fn apart(
+    analysis: &Analysis,
+    items: &[Want],
+    owner: &[Option<usize>],
+    drawn: &[bool],
+) -> Vec<bool> {
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            owner[i].is_some_and(|s| {
+                (drawn[i] && !drawn[s]) || super::recesses::hex_side_height(analysis, w)
+            })
+        })
+        .collect()
+}
+
+/// Gives each item merged away its survivor's lane number and a parallel strip, where
+/// *same_lane* holds for the item and its survivor. Equal walls on different projected axes keep
+/// their own strip orientation.
 pub(super) fn share_lanes(
     owner: &[Option<usize>],
     sides: &mut [Option<Side>],
@@ -1259,15 +1292,16 @@ fn opposite(side: Side) -> Side {
 /// rest where that still fits. One that fits on neither side shares a lane already held where it
 /// runs clear of that lane's items, and otherwise keeps its own lane, where the collision checks
 /// report it: nothing is dropped. Callouts take no lanes ([`super::leaders`] places them), and an
-/// item merged away follows its survivor ([`owners`]). The strips' lanes come from every item the
-/// part would have, and the page from the sheet and the views, which no omission changes, so
-/// where an item falls is edit-local (ARCH0003-2).
+/// item merged away follows its survivor ([`owners`]), unless it is *apart* ([`apart`]). The
+/// strips' lanes come from every item the part would have, and the page from the sheet and the
+/// views, which no omission changes, so where an item falls is edit-local (ARCH0003-2).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fall_through(
     frames: &BTreeMap<&str, Frame>,
     items: &[Want],
     views_of: &[Option<&str>],
     owner: &[Option<usize>],
+    apart: &[bool],
     sides: &mut [Option<Side>],
     lanes: &mut [usize],
     analysis: &Analysis,
@@ -1544,8 +1578,7 @@ pub(super) fn fall_through(
     }
 
     share_lanes(owner, sides, lanes, |i, s| {
-        views_of[i] == views_of[s]
-            && matches!(items[s].shape, Shape::Linear { .. } | Shape::Aligned { .. })
+        !apart[i] || (views_of[i] == views_of[s] && linear(s))
     });
 }
 

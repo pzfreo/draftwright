@@ -3710,11 +3710,17 @@ fn plan_inventory_ordered(
             w
         })
         .collect();
-    let (mut sides, mut lane) = placement::lanes(
+    let drawn: Vec<bool> = all
+        .iter()
+        .map(|w| labels.contains_key(w.id.as_str()))
+        .collect();
+    let apart = placement::apart(analysis, &all, &owner, &drawn);
+    let (mut sides, mut lane) = placement::lanes_apart(
         analysis,
         &frames,
         all.iter().zip(chosen.iter().copied()),
         &owner,
+        &apart,
     );
     for (i, w) in all.iter().enumerate() {
         if matches!(w.shape, Shape::Angular { .. })
@@ -3905,12 +3911,8 @@ fn plan_inventory_ordered(
         }
     }
     placement::fall_through(
-        &frames, &all, &chosen, &owner, &mut sides, &mut lane, analysis, sheet, views,
+        &frames, &all, &chosen, &owner, &apart, &mut sides, &mut lane, analysis, sheet, views,
     );
-    let drawn: Vec<bool> = all
-        .iter()
-        .map(|w| labels.contains_key(w.id.as_str()))
-        .collect();
     let alone = placement::separate(&owner, &drawn, &chosen, &sides, &mut lane);
     // Local tolerances measure band lengths, never cumulative positions. Keep those
     // explicit requirements in a separate stack opposite the inspection baseline.
@@ -4193,10 +4195,12 @@ fn plan_inventory_ordered(
         .zip(&alone)
         .map(|(owner, alone)| if *alone { None } else { *owner })
         .collect();
-    placement::share_lanes(&shared_owner, &mut sides, &mut lane, |i, s| {
-        chosen[i] == chosen[s]
-            && matches!(all[s].shape, Shape::Linear { .. } | Shape::Aligned { .. })
-    });
+    let same_lane = |i: usize, s: usize| {
+        !apart[i]
+            || (chosen[i] == chosen[s]
+                && matches!(all[s].shape, Shape::Linear { .. } | Shape::Aligned { .. }))
+    };
+    placement::share_lanes(&shared_owner, &mut sides, &mut lane, same_lane);
     let body_fixed: Vec<bool> = all
         .iter()
         .enumerate()
@@ -4437,10 +4441,7 @@ fn plan_inventory_ordered(
             &page,
             stage != 3,
         );
-        placement::share_lanes(&shared_owner, sides, lane, |i, s| {
-            chosen[i] == chosen[s]
-                && matches!(all[s].shape, Shape::Linear { .. } | Shape::Aligned { .. })
-        });
+        placement::share_lanes(&shared_owner, sides, lane, same_lane);
     };
     if matches!(stage, 1 | 3) {
         restore(&mut placed, &mut sides, &mut lane);

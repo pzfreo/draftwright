@@ -531,6 +531,33 @@ pub(super) fn level_faces(a: &crate::model::Analysis, z: f64) -> Vec<usize> {
         .collect()
 }
 
+/// Whether *w* is a height ladder rung to a hexagon's own sides: one [`cover_hex_levels`] covers
+/// while the hexagon's size and centre are stated, every face at its level a side of a hexagon
+/// sunk across the height (#661).
+pub(super) fn hex_side_height(analysis: &crate::model::Analysis, w: &Want) -> bool {
+    let [m] = &w.measurements[..] else {
+        return false;
+    };
+    let Shape::Linear { b, axis: 2, .. } = &w.shape else {
+        return false;
+    };
+    if m.feature != "step_level" || !m.parameter.starts_with("step_height.length.") {
+        return false;
+    }
+    let faces = level_faces(analysis, b[2]);
+    if faces.is_empty() {
+        return false;
+    }
+    let hexes: Vec<&Feature> = pockets::hexes(analysis)
+        .into_iter()
+        .filter(|h| matches!(h.placed, Ok((axis, _)) if axis != 2))
+        .map(|h| h.feature)
+        .collect();
+    faces
+        .iter()
+        .all(|face| hexes.iter().any(|f| f.faces.contains(face)))
+}
+
 /// The height ladder's rungs that only reach a hexagon's own sides are covered by its size across
 /// flats and its centre: a reader measures neither side (#661). Only while the size and both
 /// coordinates of the centre are kept, the hexagon's own or those of the hole on its axis;
