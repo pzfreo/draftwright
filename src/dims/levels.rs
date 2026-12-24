@@ -780,7 +780,17 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
             shape,
             turning: None,
         };
-    if let Some((n, rise)) = repeat(&o.levels, base, hi[2]) {
+    // Heights to a hexagon's own sides are no staircase, and yield one by one to its size and
+    // centre ([`super::recesses::cover_hex_levels`]).
+    let hex = super::recesses::hex_side_faces(a);
+    let hex_level = |z: &f64| {
+        let faces = super::recesses::level_faces(a, *z);
+        !faces.is_empty() && faces.iter().all(|f| hex.contains(f))
+    };
+    let staircase = (!o.levels.iter().any(hex_level))
+        .then(|| repeat(&o.levels, base, hi[2]))
+        .flatten();
+    if let Some((n, rise)) = staircase {
         out.push(height(
             "step_height.length".into(),
             rise,

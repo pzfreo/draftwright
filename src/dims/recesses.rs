@@ -448,12 +448,19 @@ fn hex_wants(cx: &Context, out: &mut Vec<Want>, problems: &mut Vec<Problem>) {
                 arcs: Vec::new(),
                 sites: seen
                     .iter()
-                    .map(|(at, _)| (*at, 0.5 * first.across_flats))
+                    .flat_map(|(at, pieces)| {
+                        // A through hexagon has no floor behind it: its leader ends on a wall.
+                        let walls = pieces[0]
+                            .through
+                            .then(|| hex_walls(cx.analysis, pieces[0], *at))
+                            .flatten();
+                        walls.unwrap_or_else(|| vec![(*at, 0.5 * first.across_flats)])
+                    })
                     .collect(),
             },
         });
         for (at, pieces) in &seen {
-            if pockets::hex_centred(cx.analysis, axis, *at) {
+            if pockets::hex_centre(cx.analysis, axis, *at).is_some() {
                 continue;
             }
             let owners: Vec<&Feature> = pieces.iter().map(|h| h.feature).collect();
@@ -481,9 +488,53 @@ fn hex_wants(cx: &Context, out: &mut Vec<Want>, problems: &mut Vec<Problem>) {
     }
 }
 
+/// The middle of each of *h*'s walls, at the station of its mouth *at*.
+fn hex_walls(a: &crate::model::Analysis, h: &pockets::Hex, at: P3) -> Option<Vec<(P3, f64)>> {
+    let (axis, _) = h.placed.as_ref().ok()?;
+    let s = crate::lint::section_recesses::swept(h.feature).ok()?;
+    let frame = crate::bridge::holes::frame(a);
+    let corners: Vec<P3> = s
+        .boundary
+        .iter()
+        .map(|([u, v], _)| [0, 1, 2].map(|k| s.origin[k] + u * s.u[k] + v * s.v[k]))
+        .map(|p| to_part(&frame, p))
+        .collect();
+    let n = corners.len();
+    Some(
+        (0..n)
+            .map(|i| {
+                let (p, q) = (corners[i], corners[(i + 1) % n]);
+                let mut m = [0, 1, 2].map(|k| 0.5 * (p[k] + q[k]));
+                m[*axis] = at[*axis];
+                (m, 0.0)
+            })
+            .collect(),
+    )
+}
+
+/// The faces of the hexagons cut across the part, whose level walls the height ladder would
+/// give as steps.
+pub(super) fn hex_side_faces(a: &crate::model::Analysis) -> std::collections::BTreeSet<usize> {
+    pockets::hexes(a)
+        .into_iter()
+        .filter(|h| h.placed.as_ref().is_ok_and(|(axis, _)| *axis != 2))
+        .flat_map(|h| h.feature.faces.iter().copied())
+        .collect()
+}
+
+/// The faces supporting the face level at *z*, in the part's coordinates.
+pub(super) fn level_faces(a: &crate::model::Analysis, z: f64) -> Vec<usize> {
+    a.level_supports
+        .iter()
+        .filter(|s| (s.z - z).abs() <= 5e-4)
+        .flat_map(|s| s.faces.iter().copied())
+        .collect()
+}
+
 /// The height ladder's rungs that only reach a hexagon's own sides are covered by its size across
-/// flats and its centre's height: a reader measures neither side (#661). Only while both are
-/// kept; leaving either out brings the rungs back, as does a Spec entry for the rung itself.
+/// flats and its centre: a reader measures neither side (#661). Only while the size and both
+/// coordinates of the centre are kept, the hexagon's own or those of the hole on its axis;
+/// leaving any out brings the rungs back, as does a Spec entry for the rung itself.
 pub(super) fn cover_hex_levels(
     analysis: &crate::model::Analysis,
     kept: &mut Vec<Kept>,
@@ -497,43 +548,62 @@ pub(super) fn cover_hex_levels(
     if hexes.is_empty() {
         return;
     }
-    let base = analysis.envelope[0][2];
-    let states = |kept: &[Kept], feature: &str, parameter: &str| {
+    let states = |feature: &str, parameter: &str| {
         kept.iter()
             .find(|(w, ..)| {
                 w.measurements
                     .iter()
-                    .any(|m| m.feature == feature && m.parameter == parameter)
+                    .any(|m| m.feature == feature && m.parameter.starts_with(parameter))
             })
             .map(|(w, ..)| w.id.clone())
+    };
+    let [lo, hi] = analysis.envelope;
+    // The item stating a hexagon's size, when its centre is stated too.
+    let stated = |f: &Feature, axis: usize, at: P3| {
+        let size = states(&f.id, "polygon_across_flats.length")?;
+        let centre = pockets::hex_centre(analysis, axis, at);
+        let placed = (0..3).filter(|&k| k != axis).all(|k| match &centre {
+            Some(pockets::HexCentre::Turning) => true,
+            Some(pockets::HexCentre::Hole(id)) => {
+                let along = format!("location.length.{}", AXES[k]);
+                states(id, &along).is_some()
+                    || analysis.recognition.as_ref().is_some_and(|r| {
+                        r.patterns.iter().any(|p| {
+                            p.members.iter().any(|m| m == id)
+                                && states(&p.id, &along).is_some()
+                                && kept.iter().any(|(w, ..)| {
+                                    w.measurements
+                                        .iter()
+                                        .any(|m| m.feature == p.id && m.parameter.contains("pitch"))
+                                })
+                        })
+                    })
+            }
+            None => {
+                states(&f.id, &pockets::hex_location(axis, k)).is_some()
+                    || (at[k] - lo[k]).abs() <= 1e-6
+                    || (at[k] - hi[k]).abs() <= 1e-6
+            }
+        });
+        placed.then_some(size)
     };
     let mut gone = std::collections::BTreeMap::new();
     for (i, (w, default, ..)) in kept.iter().enumerate() {
         let [m] = &w.measurements[..] else { continue };
+        // The rung's own level is its far end, whichever origin it is measured from.
+        let Shape::Linear { b, axis: 2, .. } = &w.shape else {
+            continue;
+        };
         if !default || m.feature != "step_level" || !m.parameter.starts_with("step_height.length.")
         {
             continue;
         }
-        let supports: Vec<usize> = analysis
-            .level_supports
-            .iter()
-            .filter(|s| (s.z - base - m.value).abs() <= 5e-4)
-            .flat_map(|s| s.faces.iter().copied())
-            .collect();
-        if supports.is_empty() {
-            continue;
-        }
         // Every face at this height is some stated hexagon's side.
-        let owners: Option<Vec<String>> = supports
+        let owners: Option<Vec<String>> = level_faces(analysis, b[2])
             .iter()
             .map(|face| {
                 let (f, axis, at) = hexes.iter().find(|(f, ..)| f.faces.contains(face))?;
-                let size = states(kept, &f.id, "polygon_across_flats.length")?;
-                if pockets::hex_centred(analysis, *axis, *at) || (at[2] - base).abs() <= 1e-6 {
-                    return Some(size);
-                }
-                states(kept, &f.id, &pockets::hex_location(*axis, 2))?;
-                Some(size)
+                stated(f, *axis, *at)
             })
             .collect();
         if let Some(by) = owners.and_then(|o| o.into_iter().next()) {
@@ -1553,9 +1623,7 @@ mod tests {
         assert_eq!(wants.len(), 5);
     }
 
-    /// A hexagon round a hole takes the hole's location.
-    #[test]
-    fn a_hexagon_on_a_holes_axis_is_located_by_the_hole() {
+    fn drilled() -> crate::model::Analysis {
         let mut a = hexagon("pocket", [true, false]);
         let mut hole = part(
             "hole",
@@ -1564,55 +1632,137 @@ mod tests {
                 "cbore": null, "csink": null, "spotface": null }),
         );
         a.features.append(&mut hole.features);
-        assert!(
-            crate::bridge::holes::read(&a)
-                .iter()
-                .any(|(_, h)| h.is_ok()),
-            "the stand-in hole is read"
-        );
-        assert_eq!(planned(&a).0.len(), 1);
+        a
     }
 
-    /// The rungs to a hexagon's own sides go only while its callout and its centre's height are
-    /// both kept, only if the author has not set the rung, and only if no other face lies there.
+    /// The rungs to z = 4 and z = 8 measured from *origin*, left beside *stated*.
+    fn rungs_left(
+        a: &crate::model::Analysis,
+        stated: &[Want],
+        origin: f64,
+        default: bool,
+        levels: &[f64],
+    ) -> Vec<f64> {
+        let mut kept: Vec<Kept> = stated
+            .iter()
+            .map(|w| (w.clone(), true, None, Vec::new()))
+            .collect();
+        kept.extend(levels.iter().map(|&z| {
+            let parameter = format!("step_height.length.z{z}");
+            let w = Want {
+                id: format!("d:step_level/{parameter}"),
+                measurements: vec![Measurement {
+                    feature: "step_level".into(),
+                    parameter,
+                    value: (z - origin).abs(),
+                }],
+                shape: Shape::Linear {
+                    a: [32., 0., origin],
+                    b: [32., 0., z],
+                    axis: 2,
+                    a_edge: false,
+                    b_edge: false,
+                    order: 1,
+                },
+                ..planned(a).0[0].clone()
+            };
+            (w, default, None, Vec::new())
+        }));
+        let mut omitted = Vec::new();
+        cover_hex_levels(a, &mut kept, &mut omitted);
+        kept.iter()
+            .filter(|(w, ..)| w.id.starts_with("d:step_level/"))
+            .map(|(w, ..)| match w.shape {
+                Shape::Linear { b, .. } => b[2],
+                _ => unreachable!(),
+            })
+            .collect()
+    }
+
+    /// The rungs to a hexagon's own sides go only while its callout and both coordinates of its
+    /// centre are kept, only if the author has not set the rung, and only if no other face lies
+    /// at that height.
     #[test]
     fn rungs_to_a_hexagons_sides_yield_to_its_size_and_centre() {
         let a = hexagon("passage", [true, true]);
-        let rung = |z: f64| Want {
-            id: format!("d:step_level/step_height.length.z{z}"),
-            measurements: vec![Measurement {
-                feature: "step_level".into(),
-                parameter: format!("step_height.length.z{z}"),
-                value: z,
-            }],
-            ..planned(&a).0[1].clone()
+        let all = planned(&a).0;
+        let without = |id: &str| -> Vec<Want> {
+            all.iter()
+                .filter(|w| !w.id.ends_with(id))
+                .cloned()
+                .collect()
         };
-        let left = |a: &crate::model::Analysis, without: &str, default: bool| {
-            let mut kept: Vec<Kept> = planned(a)
-                .0
-                .into_iter()
-                .filter(|w| without.is_empty() || !w.id.ends_with(without))
-                .map(|w| (w, true, None, Vec::new()))
-                .collect();
-            kept.extend([4., 8.].map(|z| (rung(z), default, None, Vec::new())));
-            let mut omitted = Vec::new();
-            cover_hex_levels(a, &mut kept, &mut omitted);
-            let rungs = |id: &str| id.starts_with("d:step_level/");
-            assert_eq!(
-                omitted.iter().filter(|o| rungs(&o.id)).count(),
-                omitted.len()
-            );
-            let n = kept.iter().filter(|(w, ..)| rungs(&w.id)).count();
-            assert_eq!(n + omitted.len(), 2);
-            n
-        };
-        assert_eq!(left(&a, "", true), 0);
-        assert_eq!(left(&a, "location_pocket.x", true), 0);
-        assert_eq!(left(&a, "location_pocket.z", true), 2);
-        assert_eq!(left(&a, "polygon_across_flats.length", true), 2);
-        assert_eq!(left(&a, "", false), 2);
+        let left = |stated: &[Want]| rungs_left(&a, stated, 0., true, &[4., 8.]);
+        assert!(left(&all).is_empty());
+        for id in [
+            "polygon_across_flats.length",
+            "location_pocket.x",
+            "location_pocket.z",
+        ] {
+            assert_eq!(left(&without(id)), [4., 8.], "{id}");
+        }
+        assert_eq!(rungs_left(&a, &all, 0., false, &[4., 8.]), [4., 8.]);
         let mut shared = a.clone();
         shared.level_supports[0].faces.push(7);
-        assert_eq!(left(&shared, "", true), 1);
+        assert_eq!(rungs_left(&shared, &all, 0., true, &[4., 8.]), [4.]);
+    }
+
+    /// Measured from the part's top (z = 10) the same two rungs go, and a real step 4 below the
+    /// top stays, though a side of the hexagon lies 4 above the bottom.
+    #[test]
+    fn a_step_as_far_from_the_top_as_a_hexagons_side_from_the_bottom_stays() {
+        let mut a = hexagon("passage", [true, true]);
+        a.level_supports.push(crate::model::LevelSupport {
+            faces: vec![9],
+            z: 6.,
+            x_span: [0., 10.],
+            y_span: [0., 100.],
+        });
+        let all = planned(&a).0;
+        assert_eq!(rungs_left(&a, &all, 10., true, &[4., 6., 8.]), [6.]);
+    }
+
+    /// A hexagon round a hole takes the hole's location; without that on the drawing its centre
+    /// is not stated and the rungs stay.
+    #[test]
+    fn a_hexagon_on_a_holes_axis_is_located_by_the_hole() {
+        let a = drilled();
+        let own = planned(&a).0;
+        assert_eq!(texts(&own).len(), 1);
+        assert_eq!(rungs_left(&a, &own, 0., true, &[4., 8.]), [4., 8.]);
+        let at = |k: usize| {
+            location(
+                &[&a.features[1]],
+                &format!("location.length.{}", AXES[k]),
+                [30., 0., 6.],
+                k,
+                0.,
+                "front",
+                String::new(),
+                crate::units::Units::Mm,
+            )
+        };
+        let mut stated = own.clone();
+        stated.push(at(0));
+        assert_eq!(rungs_left(&a, &stated, 0., true, &[4., 8.]), [4., 8.]);
+        stated.push(at(2));
+        assert!(rungs_left(&a, &stated, 0., true, &[4., 8.]).is_empty());
+    }
+
+    /// The leader of a through hexagon ends on one of its walls; a blind one's may end on its
+    /// floor's inscribed circle.
+    #[test]
+    fn a_through_hexagons_leader_ends_on_a_wall() {
+        let sites = |a: &crate::model::Analysis| match &planned(a).0[0].shape {
+            Shape::Callout { sites, .. } => sites.clone(),
+            _ => unreachable!(),
+        };
+        assert_eq!(sites(&hexagon("pocket", [true, false])).len(), 1);
+        let walls = sites(&hexagon("passage", [true, true]));
+        assert_eq!(walls.len(), 6);
+        for (p, r) in walls {
+            assert_eq!(r, 0.);
+            assert!(((p[0] - 30.).hypot(p[2] - 6.) - 2.).abs() < 1e-9, "{p:?}");
+        }
     }
 }

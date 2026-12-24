@@ -134,6 +134,9 @@ fn m1000_pocket_hex_pocket_and_seat_are_stated_as_draftwright_states_them() {
         strs(&[
             ("location_pocket.location.x", "plan", "39.335"),
             ("location_pocket.location.y", "plan", "10.187"),
+            // Beyond draftwright: the hexagon's centre (#661).
+            ("location_pocket.y", "side", "3.134"),
+            ("location_pocket.z", "side", "9.258"),
             ("pocket_width.length", "plan", "2 × 2.81 × 3.446 DEEP"),
             (
                 "polygon_across_flats.length",
@@ -225,11 +228,16 @@ fn m10127_hex_pocket_states_its_size_across_flats_and_depth() {
     let plan = model::plan(&a, &Spec::default()).unwrap();
     assert_eq!(
         stating(&plan, &a),
-        strs(&[(
-            "polygon_across_flats.length",
-            "front",
-            "HEX 4.236 A/F × 9.96 DEEP"
-        )])
+        strs(&[
+            // Beyond draftwright: the hexagon's centre (#661).
+            ("location_pocket.x", "front", "13.890"),
+            ("location_pocket.z", "front", "30.327"),
+            (
+                "polygon_across_flats.length",
+                "front",
+                "HEX 4.236 A/F × 9.96 DEEP"
+            ),
+        ])
     );
     let hex = &plan
         .dimensions
@@ -427,8 +435,8 @@ fn recess_items_can_be_omitted_by_id_and_planning_is_deterministic() {
         .collect();
     assert_eq!(
         ids.len(),
-        8,
-        "all eight recess items remain addressable, including the location conveyed by the overall span: {ids:?}"
+        10,
+        "all ten recess items remain addressable, including the location conveyed by the overall span: {ids:?}"
     );
     for id in &ids {
         let mut spec = Spec::default();
@@ -573,4 +581,65 @@ fn coincident_pattern_and_pocket_centres_share_location_ink_and_claims() {
             .iter()
             .any(|m| m.parameter == "grid_pitch.length.row" && (m.value - 50.).abs() < 1e-6)
     }));
+}
+
+/// A plan's drawn heights and covered rungs, and the drawing check's hexagon, leader and location
+/// findings, for one of our own hexagon parts (`tests/fixtures/parts/hexagons.md`).
+fn hexagon_part(file: &str, spec: serde_json::Value) -> (Plan, Vec<String>, Vec<String>) {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/parts")
+        .join(file);
+    let spec: Spec = serde_json::from_value(spec).unwrap();
+    let (part, a) = model::analyse_native(&file).unwrap();
+    let plan = model::plan_escalated(&a, &spec).unwrap();
+    let font = draftwright::text::Font::open(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("fonts")
+            .join(draftwright::dims::FONT),
+    )
+    .unwrap();
+    let drawing = model::render(&part, &a, &plan, &font).unwrap();
+    let codes = draftwright::lint::lint(&a, &drawing)
+        .into_iter()
+        .map(|i| i.code)
+        .filter(|c| c.contains("hex_") || c.contains("recess_leader") || c.contains("located"))
+        .collect();
+    let rungs = plan
+        .dimensions
+        .iter()
+        .filter(|d| d.id.starts_with("d:step_level/step_height"))
+        .map(|d| d.label.clone())
+        .collect();
+    (plan, rungs, codes)
+}
+
+/// Heights are measured from the top here. The hexagon's own sides, 9 and 15 below it, are not
+/// drawn; the block's underside, 17 below it, is, though a side lies 17 above the bottom (#661).
+#[test]
+fn a_real_step_survives_beside_a_hexagon_measured_from_the_top() {
+    let (plan, rungs, codes) = hexagon_part("hexagon-round-bottom.step.gz", serde_json::json!({}));
+    assert_eq!(rungs, ["17"]);
+    assert!(plan.dimensions.iter().any(|d| d.label == "HEX 6 A/F THRU"));
+    assert!(codes.is_empty(), "{codes:?}");
+}
+
+/// Four level hexagons share one height to their centres, whichever side it is measured from,
+/// and the check credits it to each of them.
+#[test]
+fn level_hexagons_share_the_height_of_their_centres() {
+    for (spec, height) in [
+        (serde_json::json!({}), "7"),
+        (serde_json::json!({"origin": {"z": "max"}}), "10"),
+    ] {
+        let (plan, rungs, codes) = hexagon_part("hexagon-row.step.gz", spec);
+        assert!(rungs.is_empty(), "{rungs:?}");
+        let heights: Vec<_> = plan
+            .dimensions
+            .iter()
+            .filter(|d| d.id.ends_with("/location_pocket.z"))
+            .map(|d| (d.label.as_str(), d.measurements.len()))
+            .collect();
+        assert_eq!(heights, [(height, 4)]);
+        assert!(codes.is_empty(), "{codes:?}");
+    }
 }

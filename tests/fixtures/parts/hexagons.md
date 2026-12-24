@@ -1,0 +1,29 @@
+`hexagon-round-bottom.step.gz` and `hexagon-row.step.gz` are our own parts for #661, made with
+build123d and no customer geometry. Sizes in mm; every hexagon is 6 across flats and runs along y,
+two flats square to z.
+
+- **round bottom**: a 60 × 24 × 17 block standing on a ⌀30 half round (total height 32), with a
+  through hexagon at x = 10, z = 20 and a ⌀5 through hole at x = 50, z = 24. Its heights are
+  measured from the top. The block's underside lies 17 below the top, and one side of the hexagon
+  lies 17 above the bottom.
+- **row**: an 80 × 24 × 17 block with four blind hexagons, 8 deep, at x = 15, 31, 47 and 63, z = 7.
+
+```python
+import math
+from build123d import *
+
+def hexagon(x, z, y1):
+    r = 6 / math.sqrt(3)
+    pts = [(r * math.cos(math.radians(60 * i)), r * math.sin(math.radians(60 * i))) for i in range(6)]
+    plane = Plane(origin=(x, 0, z), x_dir=(1, 0, 0), z_dir=(0, 1, 0))
+    return extrude(plane * make_face(Polyline(*pts, close=True)), amount=y1)
+
+def cylinder(x, z, d):
+    return extrude(Plane(origin=(x, 0, z), x_dir=(1, 0, 0), z_dir=(0, 1, 0)) * Circle(d / 2), amount=24)
+
+corner = (Align.MIN,) * 3
+bottom = Pos(0, 0, 15) * Box(60, 24, 17, align=corner) + cylinder(30, 15, 30)
+export_step(bottom - hexagon(10, 20, 24) - cylinder(50, 24, 5), "hexagon-round-bottom.step")
+row = Box(80, 24, 17, align=corner) - [hexagon(x, 7, 8) for x in (15, 31, 47, 63)]
+export_step(row, "hexagon-row.step")
+```

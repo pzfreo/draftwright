@@ -425,21 +425,50 @@ pub fn hexes(analysis: &Analysis) -> Vec<Hex<'_>> {
         .collect()
 }
 
-/// Where a hexagonal pocket's centre is fixed without a location of its own: on the axis of a
-/// recognised hole along it, whose location states it, or on the part's turning axis.
-pub(crate) fn hex_centred(analysis: &Analysis, axis: usize, at: [f64; 3]) -> bool {
+/// What fixes a hexagonal pocket's centre in place of a location of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum HexCentre {
+    /// The axis of this recognised hole, whose location states it.
+    Hole(String),
+    /// The part's turning axis.
+    Turning,
+}
+
+pub(crate) fn hex_centre(analysis: &Analysis, axis: usize, at: [f64; 3]) -> Option<HexCentre> {
     let on = |k: usize, p: [f64; 3]| {
         k == axis && (0..3).all(|j| j == axis || (p[j] - at[j]).abs() < 1e-3)
     };
     let frame = frame(analysis);
+    let turned = |f: &&Feature| {
+        f.kind == "turned_step" && super::turned::band(&frame, f).is_ok_and(|b| on(b.axis, b.on))
+    };
+    if analysis.features.iter().any(|f| turned(&f)) {
+        return Some(HexCentre::Turning);
+    }
     crate::bridge::holes::read(analysis)
         .into_iter()
-        .any(|(_, h)| h.is_ok_and(|h| h.principal.is_some_and(|p| on(p.0, h.at))))
-        || analysis
-            .features
-            .iter()
-            .filter(|f| f.kind == "turned_step")
-            .any(|f| super::turned::band(&frame, f).is_ok_and(|b| on(b.axis, b.on)))
+        .find(|(_, h)| {
+            h.as_ref()
+                .is_ok_and(|h| h.principal.is_some_and(|p| on(p.0, h.at)))
+        })
+        .map(|(f, _)| HexCentre::Hole(f.id.clone()))
+}
+
+/// The hexagonal pockets' own locations: each one's parameter, axis and station, leaving out
+/// those another feature's axis fixes ([`hex_centre`]) and a direction in which the centre is on
+/// the part's low face.
+pub(crate) fn hex_stations(analysis: &Analysis) -> Vec<(&Feature, String, usize, f64)> {
+    let lo = analysis.envelope[0];
+    hexes(analysis)
+        .into_iter()
+        .filter_map(|h| h.placed.ok().map(|(axis, at)| (h.feature, axis, at)))
+        .filter(|(_, axis, at)| hex_centre(analysis, *axis, *at).is_none())
+        .flat_map(|(f, axis, at)| {
+            (0..3)
+                .filter(move |&k| k != axis && (at[k] - lo[k]).abs() > 1e-6)
+                .map(move |k| (f, hex_location(axis, k), k, at[k]))
+        })
+        .collect()
 }
 
 /// A hexagonal pocket's location parameter along the part's axis *k*, named as a pocket's is.
@@ -455,6 +484,7 @@ pub(crate) fn hex_location(axis: usize, k: usize) -> String {
 /// its centre from the part's corner.
 pub fn hex_wanted(analysis: &Analysis) -> Vec<Wanted<'_>> {
     let mut out = Vec::new();
+    let located = hex_stations(analysis);
     for h in hexes(analysis) {
         out.push(Wanted {
             feature: h.feature,
@@ -470,23 +500,16 @@ pub fn hex_wanted(analysis: &Analysis) -> Vec<Wanted<'_>> {
                 callout: format!("{} DEEP", fmt(h.depth)),
             });
         }
-        let Ok((axis, at)) = h.placed else { continue };
-        if hex_centred(analysis, axis, at) {
-            continue;
-        }
-        for k in (0..3).filter(|&k| k != axis) {
-            let v = (at[k] - analysis.envelope[0][k]).abs();
-            if v <= 1e-6 {
-                continue;
-            }
+        for (_, parameter, k, at) in located.iter().filter(|(f, ..)| f.id == h.feature.id) {
+            let v = (at - analysis.envelope[0][*k]).abs();
             out.push(Wanted {
                 feature: h.feature,
-                parameter: hex_location(axis, k),
+                parameter: parameter.clone(),
                 values: Ok(vec![v]),
                 callout: format!(
                     "its location {} along {} from the part's corner",
                     fmt(v),
-                    AXES[k]
+                    AXES[*k]
                 ),
             });
         }

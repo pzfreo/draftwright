@@ -414,6 +414,7 @@ fn build_edges(a: &Analysis, marks: &[Mark], authored: bool) -> Vec<Edge> {
     let pocket_ids: BTreeSet<_> = super::pockets::placed(a)
         .into_iter()
         .map(|(f, _)| f.id.as_str())
+        .chain(hex_ids(a))
         .collect();
     for e in &mut typed {
         let Some(mark) = marks.iter().find(|m| m.name == e.owner) else {
@@ -445,6 +446,38 @@ fn build_edges(a: &Analysis, marks: &[Mark], authored: bool) -> Vec<Edge> {
             }
         }
     }
+    // One line may locate several pockets level with each other: it lands on each one's centre.
+    // The copies keep the line's owner, so they are no second controller.
+    let mut shared = Vec::new();
+    for e in &typed {
+        let Some(mark) = marks.iter().find(|m| m.name == e.owner) else {
+            continue;
+        };
+        for claim in mark
+            .claims
+            .iter()
+            .filter(|c| c.parameter.starts_with("location_pocket."))
+            .filter(|c| pocket_ids.contains(c.feature.as_str()))
+        {
+            let Some(s) = super::redundancy::span(a, &claim.feature, &claim.parameter) else {
+                continue;
+            };
+            let node = drawn_node(a, &claim.feature, e.axis);
+            let lands = |at: f64| s.axis == e.axis && (s.hi - at).abs() < super::redundancy::TOL;
+            if e.b_feature.is_some() && lands(e.b) && e.b_feature != node {
+                shared.push(Edge {
+                    b_feature: node,
+                    ..e.clone()
+                });
+            } else if e.a_feature.is_some() && lands(e.a) && e.a_feature != node {
+                shared.push(Edge {
+                    a_feature: node,
+                    ..e.clone()
+                });
+            }
+        }
+    }
+    typed.extend(shared);
     for e in &mut typed {
         let Some(mark) = marks.iter().find(|m| m.name == e.owner) else {
             continue;
@@ -703,7 +736,17 @@ fn drawn_node(a: &Analysis, id: &str, axis: usize) -> Option<String> {
         }
         return Some(format!("midplane:{id}"));
     }
+    if hex_ids(a).any(|h| h == id) {
+        return Some(format!("midplane:{id}"));
+    }
     node_feature(a, id, axis)
+}
+
+/// The hexagonal pockets located by their own centre ([`super::pockets::hex_stations`]).
+fn hex_ids(a: &Analysis) -> impl Iterator<Item = &str> {
+    super::pockets::hex_stations(a)
+        .into_iter()
+        .map(|(f, ..)| f.id.as_str())
 }
 
 /// Authored evidence must state the re-measured nominal. A true distance only
@@ -1767,6 +1810,11 @@ fn legacy_targets(a: &Analysis) -> Vec<(String, usize, f64)> {
             }
         }
     }
+    out.extend(
+        super::pockets::hex_stations(a)
+            .into_iter()
+            .map(|(f, _, k, at)| (f.id.clone(), k, at)),
+    );
     for n in super::notch_evidence::requirements(a) {
         for k in [n.width_axis, n.depth_axis] {
             out.push((n.id.clone(), k, n.mouth[k]));
@@ -2102,6 +2150,7 @@ pub(crate) fn evidence(a: &Analysis, marks: &[Mark]) -> Vec<Mark> {
     let roots = drawing_roots(a, marks);
     let mut extra = Vec::new();
     let pockets = super::pockets::placed(a);
+    let hexes = super::pockets::hex_stations(a);
     for (feature, k, at) in targets(a) {
         if drawn_proof(
             a,
@@ -2142,6 +2191,15 @@ pub(crate) fn evidence(a: &Analysis, marks: &[Mark]) -> Vec<Mark> {
                 }
             }
         }
+        claims.extend(
+            hexes
+                .iter()
+                .filter(|(f, _, axis, _)| f.id == feature && *axis == k)
+                .map(|(_, role, ..)| crate::output::Claim {
+                    feature: feature.clone(),
+                    parameter: role.clone(),
+                }),
+        );
         extra.push(Mark {
             precision: None,
             units: Default::default(),
