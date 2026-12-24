@@ -9,6 +9,8 @@
 mod corpus;
 #[path = "common/facts.rs"]
 mod facts;
+#[path = "common/hexagons.rs"]
+mod hexagons;
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -457,29 +459,31 @@ fn a_rungs_id_names_its_height_not_its_rank() {
 }
 
 /// m10127: its through step along z states both legs in the plan, and the ladder its two levels,
-/// as draftwright's sheet does.
+/// as draftwright's sheet does. Since #661 (the maintainer's decision of 2026-12-24) the two levels
+/// are the hexagonal pocket f20's own sides, which its size and centre state: the legs and the
+/// ladder are checked against draftwright's sheet on the part without its hexagon, and the part
+/// itself keeps its sheet and states the hexagon's centre in place of the rungs.
 #[test]
 fn m10127_through_step_and_ladder_match_draftwrights_sheet() {
     let Some(corpus) = corpus::dir() else {
         eprintln!("SKIPPED: the corpus is not found; set DRAFTWRIGHT_CORPUS");
         return;
     };
-    let a = sheet_part(&corpus, "m10127");
+    let hexagonal = sheet_part(&corpus, "m10127");
+    let a = hexagons::without_hexagons(hexagonal.clone());
     let f = facts::load("m10127");
     let constrained: Spec = serde_json::from_value(serde_json::json!({
         "sheet": {"size": "A3", "scale": "1:1"}
     }))
     .unwrap();
+    let legs = strs(&[
+        ("through_step_leg.length.x", "plan", "18.734"),
+        ("through_step_leg.length.y", "plan", "11.512"),
+    ]);
     for (spec, enlarged) in [(Spec::default(), false), (constrained, true)] {
         let plan = model::plan(&a, &spec).unwrap();
         let steps = items(&plan, &STEPS);
-        assert_eq!(
-            steps,
-            strs(&[
-                ("through_step_leg.length.x", "plan", "18.734"),
-                ("through_step_leg.length.y", "plan", "11.512"),
-            ])
-        );
+        assert_eq!(steps, legs);
         assert_eq!(shown(&steps), python(&f, &["through_step"]));
         let ladder = items(&plan, &LADDER);
         let mut recovered = shown(&ladder);
@@ -501,25 +505,51 @@ fn m10127_through_step_and_ladder_match_draftwrights_sheet() {
                     .as_ref()
                     .is_some_and(|d| d.dimensions.iter().any(|id| id.contains("step_height")))
             }));
-        } else {
-            // Complete larger principals take precedence over an unnecessary
-            // crop: both approved rungs have readable paper between them.
-            assert_eq!(
-                (plan.sheet.size.as_str(), plan.sheet.scale.as_str()),
-                ("A3", "2:1")
-            );
-            assert!(plan.views.iter().all(|v| v.detail.is_none()));
-            let separation = (32.367634118959_f64 - 28.287611643996) * plan.sheet.scale_factor;
-            assert!(separation >= draftwright::layout::MIN_STEP_SEP);
-            assert!(plan.problems.iter().all(|p| !matches!(
-                p.code.as_str(),
-                "annotation_overlap"
-                    | "annotation_ink_overlap"
-                    | "annotation_off_sheet"
-                    | "annotation_outside_area"
-            )));
         }
     }
+    // The part itself: the same legs; the rungs to the hexagon's sides are covered by its callout,
+    // and its centre is located instead.
+    let plan = model::plan(&hexagonal, &Spec::default()).unwrap();
+    assert_eq!(items(&plan, &STEPS), legs);
+    assert!(items(&plan, &LADDER).is_empty());
+    let hex = "d:f:section_recess:f20/polygon_across_flats.length";
+    for rung in ["f20", "f25"] {
+        let id = format!("d:step_level/step_height.length.{rung}");
+        let o = plan.omitted.iter().find(|o| o.id == id).unwrap();
+        assert_eq!(
+            o.state,
+            draftwright::items::State::Covered { by: hex.into() },
+            "{id}"
+        );
+    }
+    assert_eq!(
+        items(&plan, &["polygon_across_flats", "location_pocket"]),
+        strs(&[
+            ("location_pocket.x", "front", "13.890"),
+            ("location_pocket.z", "front", "30.327"),
+            (
+                "polygon_across_flats.length",
+                "front",
+                "HEX 4.236 A/F × 9.96 DEEP"
+            ),
+        ])
+    );
+    // Complete larger principals take precedence over an unnecessary
+    // crop: both approved rungs have readable paper between them.
+    assert_eq!(
+        (plan.sheet.size.as_str(), plan.sheet.scale.as_str()),
+        ("A3", "2:1")
+    );
+    assert!(plan.views.iter().all(|v| v.detail.is_none()));
+    let separation = (32.367634118959_f64 - 28.287611643996) * plan.sheet.scale_factor;
+    assert!(separation >= draftwright::layout::MIN_STEP_SEP);
+    assert!(plan.problems.iter().all(|p| !matches!(
+        p.code.as_str(),
+        "annotation_overlap"
+            | "annotation_ink_overlap"
+            | "annotation_off_sheet"
+            | "annotation_outside_area"
+    )));
 }
 
 /// nist_ftc_06: the shoulders between its levels, from Rust quiddity's risers in the part's frame,

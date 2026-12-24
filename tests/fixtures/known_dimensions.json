@@ -2382,6 +2382,26 @@
   {
     "part": "m1000",
     "side": "rust",
+    "family": "location.y",
+    "view": "side",
+    "label": "3.134",
+    "count": 1,
+    "verdict": "rust-correct",
+    "reason": "rust-correct by the maintainer's decision of 2026-12-24 (#661): a hexagonal pocket is located by its centre, both coordinates in the view that sees it as a hexagon; draftwright's sheet does not locate it."
+  },
+  {
+    "part": "m1000",
+    "side": "rust",
+    "family": "location.z",
+    "view": "side",
+    "label": "9.258",
+    "count": 1,
+    "verdict": "rust-correct",
+    "reason": "rust-correct by the maintainer's decision of 2026-12-24 (#661): a hexagonal pocket is located by its centre, both coordinates in the view that sees it as a hexagon; draftwright's sheet does not locate it."
+  },
+  {
+    "part": "m1000",
+    "side": "rust",
     "family": "location.z",
     "view": "front",
     "label": "23.139",
@@ -2677,7 +2697,7 @@
     "label": "28.3",
     "count": 1,
     "verdict": "rust-correct",
-    "reason": "Faithful nominal display intentionally replaces Python one-decimal rounding; exact model hundredths/thousandths are retained up to three places. Existing ownership and view differences remain independently listed (docs/drawn-values-2026-10-18.md)."
+    "reason": "rust-correct by the maintainer's decision of 2026-12-24 (#661): this height only reaches the hexagonal pocket f20's own side, which its size across flats and its centre (located beside it) state, so the port does not draw it; draftwright's sheet prints it."
   },
   {
     "part": "m10127",
@@ -2687,7 +2707,7 @@
     "label": "32.4",
     "count": 1,
     "verdict": "rust-correct",
-    "reason": "Faithful nominal display intentionally replaces Python one-decimal rounding; exact model hundredths/thousandths are retained up to three places. Existing ownership and view differences remain independently listed (docs/drawn-values-2026-10-18.md)."
+    "reason": "rust-correct by the maintainer's decision of 2026-12-24 (#661): this height only reaches the hexagonal pocket f20's own side, which its size across flats and its centre (located beside it) state, so the port does not draw it; draftwright's sheet prints it."
   },
   {
     "part": "m10127",
@@ -2812,22 +2832,22 @@
   {
     "part": "m10127",
     "side": "rust",
-    "family": "step_height",
+    "family": "location.x",
     "view": "front",
-    "label": "28.288",
+    "label": "13.890",
     "count": 1,
     "verdict": "rust-correct",
-    "reason": "Faithful nominal display intentionally replaces Python one-decimal rounding; exact model hundredths/thousandths are retained up to three places. Existing ownership and view differences remain independently listed (docs/drawn-values-2026-10-18.md)."
+    "reason": "rust-correct by the maintainer's decision of 2026-12-24 (#661): a hexagonal pocket is located by its centre, both coordinates in the view that sees it as a hexagon; draftwright's sheet does not locate it."
   },
   {
     "part": "m10127",
     "side": "rust",
-    "family": "step_height",
+    "family": "location.z",
     "view": "front",
-    "label": "32.368",
+    "label": "30.327",
     "count": 1,
     "verdict": "rust-correct",
-    "reason": "Faithful nominal display intentionally replaces Python one-decimal rounding; exact model hundredths/thousandths are retained up to three places. Existing ownership and view differences remain independently listed (docs/drawn-values-2026-10-18.md)."
+    "reason": "rust-correct by the maintainer's decision of 2026-12-24 (#661): a hexagonal pocket is located by its centre, both coordinates in the view that sees it as a hexagon; draftwright's sheet does not locate it."
   },
   {
     "part": "m10127",
