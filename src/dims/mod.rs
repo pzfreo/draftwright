@@ -688,6 +688,22 @@ pub struct Omitted {
     pub state: crate::items::State,
 }
 
+impl Omitted {
+    /// The dimension IDs listed after `; dependencies: ` in this omission's basis, if any.
+    pub(crate) fn dependencies(&self) -> impl Iterator<Item = &str> {
+        self.basis
+            .rsplit_once("; dependencies: ")
+            .into_iter()
+            .flat_map(|(_, ids)| {
+                ids.split("; ")
+                    .next()
+                    .unwrap_or_default()
+                    .split(", ")
+                    .filter(|id| !id.is_empty())
+            })
+    }
+}
+
 /// Shortest nominal within 1e-6 after noise removal, bounded to three decimal places.
 /// Unlike Python's `_fmt`, this preserves modelled hundredths and thousandths.
 pub fn fmt_in(v: f64, units: crate::units::Units) -> String {

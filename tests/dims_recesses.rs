@@ -645,12 +645,16 @@ fn level_hexagons_share_the_height_of_their_centres() {
 }
 
 /// Hexagons round a pattern's holes are placed by the pattern: a bolt circle by its centre and
-/// diameter, a grid by its location and both pitches, wherever the drawing states them. Without
-/// one of the pitches their centres are not stated, and the heights to their sides return.
+/// diameter only when a hole lies on its horizontal or vertical centre line, a grid by its
+/// location and both pitches, wherever the drawing states them. Without one of the pitches or an
+/// on-axis bolt-circle hole their centres are not stated, and the heights to their sides return.
 #[test]
 fn hexagons_round_a_hole_pattern_are_placed_by_all_of_it() {
     let none = serde_json::json!({});
     let (plan, rungs, _) = hexagon_part("hexagon-bolt-circle.step.gz", none.clone());
+    assert!(plan.dimensions.iter().any(|d| d.label.contains("BC")));
+    assert_eq!(rungs.len(), 12, "{rungs:?}");
+    let (plan, rungs, _) = hexagon_part("hexagon-bolt-circle-level.step.gz", none.clone());
     assert!(plan.dimensions.iter().any(|d| d.label.contains("BC")));
     assert!(rungs.is_empty(), "{rungs:?}");
     let grid = "hexagon-grid.step.gz";
@@ -670,4 +674,81 @@ fn hexagons_round_a_hole_pattern_are_placed_by_all_of_it() {
     let (plan, rungs, _) = hexagon_part(grid, serde_json::json!({"hole_table": "always"}));
     assert!(!plan.hole_tables.is_empty());
     assert!(rungs.is_empty(), "{rungs:?}");
+}
+
+/// Omitting the view that draws a hexagon's callout and centre leaves them undrawable, so the
+/// heights to its sides must not be covered by them (#661).
+#[test]
+fn heights_to_a_hexagons_sides_stay_when_its_view_is_omitted() {
+    let (plan, rungs, _) = hexagon_part(
+        "hexagon-thru.step.gz",
+        serde_json::json!({"views": {"front": {"omit": true}}}),
+    );
+    assert_eq!(rungs, ["4", "10"]);
+    assert!(
+        plan.omitted
+            .iter()
+            .all(|o| !o.id.starts_with("d:step_level/step_height"))
+    );
+    for suffix in [
+        "polygon_across_flats.length",
+        "location_pocket.x",
+        "location_pocket.z",
+    ] {
+        let d = plan
+            .dimensions
+            .iter()
+            .find(|d| d.id.ends_with(suffix))
+            .unwrap();
+        assert!(
+            matches!(d.state, draftwright::items::State::NotDrawable { .. }),
+            "{d:?}"
+        );
+    }
+}
+
+/// Authored parity turns a `not_authored` height into `covered` only when every dependency of the
+/// default omission is kept in the author's set, not just the one named owner (#661).
+#[test]
+fn authored_parity_requires_all_dependencies_of_a_covered_hex_height() {
+    let hex = "d:f:section_recess:f6/polygon_across_flats.length";
+    let (plan, ..) = hexagon_part(
+        "hexagon-thru.step.gz",
+        serde_json::json!({
+            "dimension_source": "authored",
+            "dimensions": { hex: {} }
+        }),
+    );
+    let heights: Vec<_> = plan
+        .omitted
+        .iter()
+        .filter(|o| o.id.starts_with("d:step_level/step_height"))
+        .collect();
+    assert_eq!(heights.len(), 2, "{heights:?}");
+    for h in heights {
+        assert_eq!(h.state, draftwright::items::State::NotAuthored, "{h:?}");
+    }
+    let (plan, ..) = hexagon_part(
+        "hexagon-thru.step.gz",
+        serde_json::json!({
+            "dimension_source": "authored",
+            "dimensions": {
+                hex: {},
+                "d:f:section_recess:f6/location_pocket.x": {},
+                "d:f:section_recess:f6/location_pocket.z": {}
+            }
+        }),
+    );
+    let heights: Vec<_> = plan
+        .omitted
+        .iter()
+        .filter(|o| o.id.starts_with("d:step_level/step_height"))
+        .collect();
+    assert_eq!(heights.len(), 2, "{heights:?}");
+    for h in heights {
+        assert!(
+            matches!(&h.state, draftwright::items::State::Covered { by } if by == hex),
+            "{h:?}"
+        );
+    }
 }

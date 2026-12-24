@@ -571,7 +571,7 @@ fn cover_hex_levels_of(
     }
     let states = |feature: &str, parameter: &str| {
         kept.iter()
-            .map(|(w, ..)| w)
+            .filter_map(|(w, _, view, _)| view.map(|_| w))
             .chain(planned.iter().filter(|w| excluded.contains(&w.id)))
             .find(|w| {
                 w.measurements
@@ -580,11 +580,30 @@ fn cover_hex_levels_of(
             })
             .map(|w| w.id.clone())
     };
+    let frame = crate::bridge::holes::frame(analysis);
+    let holes = crate::bridge::holes::read(analysis);
     // A hole pattern places its members by its own location and all of its spacing: each pitch,
-    // or the bolt circle's diameter.
-    let spaced = |pattern: &str| {
+    // or a bolt circle's diameter when at least one hole lies on its horizontal or vertical
+    // centre line (otherwise the drawing states no start angle).
+    let spaced = |pattern: &crate::bridge::HolePattern, axis: usize| {
+        if pattern.arrangement == "bolt_circle" {
+            let centre = crate::bridge::holes::point(pattern.parameters.get("center"))
+                .map(|p| to_part(&frame, p))?;
+            let on_axis = pattern.members.iter().any(|id| {
+                holes
+                    .iter()
+                    .find(|(f, _)| &f.id == id)
+                    .and_then(|(_, h)| h.as_ref().ok())
+                    .is_some_and(|h| {
+                        (0..3).any(|k| k != axis && (h.at[k] - centre[k]).abs() <= 1e-3)
+                    })
+            });
+            if !on_axis {
+                return None;
+            }
+        }
         let spacing = |m: &&Measurement| {
-            m.feature == pattern
+            m.feature == pattern.id
                 && (m.parameter.contains("pitch") || m.parameter == "bolt_circle.diameter")
         };
         let wanted: Vec<_> = planned
@@ -595,7 +614,7 @@ fn cover_hex_levels_of(
             .then(|| {
                 wanted
                     .into_iter()
-                    .map(|m| states(pattern, &m.parameter))
+                    .map(|m| states(&pattern.id, &m.parameter))
                     .collect::<Option<Vec<_>>>()
             })
             .flatten()
@@ -622,7 +641,7 @@ fn cover_hex_levels_of(
                             .find(|p| p.members.iter().any(|m| m == id))
                     })?;
                     by.push(states(&pattern.id, &along)?);
-                    by.extend(spaced(&pattern.id)?);
+                    by.extend(spaced(pattern, axis)?);
                 }
                 _ if [lo[k], hi[k]]
                     .iter()
@@ -1701,7 +1720,7 @@ mod tests {
     ) -> Vec<f64> {
         let mut kept: Vec<Kept> = stated
             .iter()
-            .map(|w| (w.clone(), true, None, Vec::new()))
+            .map(|w| (w.clone(), true, Some("front"), Vec::new()))
             .collect();
         kept.extend(levels.iter().map(|&z| {
             let parameter = format!("step_height.length.z{z}");
@@ -1722,7 +1741,7 @@ mod tests {
                 },
                 ..planned(a).0[0].clone()
             };
-            (w, default, None, Vec::new())
+            (w, default, Some("front"), Vec::new())
         }));
         let mut omitted = Vec::new();
         cover_hex_levels_of(a, stated, &Default::default(), &mut kept, &mut omitted);
@@ -1761,6 +1780,53 @@ mod tests {
         let mut shared = a.clone();
         shared.level_supports[0].faces.push(7);
         assert_eq!(rungs_left(&shared, &all, 0., true, &[4., 8.]), [4.]);
+    }
+
+    /// A kept dependency with no view cannot be drawn, so the heights to the hexagon's sides must
+    /// stay (#661).
+    #[test]
+    fn rungs_stay_when_a_dependency_has_no_view() {
+        let a = hexagon("passage", [true, true]);
+        let all = planned(&a).0;
+        for drop in 0..all.len() {
+            let mut kept: Vec<Kept> = all
+                .iter()
+                .enumerate()
+                .map(|(i, w)| (w.clone(), true, (i != drop).then_some("front"), Vec::new()))
+                .collect();
+            kept.extend([4., 8.].map(|z| {
+                let parameter = format!("step_height.length.z{z}");
+                let w = Want {
+                    id: format!("d:step_level/{parameter}"),
+                    measurements: vec![Measurement {
+                        feature: "step_level".into(),
+                        parameter,
+                        value: z,
+                    }],
+                    shape: Shape::Linear {
+                        a: [32., 0., 0.],
+                        b: [32., 0., z],
+                        axis: 2,
+                        a_edge: false,
+                        b_edge: false,
+                        order: 1,
+                    },
+                    ..all[0].clone()
+                };
+                (w, true, Some("front"), Vec::new())
+            }));
+            let mut omitted = Vec::new();
+            cover_hex_levels_of(&a, &all, &Default::default(), &mut kept, &mut omitted);
+            let left: Vec<f64> = kept
+                .iter()
+                .filter(|(w, ..)| w.id.starts_with("d:step_level/"))
+                .map(|(w, ..)| match w.shape {
+                    Shape::Linear { b, .. } => b[2],
+                    _ => unreachable!(),
+                })
+                .collect();
+            assert_eq!(left, [4., 8.], "{}", all[drop].id);
+        }
     }
 
     /// Measured from the part's top (z = 10) the same two rungs go, and a real step 4 below the

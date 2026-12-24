@@ -1,4 +1,4 @@
-The six `hexagon-*.step.gz` are our own parts for #661, made with build123d and no customer
+The seven `hexagon-*.step.gz` are our own parts for #661, made with build123d and no customer
 geometry. Sizes in mm; every hexagon runs along y with two flats square to z, 6 across flats in
 the first two parts and the last two, 9 in the others.
 
@@ -9,6 +9,8 @@ the first two parts and the last two, 9 in the others.
 - **row**: an 80 × 24 × 17 block with four blind hexagons, 8 deep, at x = 15, 31, 47 and 63, z = 7.
 - **bolt circle**: an 80 × 20 × 80 block with six ⌀5 through holes on a ⌀50 circle about its
   middle, the first at 13°, each in a hexagon 6 deep.
+- **bolt circle level**: the same bolt circle starting at 0°, so two holes lie on its horizontal
+  centre line.
 - **grid**: an 80 × 20 × 50 block with six such holes, 3 × 2, 28 and 26 apart.
 
 ```python

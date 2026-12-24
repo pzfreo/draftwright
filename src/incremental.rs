@@ -57,26 +57,29 @@ pub(crate) struct RetiredDimension {
 }
 impl RetiredDimension {
     fn new(before: &Plan, dimension: &crate::dims::PlannedDimension) -> Self {
-        let keys = std::iter::once(dimension.id.clone()).chain(before.omitted.iter()
-            .filter(|o| matches!(&o.state, crate::items::State::Covered { by } if by == &dimension.id))
-            .map(|o| o.id.clone()));
+        let covered: Vec<_> = before
+            .omitted
+            .iter()
+            .filter(
+                |o| matches!(&o.state, crate::items::State::Covered { by } if by == &dimension.id),
+            )
+            .cloned()
+            .collect();
+        let mut keys = BTreeSet::from([dimension.id.clone()]);
+        for o in &covered {
+            keys.insert(o.id.clone());
+            keys.extend(o.dependencies().map(String::from));
+        }
         Self {
             dimension: dimension.clone(),
-            covered: before
-                .omitted
-                .iter()
-                .filter(|o| {
-                    matches!(&o.state,
-                crate::items::State::Covered { by } if by == &dimension.id)
-                })
-                .cloned()
-                .collect(),
+            covered,
             order: before
                 .dimensions
                 .iter()
                 .position(|d| d.id == dimension.id)
                 .unwrap_or(before.dimensions.len()),
             edits: keys
+                .into_iter()
                 .map(|id| {
                     let edit = before.spec.dimensions.get(&id).cloned().unwrap_or_default();
                     (id, edit)
@@ -491,15 +494,7 @@ fn same_omission(before: &Plan, spec: &Spec, o: &crate::dims::Omitted) -> bool {
     same_dimension(before, spec, &o.id)
         && !matches!(&o.state, crate::items::State::Covered { by }
             if item(by) && !same_dimension(before, spec, by))
-        && o.basis
-            .rsplit_once("; dependencies: ")
-            .is_none_or(|(_, ids)| {
-                ids.split("; ")
-                    .next()
-                    .unwrap_or_default()
-                    .split(", ")
-                    .all(|id| same_dimension(before, spec, id))
-            })
+        && o.dependencies().all(|id| same_dimension(before, spec, id))
 }
 fn intent() -> Option<Spec> {
     INTENT.with(|s| s.borrow().clone())

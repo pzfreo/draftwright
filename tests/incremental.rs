@@ -3377,3 +3377,43 @@ fn a_quick_edit_plans_again_what_an_omitted_item_covered() {
     }
     assert!(differ.is_empty(), "{differ:#?}");
 }
+
+/// Restoring an omitted owner while the same quick edit removes another dependency of the heights
+/// it covered must leave those heights drawn, as a full apply does (#661).
+#[test]
+fn restoring_a_hexagons_callout_while_omitting_its_centre_keeps_its_heights() {
+    let callout = "d:f:section_recess:f6/polygon_across_flats.length";
+    let x = "d:f:section_recess:f6/location_pocket.x";
+    let omit_callout = Op::set(
+        format!("dimensions/{}/omit", draftwright::items::key(callout)),
+        json!(true),
+    );
+    let restore_and_omit_x = [
+        Op::remove(format!("dimensions/{}", draftwright::items::key(callout))),
+        Op::set(
+            format!("dimensions/{}/omit", draftwright::items::key(x)),
+            json!(true),
+        ),
+    ];
+    let mut quick = open("hexagon_thru");
+    quick.apply_incremental(&[omit_callout], true).unwrap();
+    quick.apply_incremental(&restore_and_omit_x, true).unwrap();
+    let mut full = open("hexagon_thru");
+    full.apply(&[restore_and_omit_x[1].clone()], true).unwrap();
+    let drawn = |p: &model::Plan| -> std::collections::BTreeSet<String> {
+        p.dimensions
+            .iter()
+            .filter(|d| d.placed.is_some())
+            .map(|d| d.id.clone())
+            .collect()
+    };
+    let quick_drawn = drawn(quick.plan());
+    let full_drawn = drawn(full.plan());
+    for id in [
+        "d:step_level/step_height.length.f8",
+        "d:step_level/step_height.length.f11",
+    ] {
+        assert!(quick_drawn.contains(id), "{id} missing from quick edit");
+    }
+    assert_eq!(quick_drawn, full_drawn);
+}

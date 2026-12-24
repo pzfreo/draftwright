@@ -853,6 +853,9 @@ pub(super) fn authored_parity(
         let State::Covered { by } = &u.state else {
             continue;
         };
+        if !u.dependencies().all(|id| kept.iter().any(|k| k.0.id == id)) {
+            continue;
+        }
         let Some(owner) = kept.iter_mut().find(|k| &k.0.id == by) else {
             continue;
         };
