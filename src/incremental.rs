@@ -481,10 +481,16 @@ fn same_dimension(before: &Plan, spec: &Spec, id: &str) -> bool {
             .filter(|o| matches!(&o.state, crate::items::State::Covered { by } if by == id))
             .all(|o| same(&o.id))
 }
-/// Whether an omitted item stands as it did: neither it nor anything its basis says it depends
-/// on was edited. A covered item names one owner, but may rest on several.
+/// Whether an omitted item stands as it did: neither it, nor the item it names as its owner, nor
+/// anything its basis says it depends on was edited. A covered item names one owner, but may rest
+/// on several; an owner planned again may no longer state it.
 fn same_omission(before: &Plan, spec: &Spec, o: &crate::dims::Omitted) -> bool {
+    let item = |id: &str| {
+        before.dimensions.iter().any(|d| d.id == id) || before.omitted.iter().any(|d| d.id == id)
+    };
     same_dimension(before, spec, &o.id)
+        && !matches!(&o.state, crate::items::State::Covered { by }
+            if item(by) && !same_dimension(before, spec, by))
         && o.basis
             .rsplit_once("; dependencies: ")
             .is_none_or(|(_, ids)| {
@@ -556,6 +562,27 @@ pub(crate) fn excluded(spec: &Spec) -> std::collections::BTreeSet<String> {
                 .filter(|o| same_omission(&before, spec, o) || restored.contains(&o.id))
                 .map(|o| o.id.clone()),
         )
+        .collect()
+}
+
+/// Of the items [`excluded`] keeps as they were, those the Spec leaves off the drawing.
+pub(crate) fn unshown() -> std::collections::BTreeSet<String> {
+    if !active() {
+        return Default::default();
+    }
+    let Some(before) = crate::planning::pin_reference_shared() else {
+        return Default::default();
+    };
+    before
+        .omitted
+        .iter()
+        .filter(|o| {
+            matches!(
+                o.state,
+                crate::items::State::OmittedByUser | crate::items::State::NotAuthored
+            )
+        })
+        .map(|o| o.id.clone())
         .collect()
 }
 

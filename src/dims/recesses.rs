@@ -535,7 +535,8 @@ pub(super) fn level_faces(a: &crate::model::Analysis, z: f64) -> Vec<usize> {
 /// flats and its centre: a reader measures neither side (#661). Only while the size and both
 /// coordinates of the centre are kept, the hexagon's own or those of the hole on its axis;
 /// leaving any out brings the rungs back, as does a Spec entry for the rung itself. An item a
-/// hole table took (*excluded*) is on the drawing too.
+/// hole table took (*excluded*) is on the drawing too, as is one a quick edit keeps as it was,
+/// unless the Spec leaves it out.
 pub(super) fn cover_hex_levels(
     analysis: &crate::model::Analysis,
     spec: &crate::model::Spec,
@@ -547,7 +548,9 @@ pub(super) fn cover_hex_levels(
         return;
     }
     let (planned, ..) = super::pmi_policy::wants(analysis, spec);
-    cover_hex_levels_of(analysis, &planned, excluded, kept, omitted);
+    let unshown = crate::incremental::unshown();
+    let shown = excluded.difference(&unshown).cloned().collect();
+    cover_hex_levels_of(analysis, &planned, &shown, kept, omitted);
 }
 
 /// [`cover_hex_levels`] against everything the part's plan would state, *planned*.

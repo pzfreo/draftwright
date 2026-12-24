@@ -4072,6 +4072,8 @@ mod tests {
         let Some(a) = corpus("mfcadpp_holdout/275.step") else {
             return;
         };
+        let real = model::plan_recovered(&a, &Spec::default()).unwrap();
+        assert_eq!((&*real.sheet.size, &*real.sheet.scale), ("A3", "1:1"));
         let a = super::without_hexagons(a);
         let mut before = model::plan_recovered(&a, &Spec::default()).unwrap();
         assert_eq!(

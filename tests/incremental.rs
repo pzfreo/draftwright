@@ -34,6 +34,8 @@ fn source(name: &str) -> Vec<u8> {
         "bolt" => "tests/fixtures/pmi/step/bolt_thread_knurl.step.gz",
         "string_post" => "tests/fixtures/pmi/step/string_post_tapped.step.gz",
         "hexagon_row" => "tests/fixtures/parts/hexagon-row.step.gz",
+        "hexagon_thru" => "tests/fixtures/parts/hexagon-thru.step.gz",
+        "hexagon_tee" => "tests/fixtures/parts/hexagon-tee.step.gz",
         _ => panic!("unknown fixture"),
     };
     let mut bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
@@ -3283,4 +3285,95 @@ fn heights_to_a_hexagons_sides_return_when_a_quick_edit_removes_its_centre() {
     );
     s.apply_incremental(&[omit], true).unwrap();
     assert_eq!(rungs(s.plan()), 0);
+}
+
+/// The dimensions drawn after a quick edit of a part opened with *spec*, and after a full apply
+/// of the same edit. They must be the same (#661); only where they are drawn may differ.
+fn quick_and_full(name: &str, spec: Spec, ops: &[Op]) -> [std::collections::BTreeSet<String>; 2] {
+    let drawn = |p: &model::Plan| -> std::collections::BTreeSet<String> {
+        p.dimensions
+            .iter()
+            .filter(|d| d.placed.is_some())
+            .map(|d| d.id.clone())
+            .collect()
+    };
+    let mut quick = open_spec(name, spec.clone());
+    quick.apply_incremental(ops, true).unwrap();
+    let mut full = open_spec(name, spec);
+    full.apply(ops, true).unwrap();
+    [drawn(quick.plan()), drawn(full.plan())]
+}
+
+/// A hexagon's centre the Spec leaves out is not on the drawing, though a quick edit keeps its
+/// record: a height the edit plans again does not count it, so the height stays drawn (#661).
+#[test]
+fn a_quick_edit_counts_only_a_hexagons_centre_the_drawing_shows() {
+    let rung = "d:step_level/step_height.length.f8";
+    let mut spec = Spec {
+        units: draftwright::units::Units::Mm,
+        ..Default::default()
+    };
+    spec.dimensions.insert(
+        "d:f:section_recess:f6/location_pocket.x".into(),
+        serde_json::from_value(json!({"omit": true})).unwrap(),
+    );
+    spec.dimensions.insert(
+        rung.into(),
+        serde_json::from_value(json!({"tolerance": "±0.1"})).unwrap(),
+    );
+    let start = open_spec("hexagon_thru", spec.clone());
+    for id in [rung, "d:step_level/step_height.length.f11"] {
+        assert!(
+            start
+                .plan()
+                .dimensions
+                .iter()
+                .any(|d| d.id == id && d.placed.is_some()),
+            "{id}"
+        );
+    }
+    let remove = Op::remove(format!("dimensions/{}", draftwright::items::key(rung)));
+    let [quick, full] = quick_and_full("hexagon_thru", spec, &[remove]);
+    assert_eq!(quick, full);
+}
+
+/// An item covered by one a quick edit omits is planned again, as a full apply plans it: the
+/// other hexagons' centres in a row, a through step's legs (#661).
+#[test]
+fn a_quick_edit_plans_again_what_an_omitted_item_covered() {
+    let spec = || Spec {
+        units: draftwright::units::Units::Mm,
+        ..Default::default()
+    };
+    let mut differ = Vec::new();
+    for (name, id) in [
+        ("hexagon_row", "d:f:section_recess:f6/location_pocket.z"),
+        (
+            "hexagon_tee",
+            "d:f:through_step:f4/through_step_leg.length.z",
+        ),
+        ("hexagon_tee", "d:f:plate:f5/thickness.length"),
+    ] {
+        let start = open_spec(name, spec());
+        assert!(
+            start.plan().omitted.iter().any(|o| matches!(
+                &o.state,
+                draftwright::items::State::Covered { by } if by == id
+            )),
+            "{name}: {id} covers nothing"
+        );
+        let omit = Op::set(
+            format!("dimensions/{}/omit", draftwright::items::key(id)),
+            json!(true),
+        );
+        let [quick, full] = quick_and_full(name, spec(), &[omit]);
+        if quick != full {
+            differ.push(format!(
+                "{name}, omit {id}: quick only {:?}, full only {:?}",
+                quick.difference(&full).collect::<Vec<_>>(),
+                full.difference(&quick).collect::<Vec<_>>()
+            ));
+        }
+    }
+    assert!(differ.is_empty(), "{differ:#?}");
 }
