@@ -300,8 +300,8 @@ positions. Explicitly toleranced band lengths remain independent controlling req
 their tolerances are never silently transferred to a cumulative position.
 
 The default drawing title prefers a meaningful STEP product name for a single part or
-selected assembly member. Empty names and generic CAD names such as `Part1`, `Body`
-and `Solid` fall back to the file stem. Underscores and hyphens become spaces and
+selected assembly member. Empty names, generic CAD names such as `Part1`, `Body` and
+`Solid`, and Open CASCADE's own default name fall back to the file stem. Underscores and hyphens become spaces and
 the title is printed in upper case. An explicit `sheet/title/title` always wins.
 `product_name` retains the STEP name; a selected assembly member also retains `source_stem`
 so generic member names still fall back to the source file. Older analyses without those

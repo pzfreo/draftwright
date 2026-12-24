@@ -61,7 +61,15 @@ pub(crate) fn default_title(analysis: &crate::model::Analysis) -> String {
             .collect();
         !compact.is_empty()
             && ![
-                "part", "body", "solid", "compound", "shape", "object", "model", "unnamed",
+                "part",
+                "body",
+                "solid",
+                "compound",
+                "shape",
+                "object",
+                "model",
+                "unnamed",
+                "opencascadesteptranslator",
             ]
             .iter()
             .any(|prefix| {
