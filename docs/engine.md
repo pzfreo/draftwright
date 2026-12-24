@@ -50,7 +50,7 @@ with conversion instructions using 0.7.6.
 
 On the command line, `analyse`, `plan`, `render` and `review` take the part's features from
 Rust quiddity's recognition, run on the part (`src/bridge/native.rs`); the Analysis names it
-(`recognition.recogniser`, `quiddity-rust <version> (quiddity-rust/recognition/6)`).
+(`recognition.recogniser`, `quiddity-rust <version> (quiddity-rust/recognition/7)`).
 `--features` passes Python quiddity's recognition JSON instead, written once with
 `tools/recognise.py`; `--no-features` draws with none (no feature dimensions, sections or
 lint); `--analysis` reuses an Analysis that `analyse` printed for the same file:
@@ -115,7 +115,7 @@ yet been tried in a real client.
 ## What it does
 
 - **Recognition.** Features come from Rust quiddity's recognition document
-  (`quiddity-rust/recognition/6`), read fail-closed: an unknown schema, family or record type is
+  (`quiddity-rust/recognition/7`), read fail-closed: an unknown schema, family or record type is
   refused with the reason, never guessed. The families read are listed in
   `src/bridge/native.rs` (`READ`). Families the document has but the reader does not take are
   named in the Analysis (`unrecognised`) and reported by the plan (`features_not_recognised`).

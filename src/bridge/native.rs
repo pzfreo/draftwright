@@ -1,4 +1,4 @@
-//! Native recognition/6 reader. Unified section recesses and their patterns use the same
+//! Native recognition/7 and /6 reader. Unified section recesses and their patterns use the same
 //! parameters, constituent faces, feature IDs and grammar as the Python bridge. Source
 //! recess families are represented by this projection; source refusals remain lint evidence.
 //! Step levels and risers are retained as evidence, as on the bridge path.
@@ -64,12 +64,13 @@ use serde_json::{Map, Value};
 
 use super::{Feature, Geometry, HolePattern, QHolePattern, hole_key};
 
-/// The one document schema this reader knows.
-pub const SCHEMA_VERSION: &str = "quiddity-rust/recognition/6";
-/// The schemas read. Earlier ones list frame-relative fields in a record's `local`, which
+/// The schema quiddity writes.
+pub const SCHEMA_VERSION: &str = "quiddity-rust/recognition/7";
+/// The schemas read. recognition/7 differs from /6 only in writing each freeform continuity
+/// group once (quiddity #736), which this reader does not use. Earlier ones list frame-relative fields in a record's `local`, which
 /// recognition/6 replaced with file-coordinate measuring axes ([`in_file_axes`]); quiddity's
 /// record no longer carries `local`, so an earlier document's would be lost unread.
-pub const SCHEMA_VERSIONS: &[&str] = &[SCHEMA_VERSION];
+pub const SCHEMA_VERSIONS: &[&str] = &[SCHEMA_VERSION, "quiddity-rust/recognition/6"];
 
 /// The identity frame: the document's coordinates are the part's.
 pub const IDENTITY: [[f64; 3]; 4] = [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
