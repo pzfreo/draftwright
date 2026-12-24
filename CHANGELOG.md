@@ -6,6 +6,15 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- A drawing's title is the file's name where the STEP file gives only Open CASCADE's default product
+  name, `Open CASCADE STEP translator 7.4 …` (#662).
+
+- A step too short to read at any scale no longer makes the whole drawing smaller. Where no sheet and
+  scale is fully legible, the drawing keeps the smallest sheet at a legible scale and reports the
+  short steps.
+
+- Reads quiddity's recognition/7 documents as well as recognition/6.
+
 ## 0.7.0-rc.1 (2026-12-17)
 
 A release candidate for 0.7.0, for trying out. 0.6.1 is still the current release.

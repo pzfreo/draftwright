@@ -4542,6 +4542,9 @@ fn recover_candidates(
     // An unreadable estimate is not a layout worth preserving. Keep a readable,
     // physically fitting alternative even when source PMI prevents a clean sheet.
     let mut readable_incomplete: Option<((usize, usize, usize, usize), Plan)> = None;
+    // A step too short to read at any candidate scale must not decide the scale: shrinking
+    // the sheet past the floor makes it, and everything else, harder to read.
+    let mut short_steps_only: Option<((usize, usize), Plan)> = None;
     let mut smallest = None;
     let mut smallest_angle_losses = 0;
     let mut found_all_angles = false;
@@ -4994,6 +4997,24 @@ fn recover_candidates(
                         readable_incomplete = Some((rank, p.clone()));
                     }
                 }
+                if first.sheet.scale_factor + 1e-9 < min_legible_scale
+                    && actual_fit
+                    && i < LARGE_SHEET
+                    && unreadable_steps > 0
+                    && f.hard == unreadable_steps
+                    && f.dropped <= findings(&first).dropped
+                    && carried(&first).is_subset(&carried(&p))
+                    && undrawn_gdt(&p) <= undrawn_gdt(&first)
+                    && over == 0
+                    && corridor_extra == 0
+                    && existing_extra == 0
+                    && !quality_veto
+                {
+                    let rank = (i, ink_findings(&p));
+                    if short_steps_only.as_ref().is_none_or(|(old, _)| rank < *old) {
+                        short_steps_only = Some((rank, p.clone()));
+                    }
+                }
                 // Valid and complete: no hard finding, nothing dropped or undrawn, and no more
                 // annotations over another view than the seed (the port's own gate).
                 if !complete_candidate(f, over)
@@ -5120,6 +5141,13 @@ fn recover_candidates(
             });
             readable.status = crate::completeness::status(&readable.problems);
             return Ok(readable);
+        }
+        if let Some((_, mut short)) = short_steps_only {
+            short.spec = spec.clone();
+            short.sheet.default = true;
+            short.sheet.basis +=
+                "; steps too short to read at any candidate scale do not lower the scale";
+            first = short;
         }
         // No valid complete pair: keep the initial drawing and its findings, on its own paper.
         // Only a seed below the absolute floor (1:10, the smallest scale the automatic choice
