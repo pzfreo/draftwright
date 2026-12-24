@@ -550,12 +550,13 @@ pub(super) fn cover_hex_levels(
     let (planned, ..) = super::pmi_policy::wants(analysis, spec);
     let unshown = crate::incremental::unshown();
     let shown = excluded.difference(&unshown).cloned().collect();
-    cover_hex_levels_of(analysis, &planned, &shown, kept, omitted);
+    cover_hex_levels_of(analysis, spec, &planned, &shown, kept, omitted);
 }
 
 /// [`cover_hex_levels`] against everything the part's plan would state, *planned*.
 fn cover_hex_levels_of(
     analysis: &crate::model::Analysis,
+    spec: &crate::model::Spec,
     planned: &[Want],
     excluded: &std::collections::BTreeSet<String>,
     kept: &mut Vec<Kept>,
@@ -654,6 +655,11 @@ fn cover_hex_levels_of(
         }
         Some(by)
     };
+    let explicit = |w: &Want, default: bool| {
+        !default
+            && !(spec.dimension_source == crate::model::DimensionSource::Authored
+                && spec.dimensions.get(&w.id) == Some(&crate::model::DimensionSpec::default()))
+    };
     let mut gone = std::collections::BTreeMap::new();
     for (i, (w, default, ..)) in kept.iter().enumerate() {
         let [m] = &w.measurements[..] else { continue };
@@ -661,7 +667,9 @@ fn cover_hex_levels_of(
         let Shape::Linear { b, axis: 2, .. } = &w.shape else {
             continue;
         };
-        if !default || m.feature != "step_level" || !m.parameter.starts_with("step_height.length.")
+        if explicit(w, *default)
+            || m.feature != "step_level"
+            || !m.parameter.starts_with("step_height.length.")
         {
             continue;
         }
@@ -1744,7 +1752,14 @@ mod tests {
             (w, default, Some("front"), Vec::new())
         }));
         let mut omitted = Vec::new();
-        cover_hex_levels_of(a, stated, &Default::default(), &mut kept, &mut omitted);
+        cover_hex_levels_of(
+            a,
+            &crate::model::Spec::default(),
+            stated,
+            &Default::default(),
+            &mut kept,
+            &mut omitted,
+        );
         kept.iter()
             .filter(|(w, ..)| w.id.starts_with("d:step_level/"))
             .map(|(w, ..)| match w.shape {
@@ -1816,7 +1831,14 @@ mod tests {
                 (w, true, Some("front"), Vec::new())
             }));
             let mut omitted = Vec::new();
-            cover_hex_levels_of(&a, &all, &Default::default(), &mut kept, &mut omitted);
+            cover_hex_levels_of(
+                &a,
+                &crate::model::Spec::default(),
+                &all,
+                &Default::default(),
+                &mut kept,
+                &mut omitted,
+            );
             let left: Vec<f64> = kept
                 .iter()
                 .filter(|(w, ..)| w.id.starts_with("d:step_level/"))

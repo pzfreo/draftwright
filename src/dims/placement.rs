@@ -1060,7 +1060,13 @@ pub(super) fn lanes<'a>(
             lane[*i] = n;
         }
     }
-    share_lanes(owner, &mut sides, &mut lane);
+    share_lanes(owner, &mut sides, &mut lane, |i, s| {
+        items[i].1 == items[s].1
+            && matches!(
+                items[s].0.shape,
+                Shape::Linear { .. } | Shape::Aligned { .. }
+            )
+    });
     (sides, lane)
 }
 
@@ -1135,15 +1141,19 @@ fn chain_lanes(frame: &Frame, items: &[&Want]) -> Vec<usize> {
     lanes
 }
 
-/// Gives each item merged away its survivor's lane number and a parallel strip.
-/// Equal walls on different projected axes keep their own strip orientation.
+/// Gives each item merged away its survivor's lane number and a parallel strip, when the
+/// survivor holds a linear lane in the same view. Equal walls on different projected axes keep
+/// their own strip orientation; a callout or an owner in another view holds no lane here.
 pub(super) fn share_lanes(
     owner: &[Option<usize>],
     sides: &mut [Option<Side>],
     lanes: &mut [usize],
+    same_lane: impl Fn(usize, usize) -> bool,
 ) {
     for (i, s) in owner.iter().enumerate() {
-        if let Some(s) = *s {
+        if let Some(s) = *s
+            && same_lane(i, s)
+        {
             if let (Some(a), Some(b)) = (sides[i], sides[s])
                 && matches!(a, Side::Above | Side::Below) == matches!(b, Side::Above | Side::Below)
             {
@@ -1533,7 +1543,10 @@ pub(super) fn fall_through(
         }
     }
 
-    share_lanes(owner, sides, lanes);
+    share_lanes(owner, sides, lanes, |i, s| {
+        views_of[i] == views_of[s]
+            && matches!(items[s].shape, Shape::Linear { .. } | Shape::Aligned { .. })
+    });
 }
 
 /// The stranded items' shared lanes ([`fall_through`]): each lane a strip holds (*held*) that

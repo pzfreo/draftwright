@@ -1941,7 +1941,10 @@ fn lint_finds_what_is_taken_off_a_captured_sheet() {
     // ADR1-8: the sheet also states the boss's 5.7 height beside the ⌀13 hole's `↧ 5.7` depth,
     // which runs between the same two planes (the boss stands on the hole's flat floor): one
     // interval stated twice (the port conveys the boss height by the hole callout).
+    // #661: m10127's captured Python sheet does not locate its hexagonal pocket's centre, so
+    // both centre coordinates are reported missing.
     let refused = "section_recess_recognition_refused";
+    let hex_missing = "hex_pocket_requirement_missing";
     let profile = "unrecognised_defining_geometry";
     let unjoined = "feature_not_located";
     let twice = "duplicate_measurement";
@@ -1951,7 +1954,13 @@ fn lint_finds_what_is_taken_off_a_captured_sheet() {
         .map(|i| i.code.clone())
         .filter(|c| c != unjoined)
         .collect();
-    assert_eq!(found, [refused, profile, twice]);
+    assert_eq!(found, [refused, hex_missing, hex_missing, profile, twice]);
+    let hex_params: Vec<&str> = issues
+        .iter()
+        .filter(|i| i.code == hex_missing)
+        .map(|i| i.requirements[0].parameter.as_str())
+        .collect();
+    assert_eq!(hex_params, ["location_pocket.x", "location_pocket.z"]);
     let dup = issues.iter().find(|i| i.code == twice).unwrap();
     assert_eq!(
         (dup.annotation.as_deref(), dup.related.as_slice()),
@@ -1965,7 +1974,11 @@ fn lint_finds_what_is_taken_off_a_captured_sheet() {
         lint::check(&analysis, marks)
             .into_iter()
             .filter(|i| {
-                i.code != refused && i.code != profile && i.code != unjoined && i.code != twice
+                i.code != refused
+                    && i.code != hex_missing
+                    && i.code != profile
+                    && i.code != unjoined
+                    && i.code != twice
             })
             .map(|i| format!("{} {}", i.code, i.requirements[0].parameter))
             .collect::<Vec<_>>()
@@ -2245,9 +2258,8 @@ fn blind_slots_on_the_ports_own_drawings_are_stated() {
             "m11512",
             "mfcadpp_regressions/11512.step",
             ["rectangular_blind_slot"].as_slice(),
-            vec![format!(
-                "recognised 6-edge prismatic through-opening (1 of 1) {tail}"
-            )],
+            // #661: its through hexagon is stated now, so its unsupported finding goes.
+            vec![],
         ),
     ];
     for (name, file, slots, python) in cases {

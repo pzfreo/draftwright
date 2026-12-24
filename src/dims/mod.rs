@@ -4193,7 +4193,10 @@ fn plan_inventory_ordered(
         .zip(&alone)
         .map(|(owner, alone)| if *alone { None } else { *owner })
         .collect();
-    placement::share_lanes(&shared_owner, &mut sides, &mut lane);
+    placement::share_lanes(&shared_owner, &mut sides, &mut lane, |i, s| {
+        chosen[i] == chosen[s]
+            && matches!(all[s].shape, Shape::Linear { .. } | Shape::Aligned { .. })
+    });
     let body_fixed: Vec<bool> = all
         .iter()
         .enumerate()
@@ -4434,7 +4437,10 @@ fn plan_inventory_ordered(
             &page,
             stage != 3,
         );
-        placement::share_lanes(&shared_owner, sides, lane);
+        placement::share_lanes(&shared_owner, sides, lane, |i, s| {
+            chosen[i] == chosen[s]
+                && matches!(all[s].shape, Shape::Linear { .. } | Shape::Aligned { .. })
+        });
     };
     if matches!(stage, 1 | 3) {
         restore(&mut placed, &mut sides, &mut lane);

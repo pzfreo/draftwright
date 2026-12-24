@@ -752,3 +752,40 @@ fn authored_parity_requires_all_dependencies_of_a_covered_hex_height() {
         );
     }
 }
+
+/// Authoring exactly the drawn dimensions of a row of hexagons that share one height must
+/// give the same omitted items and states as the automatic plan: a dependency covered by a
+/// kept item counts (#661).
+#[test]
+fn authored_parity_counts_dependencies_covered_by_kept_items() {
+    let (auto, rungs, _) = hexagon_part("hexagon-row.step.gz", serde_json::json!({}));
+    assert!(rungs.is_empty(), "{rungs:?}");
+    assert!(auto.omitted.iter().any(|o| {
+        o.id.ends_with("/location_pocket.z")
+            && matches!(o.state, draftwright::items::State::Covered { .. })
+    }));
+    assert!(auto.omitted.iter().any(|o| {
+        o.id.starts_with("d:step_level/step_height")
+            && matches!(o.state, draftwright::items::State::Covered { .. })
+    }));
+    let dims: serde_json::Map<String, serde_json::Value> = auto
+        .dimensions
+        .iter()
+        .map(|d| (d.id.clone(), serde_json::json!({})))
+        .collect();
+    let (authored, rungs, _) = hexagon_part(
+        "hexagon-row.step.gz",
+        serde_json::json!({
+            "dimension_source": "authored",
+            "dimensions": dims
+        }),
+    );
+    assert!(rungs.is_empty(), "{rungs:?}");
+    fn omitted(p: &Plan) -> std::collections::BTreeMap<&str, &draftwright::items::State> {
+        p.omitted
+            .iter()
+            .map(|o| (o.id.as_str(), &o.state))
+            .collect()
+    }
+    assert_eq!(omitted(&authored), omitted(&auto));
+}
