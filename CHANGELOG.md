@@ -23,6 +23,8 @@ All notable changes to draftwright are recorded here, in the style of
 - A feature control frame on a half round hangs on its radius callout, as one on a bore hangs on its
   diameter's; where nothing else fits, the two move together and share one leader.
 
+- Allowing more sheets no longer moves a drawing that already fits on one.
+
 - Reads quiddity's recognition/7 documents as well as recognition/6.
 
 ## 0.7.0-rc.1 (2026-12-17)

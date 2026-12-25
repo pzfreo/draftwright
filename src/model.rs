@@ -5834,9 +5834,11 @@ fn plan_automatic_uncached(analysis: &Analysis, spec: &Spec) -> Result<Plan, Inv
             let mut single = spec.clone();
             single.sheets = None;
             let mut plan = plan_automatic(analysis, &single)?;
+            // It is a finished drawing, so its ink decides: its views' reservations may still
+            // overlap where nothing is drawn (sm-hanger's plan and isometric).
             if findings(&plan).clean()
                 && undrawn_gdt(&plan) == 0
-                && drawn_items_fit(analysis, &plan)
+                && finished_items_fit(analysis, &plan)
             {
                 plan.spec = spec.clone();
                 return Ok(plan);
