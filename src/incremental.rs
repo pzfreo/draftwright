@@ -60,9 +60,10 @@ impl RetiredDimension {
         let covered: Vec<_> = before
             .omitted
             .iter()
-            .filter(
-                |o| matches!(&o.state, crate::items::State::Covered { by } if by == &dimension.id),
-            )
+            .filter(|o| {
+                matches!(&o.state, crate::items::State::Covered { by }
+                    if by == &dimension.id || o.dependencies().any(|id| id == dimension.id))
+            })
             .cloned()
             .collect();
         let mut keys = BTreeSet::from([dimension.id.clone()]);
@@ -560,7 +561,8 @@ pub(crate) fn excluded(spec: &Spec) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-/// Of the items [`excluded`] keeps as they were, those the Spec leaves off the drawing.
+/// Of the items [`excluded`] keeps as they were, those not on the drawing: left off by the Spec,
+/// or not drawable.
 pub(crate) fn unshown() -> std::collections::BTreeSet<String> {
     if !active() {
         return Default::default();
@@ -578,6 +580,13 @@ pub(crate) fn unshown() -> std::collections::BTreeSet<String> {
             )
         })
         .map(|o| o.id.clone())
+        .chain(
+            before
+                .dimensions
+                .iter()
+                .filter(|d| matches!(d.state, crate::items::State::NotDrawable { .. }))
+                .map(|d| d.id.clone()),
+        )
         .collect()
 }
 

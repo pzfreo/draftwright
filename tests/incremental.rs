@@ -3417,3 +3417,68 @@ fn restoring_a_hexagons_callout_while_omitting_its_centre_keeps_its_heights() {
     }
     assert_eq!(quick_drawn, full_drawn);
 }
+
+/// A callout or centre no view can carry is not on the drawing: with the hexagon's own view left
+/// out, taking the omissions of the heights to its sides back by quick edit draws them (#661).
+#[test]
+fn an_undrawable_centre_covers_no_height_in_a_quick_edit() {
+    let rungs = ["f8", "f11"].map(|f| format!("d:step_level/step_height.length.{f}"));
+    let spec: Spec = serde_json::from_value(json!({
+        "units": "mm",
+        "views": {"front": {"omit": true}},
+        "dimensions": {rungs[0].clone(): {"omit": true}, rungs[1].clone(): {"omit": true}}
+    }))
+    .unwrap();
+    let restore = rungs
+        .clone()
+        .map(|id| Op::remove(format!("dimensions/{}", draftwright::items::key(&id))));
+    let mut quick = open_spec("hexagon_thru", spec.clone());
+    let callout = "d:f:section_recess:f6/polygon_across_flats.length";
+    let state = &quick
+        .plan()
+        .dimensions
+        .iter()
+        .find(|d| d.id == callout)
+        .unwrap()
+        .state;
+    assert!(matches!(
+        state,
+        draftwright::items::State::NotDrawable { .. }
+    ));
+    quick.apply_incremental(&restore, true).unwrap();
+    let mut full = open_spec("hexagon_thru", spec);
+    full.apply(&restore, true).unwrap();
+    let covered = |p: &model::Plan| p.omitted.iter().filter(|o| rungs.contains(&o.id)).count();
+    assert_eq!((covered(full.plan()), covered(quick.plan())), (0, 0));
+}
+
+/// Taking a hexagon's centre away by quick edit draws the heights to its sides; putting it back
+/// hides them again, as a full apply does (#661).
+#[test]
+fn restoring_a_hexagons_centre_hides_the_heights_to_its_sides_again() {
+    for part in [
+        "location_pocket.x",
+        "location_pocket.z",
+        "polygon_across_flats.length",
+    ] {
+        let path = format!(
+            "dimensions/{}",
+            draftwright::items::key(&format!("d:f:section_recess:f6/{part}"))
+        );
+        let mut s = open("hexagon_thru");
+        let before = value(&s.plan().dimensions);
+        let rungs = |s: &Session| {
+            s.plan()
+                .dimensions
+                .iter()
+                .filter(|d| d.id.starts_with("d:step_level/step_height"))
+                .count()
+        };
+        s.apply_incremental(&[Op::set(format!("{path}/omit"), json!(true))], true)
+            .unwrap();
+        assert_eq!(rungs(&s), 2, "{part}");
+        s.apply_incremental(&[Op::remove(&path)], true).unwrap();
+        assert_eq!(rungs(&s), 0, "{part}");
+        assert_eq!(value(&s.plan().dimensions), before, "{part}");
+    }
+}
