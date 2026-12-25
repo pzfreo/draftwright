@@ -666,12 +666,7 @@ fn check_faces(part: &Part, faces: &[FaceCheck]) -> Result<(), String> {
             ));
         }
         let tol = if both && kind != "sphere" { 1e-3 } else { 1e-2 };
-        let Some([area, _]) = part.face_mass(i) else {
-            // quiddity 0.7.4 withholds the area of a flat face whose holes overlap: such a face is
-            // matched by its type alone, rather than the whole file refused for it.
-            if part.face_has_hole_overlap(i) {
-                continue;
-            }
+        let Some(area) = crate::quiddity_interim::face_area(part, i) else {
             return Err(format!(
                 "face {i}'s area cannot be measured here, so it cannot be matched to the recognition JSON"
             ));
@@ -1106,8 +1101,8 @@ pub(crate) fn turned_body(analysis: &crate::model::Analysis) -> Option<(usize, [
 mod tests {
     use super::{FaceCheck, QHolePattern, check_faces, evenly_on_circle, kind, square_on_axes};
 
-    /// quiddity 0.7.4 gives no area for a flat face whose holes overlap (14052's face 1, 147.6 mm²
-    /// before): recognition JSON that states one is still read, and its other faces still checked.
+    /// quiddity 0.7.4 gives no public area for a flat face whose holes overlap (14052's face 1,
+    /// 147.6 mm² before): recognition JSON that states it is still read, and still checked there.
     #[test]
     fn a_face_whose_area_is_withheld_does_not_refuse_the_recognition_json() {
         let Some(root) = std::env::var_os("DRAFTWRIGHT_CORPUS") else {
@@ -1116,30 +1111,21 @@ mod tests {
         };
         let file = std::path::Path::new(&root).join("inventory_refusal/14052.step.gz");
         let (part, _) = crate::model::analyse_native(&file).unwrap();
-        assert!(part.face_mass(1).is_none() && part.face_has_hole_overlap(1));
-        let faces = || -> Vec<FaceCheck> {
+        assert!(part.face_mass(1).is_none());
+        let faces = |face: usize, off: f64| -> Vec<FaceCheck> {
             (0..part.faces.len())
                 .map(|i| FaceCheck {
                     surface: format!("{:?}", part.faces[i].surface.kind()).to_lowercase(),
-                    area: part.face_mass(i).map_or(147.6, |m| m[0]),
+                    area: part.face_mass(i).map_or(147.6, |m| m[0])
+                        + if i == face { off } else { 0. },
                 })
                 .collect()
         };
-        assert_eq!(check_faces(&part, &faces()), Ok(()));
-        let mut other = faces();
-        other[0].area += 1.0;
-        assert!(
-            check_faces(&part, &other)
-                .unwrap_err()
-                .contains("face 0 has area")
-        );
-        let mut other = faces();
-        other[1].surface = "cylinder".into();
-        assert!(
-            check_faces(&part, &other)
-                .unwrap_err()
-                .contains("face 1 is a plane here")
-        );
+        assert_eq!(check_faces(&part, &faces(0, 0.0)), Ok(()));
+        for face in [0, 1] {
+            let e = check_faces(&part, &faces(face, 1.0)).unwrap_err();
+            assert!(e.contains(&format!("face {face} has area")), "{e}");
+        }
     }
 
     /// Every family in draftwright's family table (`family_table.py`), with `-` as `_`.

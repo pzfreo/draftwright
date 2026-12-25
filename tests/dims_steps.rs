@@ -570,6 +570,31 @@ fn m10127_through_step_and_ladder_match_draftwrights_sheet() {
     uncropped(&plan);
 }
 
+/// A step keeps its height and positions where its level or its riser has overlapping holes, whose
+/// face quiddity 0.7.4 gives no public area for (`tests/fixtures/parts/overlapping-holes.md`).
+#[test]
+fn a_step_keeps_its_dimensions_where_a_face_has_overlapping_holes() {
+    for (file, expected) in [
+        ("level", &["100", "12", "50"][..]),
+        ("riser", &["12", "50"]),
+    ] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/parts")
+            .join(format!("overlapping-holes-{file}.step.gz"));
+        let (part, a) = model::analyse_native(&path).unwrap();
+        assert!((0..part.faces.len()).any(|i| part.face_mass(i).is_none()));
+        let plan = model::plan_recovered(&a, &Spec::default()).unwrap();
+        let mut labels: Vec<_> = plan
+            .dimensions
+            .iter()
+            .filter(|d| d.id.contains("/step_height") || d.id.contains("/step_position"))
+            .map(|d| d.label.as_str())
+            .collect();
+        labels.sort_unstable();
+        assert_eq!(labels, expected, "{file}");
+    }
+}
+
 /// nist_ftc_06: the shoulders between its levels, from Rust quiddity's risers in the part's frame,
 /// are draftwright's (136.5 and 168.3 along x in the plan, 47.0 along y in the side); every
 /// height draftwright prints is planned (it withholds three as too close to dimension at 1:5: see

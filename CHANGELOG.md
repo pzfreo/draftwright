@@ -28,8 +28,8 @@ All notable changes to draftwright are recorded here, in the style of
 - A half round cut into the part whose centre no dimension places is reported (`feature_not_located`)
   (#667).
 
-- Recognition JSON (`--features`) is still read where a flat face's holes overlap and quiddity gives
-  no area for that face.
+- Where a flat face's holes overlap, quiddity gives no area for that face any more. Step heights and
+  positions there stay drawn, and recognition JSON (`--features`) for such a part is still read.
 
 - Reads quiddity's recognition/7 documents as well as recognition/6.
 
