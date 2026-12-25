@@ -5770,6 +5770,24 @@ pub(crate) fn local_placement_fix(
     local_placement_candidate(analysis, plan, problem, options, trials, false).map(|(fix, _)| fix)
 }
 
+/// Whether moving a callout from `old` to `new` changes the sides of the view its label stands
+/// clear of (at a corner that is two), or takes it to another view. `outline` is the drawn box of
+/// the view `new` is on.
+fn leaves_band(old: &PlannedDimension, new: &PlannedDimension, outline: [f64; 4]) -> bool {
+    let sides = |d: &PlannedDimension| {
+        d.placed.as_ref().map(|p| {
+            let b = p.label_box;
+            [
+                b[2] <= outline[0],
+                b[3] <= outline[1],
+                b[0] >= outline[2],
+                b[1] >= outline[3],
+            ]
+        })
+    };
+    old.kind == "callout" && (old.view != new.view || sides(old) != sides(new))
+}
+
 fn local_placement_candidate(
     analysis: &Analysis,
     plan: &crate::model::Plan,
@@ -5965,7 +5983,12 @@ fn local_placement_candidate(
                             .any(|old| same(p, old) && p.id == old.id)
                     })
                     .collect();
-                if added.is_empty() {
+                // A callout holds room open on the sides of its view it stands on. Once those
+                // change, the views and the other dimensions move, so a trial on settled ink can't
+                // promise the outcome: such a fix re-lays the sheet, and a later local one is
+                // preferred.
+                let relays = leaves_band(d, &all[index], frame.outline());
+                if added.is_empty() && !relays {
                     return Some((crate::fixes::Fix::new(description, ops), all[index].clone()));
                 }
                 traded = true;
@@ -5985,20 +6008,29 @@ fn local_placement_candidate(
                 // The trial counts settled ink, not the sheet replanned around the edit, and was
                 // seen to miscount by one (10 cleared, 9 added, 57 findings before and after).
                 // A lead of one is inside that error, so the trade must win by at least two.
-                if crate::fixes::keeps_layout(plan, &ops) && added.len() + 2 > removed {
+                if !added.is_empty()
+                    && crate::fixes::keeps_layout(plan, &ops)
+                    && added.len() + 2 > removed
+                {
                     return None;
                 }
                 if fallback.is_none() {
-                    description.push_str(crate::fixes::TRADE_OFF);
-                    description.push_str(
-                        &added
-                            .iter()
-                            .map(|p| format!("{} [{}]", p.message, p.code))
-                            .collect::<Vec<_>>()
-                            .join(" "),
-                    );
-                    description.push('.');
-                    fallback = Some((crate::fixes::Fix::new(description, ops), all[index].clone()));
+                    if !added.is_empty() {
+                        description.push_str(crate::fixes::TRADE_OFF);
+                        description.push_str(
+                            &added
+                                .iter()
+                                .map(|p| format!("{} [{}]", p.message, p.code))
+                                .collect::<Vec<_>>()
+                                .join(" "),
+                        );
+                        description.push('.');
+                    }
+                    let mut fix = crate::fixes::Fix::new(description, ops);
+                    if relays {
+                        fix.minimum_scope = Some(crate::fixes::Scope::Sheet);
+                    }
+                    fallback = Some((fix, all[index].clone()));
                 }
                 None
             };

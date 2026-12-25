@@ -17,6 +17,9 @@ All notable changes to draftwright are recorded here, in the style of
   the part is called out too (`HEX 2.784 A/F THRU`) (#661). Heights to a hexagon's own sides are
   then no longer drawn; leaving the callout or the centre out brings them back.
 
+- A suggested fix that moves a callout to another side of its view is no longer offered as a small,
+  local one, since the sheet is laid out again around it.
+
 - Reads quiddity's recognition/7 documents as well as recognition/6.
 
 ## 0.7.0-rc.1 (2026-12-17)
