@@ -943,6 +943,11 @@ pub(crate) fn recheck(a: &Analysis, plan: &mut Plan) {
     crate::dims::contacts::report(a, plan);
     let spec = plan.resolved_spec().into_owned();
     crate::dims::pmi_policy::audit(a, &spec, plan);
+    // An edit may add or remove the dimension that locates a half round.
+    plan.problems
+        .retain(|p| !p.id.ends_with(crate::dims::edges::HALF_ROUND));
+    let half_rounds = crate::dims::edges::unlocated_half_rounds(a, plan);
+    plan.problems.extend(half_rounds);
     let measured = plan
         .views
         .iter()

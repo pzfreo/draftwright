@@ -623,6 +623,51 @@ fn a_real_step_survives_beside_a_hexagon_measured_from_the_top() {
     assert!(codes.is_empty(), "{codes:?}");
 }
 
+/// Two blind half rounds share one radius callout. The hole's location states where the first
+/// lies; nothing states it for the second, so the drawing says so (#667). Without the hole's
+/// location neither has a position.
+#[test]
+fn a_blind_half_round_without_a_position_is_reported() {
+    let located = |omit: bool| {
+        let (plan, ..) = hexagon_part(
+            "blind-half-rounds.step.gz",
+            serde_json::json!({
+                "dimensions": {"d:f:hole:f8/location.length.x": {"omit": omit}}
+            }),
+        );
+        assert!(plan.dimensions.iter().any(|d| d.label == "2× R5"));
+        plan.problems
+            .into_iter()
+            .filter(|p| p.code == "feature_not_located" && p.id.ends_with(":half_round"))
+            .map(|p| {
+                assert_eq!(p.severity, "warning");
+                assert!(p.message.ends_with("along x."), "{}", p.message);
+                p.subjects.concat()
+            })
+            .collect::<Vec<_>>()
+    };
+    let [first, second] = ["f:cylindrical_profile:f7", "f:cylindrical_profile:f5"];
+    assert_eq!(located(false), [second]);
+    assert_eq!(located(true), [second, first]);
+}
+
+/// mfcadpp_holdout/467's slot length starts at its half round's centre, to within the hundredth
+/// recognition rounds to, so the half round has its position (#667).
+#[test]
+fn a_dimension_that_starts_at_a_half_rounds_centre_locates_it() {
+    let Some(root) = std::env::var_os("DRAFTWRIGHT_CORPUS") else {
+        eprintln!("SKIPPED: the corpus is not found; set DRAFTWRIGHT_CORPUS");
+        return;
+    };
+    let file = Path::new(&root).join("mfcadpp_holdout/467.step");
+    let (plan, ..) = hexagon_part(file.to_str().unwrap(), serde_json::json!({}));
+    for label in ["R2.336", "11.59"] {
+        assert!(plan.dimensions.iter().any(|d| d.label == label), "{label}");
+    }
+    let mut problems = plan.problems.iter();
+    assert!(!problems.any(|p| p.code == "feature_not_located"));
+}
+
 /// Four level hexagons share one height to their centres, whichever side it is measured from,
 /// and the check credits it to each of them.
 #[test]

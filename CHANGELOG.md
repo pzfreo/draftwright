@@ -25,6 +25,9 @@ All notable changes to draftwright are recorded here, in the style of
 
 - Allowing more sheets no longer moves a drawing that already fits on one.
 
+- A half round cut into the part whose centre no dimension places is reported (`feature_not_located`)
+  (#667).
+
 - Reads quiddity's recognition/7 documents as well as recognition/6.
 
 ## 0.7.0-rc.1 (2026-12-17)

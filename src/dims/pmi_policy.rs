@@ -1400,7 +1400,7 @@ fn audit_inner(a: &Analysis, s: &Spec, p: &mut crate::model::Plan) {
         !matches!(
             p.code.as_str(),
             "feature_not_located" | "feature_located_twice" | "feature_not_sized"
-        )
+        ) || p.id.ends_with(super::edges::HALF_ROUND)
     });
     let notches = crate::notches::requirements(a);
     for issue in location::coverage(a, &marks) {

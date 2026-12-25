@@ -32,6 +32,7 @@ use super::turned::Turned;
 use super::{AXES, Context, Measurement, P3, Planner, Problem, Shape, Want, end_on, key};
 use crate::bridge::Feature;
 use crate::bridge::holes::{self, point, principal};
+use crate::lint::redundancy::{Span, path};
 use crate::lint::turned::Band;
 
 pub(super) const PLANNER: Planner = Planner {
@@ -334,6 +335,96 @@ fn exact_half_round(analysis: &crate::model::Analysis, id: &str) -> bool {
                 .and_then(Value::as_f64)
                 .is_some_and(|s| (s - std::f64::consts::PI).abs() <= 1e-6)
     })
+}
+
+/// The ID suffix of [`unlocated_half_rounds`]' findings, which only this check makes and clears.
+pub(crate) const HALF_ROUND: &str = ":half_round";
+
+/// The exact half rounds cut into the part whose centre no drawn dimension reaches from the part's
+/// box or datums: their callout states only the radius, and the planner does not place them yet
+/// (#667). As for a hole, a centre on the part's middle needs no dimension.
+pub(crate) fn unlocated_half_rounds(
+    analysis: &crate::model::Analysis,
+    plan: &crate::model::Plan,
+) -> Vec<Problem> {
+    let half_rounds: Vec<_> = analysis
+        .features
+        .iter()
+        .filter(|f| f.parameters.get("side").and_then(Value::as_str) == Some("concave"))
+        .filter(|f| exact_half_round(analysis, &f.id))
+        .filter_map(|f| {
+            let face = analysis.face_attachments.get(*f.faces.first()?)?;
+            let &[u, v] = face.support.as_slice() else {
+                return None;
+            };
+            Some((f, face.axis?, [u, v]))
+        })
+        .collect();
+    if half_rounds.is_empty() {
+        return Vec::new();
+    }
+    // Coverage of a general arrangement is information (LINT's assembly policy).
+    let severity = if analysis.solid_count.is_some_and(|n| n > 1) {
+        "info"
+    } else {
+        "warning"
+    };
+    let middle = |k: usize| 0.5 * (analysis.envelope[0][k] + analysis.envelope[1][k]);
+    let spans: Vec<_> = plan
+        .dimensions
+        .iter()
+        .filter(|d| d.kind == "linear" && !d.label.starts_with('('))
+        .filter_map(|d| {
+            let view = plan.views.iter().find(|v| v.id == d.view)?;
+            let at = if view.detail.is_some() || view.auxiliary.is_some() {
+                super::placement::Frame::new(analysis, view).page([0, 1, 2].map(middle))
+            } else {
+                view.at
+            };
+            let frame = crate::output::DrawnFrame {
+                direction: view.direction,
+                up: view.up,
+                at,
+                scale: view.scale,
+                half_axis: None,
+                broken: view.broken.as_ref().map(|b| b.geometry.clone()),
+            };
+            let lines = &d.placed.as_ref()?.lines;
+            let (k, a, b) = crate::lint::location::ink_span(analysis, &frame, lines)?;
+            Some((Span::new(k, a, b), 0))
+        })
+        .collect();
+    let roots = crate::lint::location::roots(analysis);
+    let located = |k: usize, at: f64| {
+        (roots[k].iter()).any(|&root| path(&spans, Span::new(k, root, at)).is_some())
+    };
+    half_rounds
+        .into_iter()
+        .filter_map(|(f, axis, support)| {
+            let missing: Vec<_> = (0..3)
+                .filter(|&k| k != axis)
+                .zip(support)
+                .filter(|&(k, at)| {
+                    (at - middle(k)).abs() > crate::lint::coverage::AXIS_TOL
+                        && !located(k, at)
+                })
+                .map(|(k, _)| AXES[k])
+                .collect();
+            let radius = size(f, "radius").ok()?;
+            (!missing.is_empty()).then(|| Problem {
+                id: format!("p:feature_not_located:{}{HALF_ROUND}", f.id),
+                code: "feature_not_located".into(),
+                severity: severity.into(),
+                message: format!(
+                    "The half round R{} has no position: no drawn dimension locates its centre along {}.",
+                    crate::dims::fmt_in(radius, plan.sheet.units),
+                    missing.join(" and ")
+                ),
+                subjects: vec![f.id.clone()],
+                ..Default::default()
+            })
+        })
+        .collect()
 }
 
 /// The middle of an exact half round's proven trimmed arc about a principal axis, its leader

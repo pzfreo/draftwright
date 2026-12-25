@@ -35,6 +35,7 @@ fn source(name: &str) -> Vec<u8> {
         "string_post" => "tests/fixtures/pmi/step/string_post_tapped.step.gz",
         "hexagon_row" => "tests/fixtures/parts/hexagon-row.step.gz",
         "hexagon_thru" => "tests/fixtures/parts/hexagon-thru.step.gz",
+        "half_rounds" => "tests/fixtures/parts/blind-half-rounds.step.gz",
         "hexagon_tee" => "tests/fixtures/parts/hexagon-tee.step.gz",
         _ => panic!("unknown fixture"),
     };
@@ -236,6 +237,27 @@ fn explicit_full_apply_is_required_for_layout_edits() {
         delta.moved.is_empty(),
         "ordinary full apply keeps main's Delta contract"
     );
+}
+
+/// Leaving out the dimension that located a half round reports it, and bringing it back clears
+/// that, in a quick edit as in a full one (#667).
+#[test]
+fn a_quick_edit_keeps_a_half_rounds_missing_position_current() {
+    let mut s = open("half_rounds");
+    let unlocated = |s: &Session| {
+        let codes = s.state().problems.iter();
+        codes.filter(|p| p.code == "feature_not_located").count()
+    };
+    assert_eq!(unlocated(&s), 1);
+    let path = format!(
+        "dimensions/{}/omit",
+        draftwright::items::key("d:f:hole:f8/location.length.x")
+    );
+    for (omit, count) in [(true, 2), (false, 1)] {
+        s.apply_incremental(&[Op::set(path.clone(), json!(omit))], true)
+            .unwrap();
+        assert_eq!(unlocated(&s), count, "omit {omit}");
+    }
 }
 
 #[test]

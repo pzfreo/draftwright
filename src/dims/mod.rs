@@ -73,7 +73,7 @@ pub(crate) mod auxiliary;
 pub(crate) mod blends;
 mod bosses;
 mod callouts;
-mod edges;
+pub(crate) mod edges;
 pub(crate) use edges::c_form;
 mod envelope;
 mod established;

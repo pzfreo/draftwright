@@ -291,7 +291,10 @@ pub fn report(analysis: &Analysis, plan: &mut Plan) {
             p.code.as_str(),
             "unclaimed_geometry" | "shape_not_recognised"
         ) && !p.id.starts_with("p:feature_unplanned:")
+            && !p.id.ends_with(crate::dims::edges::HALF_ROUND)
     });
+    let half_rounds = crate::dims::edges::unlocated_half_rounds(analysis, plan);
+    plan.problems.extend(half_rounds);
     for p in &mut plan.problems {
         if matches!(
             p.code.as_str(),
