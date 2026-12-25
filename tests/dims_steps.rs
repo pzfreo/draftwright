@@ -476,12 +476,41 @@ fn m10127_through_step_and_ladder_match_draftwrights_sheet() {
         "sheet": {"size": "A3", "scale": "1:1"}
     }))
     .unwrap();
+    // Complete larger principals take precedence over an unnecessary
+    // crop: both approved rungs have readable paper between them.
+    let uncropped = |plan: &model::Plan| {
+        assert_eq!(
+            (plan.sheet.size.as_str(), plan.sheet.scale.as_str()),
+            ("A3", "2:1")
+        );
+        assert!(plan.views.iter().all(|v| v.detail.is_none()));
+        let separation = (32.367634118959_f64 - 28.287611643996) * plan.sheet.scale_factor;
+        assert!(separation >= draftwright::layout::MIN_STEP_SEP);
+        assert!(plan.problems.iter().all(|p| !matches!(
+            p.code.as_str(),
+            "annotation_overlap"
+                | "annotation_ink_overlap"
+                | "annotation_off_sheet"
+                | "annotation_outside_area"
+        )));
+    };
     let legs = strs(&[
         ("through_step_leg.length.x", "plan", "18.734"),
         ("through_step_leg.length.y", "plan", "11.512"),
     ]);
-    for (spec, enlarged) in [(Spec::default(), false), (constrained, true)] {
+    // Without its hexagon the part goes to A4 1:1, on main before #661 too (measured on 62a18ffe).
+    // Its rungs are checked on the sheet they had with the hexagon, A3 2:1, which is named here.
+    let roomy: Spec = serde_json::from_value(serde_json::json!({
+        "sheet": {"size": "A3", "scale": "2:1"}
+    }))
+    .unwrap();
+    for (spec, sheet, enlarged) in [
+        (Spec::default(), ("A4", "1:1"), None),
+        (constrained, ("A3", "1:1"), Some(true)),
+        (roomy, ("A3", "2:1"), Some(false)),
+    ] {
         let plan = model::plan(&a, &spec).unwrap();
+        assert_eq!((plan.sheet.size.as_str(), plan.sheet.scale.as_str()), sheet);
         let steps = items(&plan, &STEPS);
         assert_eq!(steps, legs);
         assert_eq!(shown(&steps), python(&f, &["through_step"]));
@@ -499,12 +528,15 @@ fn m10127_through_step_and_ladder_match_draftwrights_sheet() {
         }
         recovered.sort();
         assert_eq!(recovered, python(&f, &["step_level"]));
-        if enlarged {
+        if enlarged == Some(true) {
             assert!(plan.views.iter().any(|v| {
                 v.detail
                     .as_ref()
                     .is_some_and(|d| d.dimensions.iter().any(|id| id.contains("step_height")))
             }));
+        }
+        if enlarged == Some(false) {
+            uncropped(&plan);
         }
     }
     // The part itself: the same legs; the rungs to the hexagon's sides are covered by its callout,
@@ -534,22 +566,8 @@ fn m10127_through_step_and_ladder_match_draftwrights_sheet() {
             ),
         ])
     );
-    // Complete larger principals take precedence over an unnecessary
-    // crop: both approved rungs have readable paper between them.
-    assert_eq!(
-        (plan.sheet.size.as_str(), plan.sheet.scale.as_str()),
-        ("A3", "2:1")
-    );
-    assert!(plan.views.iter().all(|v| v.detail.is_none()));
-    let separation = (32.367634118959_f64 - 28.287611643996) * plan.sheet.scale_factor;
-    assert!(separation >= draftwright::layout::MIN_STEP_SEP);
-    assert!(plan.problems.iter().all(|p| !matches!(
-        p.code.as_str(),
-        "annotation_overlap"
-            | "annotation_ink_overlap"
-            | "annotation_off_sheet"
-            | "annotation_outside_area"
-    )));
+    // The part itself keeps the sheet it had with the rungs.
+    uncropped(&plan);
 }
 
 /// nist_ftc_06: the shoulders between its levels, from Rust quiddity's risers in the part's frame,
