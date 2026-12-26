@@ -31,6 +31,10 @@ All notable changes to draftwright are recorded here, in the style of
 - Where a flat face's holes overlap, quiddity gives no area for that face any more. Step heights and
   positions there stay drawn, and recognition JSON (`--features`) for such a part is still read.
 
+- Built on quiddity and haecceity 0.7.4 (was 0.7.3). More fillet and half-round radii are called out,
+  cgb217's foot has its full height of 5 (it read 1 and 4), and a sphere has one diameter instead of
+  a width and a depth.
+
 - Reads quiddity's recognition/7 documents as well as recognition/6.
 
 ## 0.7.0-rc.1 (2026-12-17)
