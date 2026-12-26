@@ -867,34 +867,34 @@
         "cutting_plane": 0,
         "elbow_outline": false,
         "head_extension": 0,
-        "hidden": 0,
+        "hidden": 5,
         "label": [
-          -13.925353239918998,
-          14.507335463048975,
-          21.258646760081007,
-          16.67333546304897
+          -6.925353239919005,
+          -16.679335463049,
+          28.258646760081007,
+          -14.513335463049003
         ],
         "label_outline": false,
-        "length": 9.405210097633487,
+        "length": 24.968999999999994,
         "route": [
           [
+            32.25864676008101,
+            6.375664536951007
+          ],
+          [
+            32.25864676008101,
+            -15.593335463048987
+          ],
+          [
+            32.25864676008101,
+            -15.593335463048987
+          ],
+          [
             29.258646760081007,
-            10.59066453695101
-          ],
-          [
-            25.258646760081007,
-            15.593335463048987
-          ],
-          [
-            25.258646760081007,
-            15.593335463048987
-          ],
-          [
-            22.258646760081007,
-            15.593335463048987
+            -15.593335463048987
           ]
         ],
-        "run": 0.0,
+        "run": 1.4043540601119846,
         "section": 0,
         "text_extension": 0
       }
@@ -1188,31 +1188,31 @@
         "cutting_plane": 0,
         "elbow_outline": false,
         "head_extension": 0,
-        "hidden": 0,
+        "hidden": 3,
         "label": [
-          16.552961160509,
-          18.790700401994997,
-          41.896961160508994,
-          21.040700401994997
+          -32.13101984845451,
+          17.3117967380025,
+          -6.787019848454506,
+          19.5617967380025
         ],
         "label_outline": false,
-        "length": 11.261143992350148,
+        "length": 9.671816891426303,
         "route": [
           [
-            4.688448818278616,
-            22.820908105429822
+            0.6137489562484006,
+            12.741769545585996
           ],
           [
-            14.802961160509,
-            19.960700401995012
+            -2.7870198484545057,
+            18.4817967380025
           ],
           [
-            14.802961160509,
-            19.960700401995012
+            -2.7870198484545057,
+            18.4817967380025
           ],
           [
-            15.552961160509,
-            19.960700401995012
+            -5.787019848454506,
+            18.4817967380025
           ]
         ],
         "run": 0.0,
@@ -1293,34 +1293,34 @@
         "cutting_plane": 0,
         "elbow_outline": false,
         "head_extension": 0,
-        "hidden": 0,
+        "hidden": 4,
         "label": [
-          -55.622314506402006,
-          -24.747593476004994,
-          -18.638314506401997,
-          -22.581593476004997
+          12.819157253201013,
+          -12.916796738002489,
+          49.80315725320102,
+          -10.750796738002492
         ],
         "label_outline": false,
-        "length": 16.329999999999984,
+        "length": 10.473314506402005,
         "route": [
           [
-            -1.308314506402013,
-            -23.661593476004995
+            1.3458427467990077,
+            -11.83079673800249
           ],
           [
-            -14.638314506401997,
-            -23.661593476004995
+            8.819157253201013,
+            -11.83079673800249
           ],
           [
-            -14.638314506401997,
-            -23.661593476004995
+            8.819157253201013,
+            -11.83079673800249
           ],
           [
-            -17.638314506401997,
-            -23.661593476004995
+            11.819157253201013,
+            -11.83079673800249
           ]
         ],
-        "run": 0.09878094217458726,
+        "run": 0.0,
         "section": 0,
         "text_extension": 0
       }
@@ -2008,34 +2008,34 @@
         "cutting_plane": 0,
         "elbow_outline": false,
         "head_extension": 0,
-        "hidden": 0,
+        "hidden": 2,
         "label": [
-          23.347056454702994,
-          9.546227608473501,
-          46.915056454703006,
-          11.796227608473501
+          19.597056454702994,
+          7.046227608473501,
+          43.165056454703006,
+          9.296227608473501
         ],
         "label_outline": false,
-        "length": 23.790640548870254,
+        "length": 19.212901628231442,
         "route": [
           [
-            0.10280206053643326,
-            3.0470271980316426
+            0.21634775893161873,
+            2.7356393719241794
           ],
           [
-            18.347056454702994,
-            10.716227608473503
+            17.847056454702994,
+            8.216227608473503
           ],
           [
-            18.347056454702994,
-            10.716227608473503
+            17.847056454702994,
+            8.216227608473503
           ],
           [
-            22.347056454702994,
-            10.716227608473503
+            18.597056454702994,
+            8.216227608473503
           ]
         ],
-        "run": 0.0,
+        "run": 1.0210882133343178,
         "section": 0,
         "text_extension": 0
       },
@@ -6347,6 +6347,10 @@
     "nist_ctc_02_asme1_rc/d:f:fillet:f215/fillet.radius": "#586: CTC-02 is back on A2 with far steps drawn; this leader's label still touches the outline (label_outline false->true)",
     "cgb241/d:f:cylindrical_profile:f8/cylindrical_profile.radius": "#578 hole sizes: shorter labels move the leader search to another candidate (length 31.696 -> 35.784 mm); accepted as known (#604, Paul 7 Dec); restore the earlier route when #604 is fixed",
     "cgb241/d:f:hole:f5/bore.diameter": "#578 hole sizes: shorter labels move the leader search to another candidate (hidden 3 -> 4); accepted as known (#604, Paul 7 Dec); restore the earlier route when #604 is fixed",
-    "string_post/d:f:hole:f5/bore.diameter": "#578 hole sizes: shorter labels move the leader search to another candidate (length 17.961 -> 21.312 mm); accepted as known (#604, Paul 7 Dec); restore the earlier route when #604 is fixed"
+    "string_post/d:f:hole:f5/bore.diameter": "#578 hole sizes: shorter labels move the leader search to another candidate (length 17.961 -> 21.312 mm); accepted as known (#604, Paul 7 Dec); restore the earlier route when #604 is fixed",
+    "1000/d:f:section_recess:f31/pocket_width.length": "quiddity 0.7.4, hexagons located by their centre (#661); accepted by Paul, 26 Dec 2026 (length 9.405 -> 24.969 mm, hidden 0 -> 5)",
+    "10020/d:f:hole:f29/bore.diameter": "quiddity 0.7.4, hexagons located by their centre (#661); accepted by Paul, 26 Dec 2026 (drawn at 1:1 instead of 2:1; hidden 0 -> 3)",
+    "10020/d:f:section_recess:f8/pocket_width.length": "quiddity 0.7.4, hexagons located by their centre (#661); accepted by Paul, 26 Dec 2026 (drawn at 1:1 instead of 2:1; hidden 0 -> 4)",
+    "10063/d:f:hole:f23/bore.diameter": "quiddity 0.7.4, hexagons located by their centre (#661); accepted by Paul, 26 Dec 2026 (hidden 0 -> 2)"
   }
 }

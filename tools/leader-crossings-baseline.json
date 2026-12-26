@@ -28,10 +28,10 @@
     },
     "10020": {
       "dimension_dimension": 0,
-      "leader_arrow": 0,
+      "leader_arrow": 2,
       "leader_dimension_line": 0,
       "leader_extension_line": 0,
-      "leader_leader": 0,
+      "leader_leader": 2,
       "leader_text": 0
     },
     "10033": {
@@ -277,6 +277,7 @@
   },
   "reason": "accepted regression, pzfreo/draftwright#452 (Paul 2026-11-13); restore when fixed",
   "known": {
-    "nist_ctc_02_asme1_ap242-e2": "#586: CTC-02 is back on A2 with far steps drawn; the two far-step callouts' leaders still cross once (leader_leader 0->1)"
+    "nist_ctc_02_asme1_ap242-e2": "#586: CTC-02 is back on A2 with far steps drawn; the two far-step callouts' leaders still cross once (leader_leader 0->1)",
+    "10020": "quiddity 0.7.4, hexagons located by their centre (#661); accepted by Paul, 26 Dec 2026 (drawn at 1:1 instead of 2:1; leader_leader 0->2, leader_arrow 0->2)"
   }
 }
