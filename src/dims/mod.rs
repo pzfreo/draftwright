@@ -789,6 +789,63 @@ struct Want {
 
 /// A wanted item as a problem's message names it: by the terms it prints
 /// ([`crate::wording::item`]), never by its ID.
+/// The half rounds' radii no leader can state on a visible edge ([`edges::hidden_half_rounds`]),
+/// with the problem that reports each: left out by default (Paul, 2026-12-26). One the Spec or the
+/// file's PMI states stays.
+fn hidden_half_rounds(
+    analysis: &Analysis,
+    spec: &Spec,
+    views: &[PlannedView],
+    frames: &BTreeMap<&str, Frame>,
+    wants: &[Want],
+    chosen: &[Option<&str>],
+) -> BTreeMap<String, Problem> {
+    let mut proofs = None;
+    wants
+        .iter()
+        .zip(chosen)
+        .filter(|(w, _)| w.id.ends_with("/cylindrical_profile.radius"))
+        .filter(|(w, _)| {
+            spec.dimension_source == DimensionSource::Auto
+                && spec
+                    .dimensions
+                    .get(&w.id)
+                    .is_none_or(|e| *e == Default::default())
+                && !pmi_policy::authored(w)
+        })
+        .filter_map(|(w, view)| {
+            let name = (*view)?;
+            let v = views
+                .iter()
+                .find(|v| v.id.strip_prefix("v:") == Some(name))?;
+            let proof = proofs
+                .get_or_insert_with(|| interior::callout_proofs(analysis, views))
+                .get(&v.id)?;
+            edges::hidden_half_rounds(analysis, w, v, frames.get(name)?, proof).then(|| {
+                let problem = Problem {
+                    id: format!("p:feature_not_dimensioned:{}", w.id),
+                    code: "feature_not_dimensioned".into(),
+                    severity: "warning".into(),
+                    message: format!(
+                        "{} is not drawn: {} shows its arc only as a hidden edge, so its leader would point at dashed line-work.",
+                        crate::wording::capital(&wording_of(w)),
+                        crate::wording::view(&v.id)
+                    ),
+                    subjects: w.measurements.iter().map(|m| m.feature.clone()).collect(),
+                    refs: vec![w.id.clone(), v.id.clone()],
+                    // Naming the view is the author's word that the dashed edge will do.
+                    fix: vec![Op::set(
+                        format!("dimensions/{}/place", crate::items::key(&w.id)),
+                        serde_json::json!({"view": name}),
+                    )],
+                    ..Default::default()
+                };
+                (w.id.clone(), problem)
+            })
+        })
+        .collect()
+}
+
 fn wording_of(w: &Want) -> String {
     crate::wording::item(&w.id, "", &w.terms.join(" "))
 }
@@ -3426,6 +3483,8 @@ fn plan_inventory_ordered(
             });
         }
     }
+    let hidden = hidden_half_rounds(analysis, spec, views, &frames, &wants, &chosen);
+    problems.extend(hidden.values().cloned());
     // Table-owned measurements keep their IDs, but reserve no leader or ladder lane.
     let incremental = crate::incremental::dimensions();
     let keep: Vec<_> = wants
@@ -3583,6 +3642,12 @@ fn plan_inventory_ordered(
                     state: State::NotAuthored,
                 });
             }
+            _ if hidden.contains_key(&w.id) => omitted.push(Omitted {
+                label: crate::callouts::label(&w.terms),
+                basis: "its leader could end only on a hidden edge".into(),
+                state: State::not_drawable(&hidden[&w.id].code),
+                id: w.id,
+            }),
             _ => kept.push((w, entry.is_none(), view, along)),
         }
     }

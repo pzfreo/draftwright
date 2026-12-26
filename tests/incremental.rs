@@ -36,6 +36,7 @@ fn source(name: &str) -> Vec<u8> {
         "hexagon_row" => "tests/fixtures/parts/hexagon-row.step.gz",
         "hexagon_thru" => "tests/fixtures/parts/hexagon-thru.step.gz",
         "half_rounds" => "tests/fixtures/parts/blind-half-rounds.step.gz",
+        "boss_behind" => "tests/fixtures/parts/half-round-boss-behind.step.gz",
         "hexagon_tee" => "tests/fixtures/parts/hexagon-tee.step.gz",
         _ => panic!("unknown fixture"),
     };
@@ -257,6 +258,47 @@ fn a_quick_edit_keeps_a_half_rounds_missing_position_current() {
         s.apply_incremental(&[Op::set(path.clone(), json!(omit))], true)
             .unwrap();
         assert_eq!(unlocated(&s), count, "omit {omit}");
+    }
+}
+
+/// A radius left out for its hidden edge stays left out and reported through another quick edit,
+/// is drawn when a quick edit names its view, and is left out again when that is taken back.
+#[test]
+fn a_quick_edit_keeps_a_hidden_half_rounds_radius_current() {
+    let id = "d:f:cylindrical_profile:f6/cylindrical_profile.radius";
+    let mut s = open("boss_behind");
+    let state = |s: &Session| {
+        let p = &s.state().plan;
+        (
+            p.dimensions
+                .iter()
+                .any(|d| d.id == id && d.placed.is_some()),
+            p.omitted.iter().filter(|o| o.id == id).count(),
+            (p.problems.iter())
+                .filter(|q| q.code == "feature_not_dimensioned")
+                .count(),
+        )
+    };
+    let (left_out, drawn) = ((false, 1, 1), (true, 0, 0));
+    assert_eq!(state(&s), left_out);
+    let offered = (s.state().problems.iter())
+        .find(|q| q.code == "feature_not_dimensioned")
+        .unwrap()
+        .fix[0]
+        .clone();
+    let place = offered.path.clone();
+    let height = format!(
+        "dimensions/{}/omit",
+        draftwright::items::key("d:envelope/height.length")
+    );
+    for (op, want) in [
+        (Op::set(height, json!(true)), left_out),
+        (offered, drawn),
+        (Op::remove(place), left_out),
+    ] {
+        let path = op.path.clone();
+        s.apply_incremental(&[op], true).unwrap();
+        assert_eq!(state(&s), want, "{path}");
     }
 }
 

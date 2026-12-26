@@ -651,6 +651,56 @@ fn a_blind_half_round_without_a_position_is_reported() {
     assert_eq!(located(true), [second, first]);
 }
 
+/// The front view shows the arc of a half-round boss behind the part only as a hidden edge, so its
+/// radius is left out and reported. A Spec that names the dimension keeps it, dashed edge and all.
+#[test]
+fn a_half_rounds_radius_that_only_a_hidden_edge_shows_is_left_out_and_reported() {
+    let id = "d:f:cylindrical_profile:f6/cylindrical_profile.radius";
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/parts/half-round-boss-behind.step.gz");
+    let (_, a) = model::analyse_native(&file).unwrap();
+    // The finished drawing: only it checks where its leaders end.
+    let plan = |spec| {
+        let spec: Spec = serde_json::from_value(spec).unwrap();
+        model::plan_recovered(&a, &spec).unwrap()
+    };
+    let codes = |p: &Plan, code: &str| p.problems.iter().filter(|q| q.code == code).count();
+
+    let default = plan(serde_json::json!({}));
+    assert!(default.dimensions.iter().all(|d| d.id != id));
+    let omitted = default.omitted.iter().find(|o| o.id == id).unwrap();
+    assert_eq!(omitted.label, "R9");
+    assert_eq!(
+        omitted.state,
+        draftwright::items::State::not_drawable("feature_not_dimensioned")
+    );
+    let reported: Vec<_> = (default.problems.iter())
+        .filter(|p| p.code == "feature_not_dimensioned")
+        .collect();
+    assert_eq!(reported.len(), 1);
+    assert_eq!(reported[0].severity, "warning");
+    assert_eq!(reported[0].subjects, ["f:cylindrical_profile:f6"]);
+    assert!(
+        reported[0]
+            .message
+            .starts_with("R9 is not drawn: the front view shows its arc only")
+    );
+    assert_eq!(codes(&default, "leader_to_hidden_edge"), 0);
+
+    // The offered edit is the Spec entry that shows it.
+    let view = serde_json::json!({"view": "front"});
+    let place = format!("dimensions/{}/place", draftwright::items::key(id));
+    assert_eq!(
+        reported[0].fix,
+        [draftwright::items::Op::set(place, view.clone())]
+    );
+    let named = plan(serde_json::json!({"dimensions": {id: {"place": view}}}));
+    let drawn = named.dimensions.iter().find(|d| d.id == id).unwrap();
+    assert!(drawn.placed.is_some());
+    assert_eq!(codes(&named, "feature_not_dimensioned"), 0);
+    assert_eq!(codes(&named, "leader_to_hidden_edge"), 1);
+}
+
 /// mfcadpp_holdout/467's slot length starts at its half round's centre, to within the hundredth
 /// recognition rounds to, so the half round has its position (#667).
 #[test]
@@ -660,12 +710,23 @@ fn a_dimension_that_starts_at_a_half_rounds_centre_locates_it() {
         return;
     };
     let file = Path::new(&root).join("mfcadpp_holdout/467.step");
-    let (plan, ..) = hexagon_part(file.to_str().unwrap(), serde_json::json!({}));
-    for label in ["R2.336", "11.59"] {
-        assert!(plan.dimensions.iter().any(|d| d.label == label), "{label}");
+    // By default the radius is left out, as only a hidden edge shows its arc; naming its view
+    // draws it. Either way the half round has its position.
+    let id = "d:f:cylindrical_profile:f6/cylindrical_profile.radius";
+    for (spec, radius) in [
+        (serde_json::json!({}), false),
+        (
+            serde_json::json!({"dimensions": {id: {"place": {"view": "side"}}}}),
+            true,
+        ),
+    ] {
+        let (plan, ..) = hexagon_part(file.to_str().unwrap(), spec);
+        let drawn = |label: &str| plan.dimensions.iter().any(|d| d.label == label);
+        assert_eq!(drawn("R2.336"), radius);
+        assert!(drawn("11.59"));
+        let mut problems = plan.problems.iter();
+        assert!(!problems.any(|p| p.code == "feature_not_located"));
     }
-    let mut problems = plan.problems.iter();
-    assert!(!problems.any(|p| p.code == "feature_not_located"));
 }
 
 /// Four level hexagons share one height to their centres, whichever side it is measured from,

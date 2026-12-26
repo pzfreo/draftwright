@@ -337,6 +337,35 @@ fn exact_half_round(analysis: &crate::model::Analysis, id: &str) -> bool {
     })
 }
 
+/// Whether *w* is a radius of exact half rounds whose arcs view *v* shows only as hidden edges, so
+/// its leader could end nowhere else. Such a radius is left out and reported unless the Spec names
+/// it; every other callout keeps its leader and `leader_to_hidden_edge`.
+pub(super) fn hidden_half_rounds(
+    analysis: &crate::model::Analysis,
+    w: &Want,
+    v: &crate::model::PlannedView,
+    frame: &super::Frame,
+    proof: &super::interior::Proof,
+) -> bool {
+    if w.measurements.is_empty()
+        || !w
+            .measurements
+            .iter()
+            .all(|m| exact_half_round(analysis, &m.feature))
+    {
+        return false;
+    }
+    let mut tips = w
+        .measurements
+        .iter()
+        .filter_map(|m| analysis.radius_arcs.get(&m.feature))
+        .flatten()
+        .filter(|arc| crate::radius::seen_end_on(arc.axis, v.direction))
+        .flat_map(|arc| &arc.tips)
+        .peekable();
+    tips.peek().is_some() && tips.all(|&tip| proof.hidden_tip(v, frame.page(tip)))
+}
+
 /// The ID suffix of [`unlocated_half_rounds`]' findings, which only this check makes and clears.
 pub(crate) const HALF_ROUND: &str = ":half_round";
 
