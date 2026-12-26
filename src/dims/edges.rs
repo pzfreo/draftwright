@@ -374,16 +374,34 @@ pub(super) fn left_out(
     spec: &crate::model::Spec,
     w: &Want,
 ) -> bool {
+    (spec.dimensions.get(&w.id)).is_none_or(|e| *e == Default::default())
+        && super::precision::leading(spec, w).is_none()
+        && only_hidden(analysis, spec, w)
+}
+
+/// Whether *w* is a radius only hidden edges show and only a leader could state: neither the
+/// file's PMI nor the general radius note gives it.
+fn only_hidden(analysis: &crate::model::Analysis, spec: &crate::model::Spec, w: &Want) -> bool {
+    let fmt = |v| crate::dims::fmt_in(v, spec.units);
     w.id.ends_with("/cylindrical_profile.radius")
         && spec.dimension_source == crate::model::DimensionSource::Auto
-        && (spec.dimensions.get(&w.id)).is_none_or(|e| *e == Default::default())
-        && super::precision::leading(spec, w).is_none()
         && !super::pmi_policy::source_dimension(analysis, w)
         && !w.measurements.is_empty()
         && {
             let hidden = hidden_half_rounds(analysis);
             w.measurements.iter().all(|m| hidden.contains(&m.feature))
         }
+        && super::blends::general_radius(analysis).is_none_or(|r| fmt(r) != fmt(w.value))
+}
+
+/// Whether *w* is [`left_out`], or would be had the Spec not omitted it itself.
+pub(super) fn undrawn(
+    analysis: &crate::model::Analysis,
+    spec: &crate::model::Spec,
+    w: &Want,
+) -> bool {
+    left_out(analysis, spec, w)
+        || spec.dimensions.get(&w.id).is_some_and(|e| e.omit) && only_hidden(analysis, spec, w)
 }
 
 /// The code and state of a radius [`left_out`].

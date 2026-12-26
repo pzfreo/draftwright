@@ -171,6 +171,12 @@ fn plan_revision_scoped(
             "supports annotation edits, not geometry or furniture changes",
         ));
     }
+    // The notes are kept as they were drawn. Showing or leaving out a radius can make the general
+    // one false, or true again.
+    let general = |spec: &Spec| crate::dims::blends::notes(analysis, spec).len();
+    if general(&before.spec) != general(spec) {
+        return Err(refuse("cannot change the general radius note"));
+    }
     let mut pinned = spec.clone();
     pinned.engine_pins = None;
     pinned.units = before.sheet.units;

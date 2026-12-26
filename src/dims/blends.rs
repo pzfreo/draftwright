@@ -114,7 +114,7 @@ pub(crate) fn notes(a: &Analysis, spec: &crate::model::Spec) -> Vec<(NoteSpec, V
         let group = &groups[i];
         out.push((
             NoteSpec {
-                id: format!("n:{}/blend.radius", group[0].id),
+                id: note_id(group),
                 // Invariant: Groups are nonempty and contain only features with a read radius.
                 text: format!("ALL UNSPECIFIED RADII R{}", fmt(radius(group[0]).unwrap())),
             },
@@ -191,13 +191,28 @@ fn group_want(a: &Analysis, units: crate::units::Units, group: &[&Feature]) -> O
 /// The general note would give its radius to one [`super::edges::left_out`]. Its own blends are
 /// then called out like any other group.
 pub(super) fn call_out_general(a: &Analysis, spec: &crate::model::Spec, wants: &mut Vec<Want>) {
-    if !wants.iter().any(|w| super::edges::left_out(a, spec, w)) {
+    if !wants.iter().any(|w| super::edges::undrawn(a, spec, w)) {
         return;
     }
     let groups = groups(a);
-    if let Some(want) = general(&groups).and_then(|i| group_want(a, spec.units, &groups[i])) {
-        wants.push(want);
-    }
+    // A note the author has edited, moved or omitted is theirs: it is withdrawn with a report.
+    let Some(group) = general(&groups)
+        .map(|i| &groups[i])
+        .filter(|g| !spec.annotations.contains_key(&note_id(g)))
+    else {
+        return;
+    };
+    wants.extend(group_want(a, spec.units, group));
+}
+
+/// The radius the general note gives.
+pub(super) fn general_radius(a: &Analysis) -> Option<f64> {
+    let groups = groups(a);
+    general(&groups).and_then(|i| radius(groups[i][0]))
+}
+
+fn note_id(group: &[&Feature]) -> String {
+    format!("n:{}/blend.radius", group[0].id)
 }
 
 fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
@@ -296,7 +311,7 @@ pub(super) fn count_oblique(
 /// than relabelled after its space was judged; a longer label could then run past its view's
 /// area. Only where consolidation will apply: neither callout overridden, and one fillet
 /// callout of that radius.
-pub(super) fn count_equal(spec: &crate::model::Spec, wants: &mut [Want]) {
+pub(super) fn count_equal(a: &Analysis, spec: &crate::model::Spec, wants: &mut [Want]) {
     let fmt = |v| crate::dims::fmt_in(v, spec.units);
     let callout = |w: &Want, p: &str| {
         !overridden(spec, spec, &w.id)
@@ -323,6 +338,7 @@ pub(super) fn count_equal(spec: &crate::model::Spec, wants: &mut [Want]) {
             .collect();
         if let [j] = fillets[..]
             && !overridden(spec, spec, &wants[j].id)
+            && !super::edges::left_out(a, spec, &wants[j])
             && wants[j].measurements.iter().all(|m| {
                 matches!(
                     m.parameter.as_str(),
@@ -355,10 +371,7 @@ fn problem(f: &Feature, why: &str) -> Problem {
 
 /// All possible automatic radius-note identities, independent of layout or omission.
 pub(crate) fn note_ids(a: &Analysis) -> Vec<String> {
-    let mut ids: Vec<_> = groups(a)
-        .iter()
-        .map(|g| format!("n:{}/blend.radius", g[0].id))
-        .collect();
+    let mut ids: Vec<_> = groups(a).iter().map(|g| note_id(g)).collect();
     if !a.radius_reliefs.is_empty() {
         ids.push(RELIEF_NOTE.into());
     }

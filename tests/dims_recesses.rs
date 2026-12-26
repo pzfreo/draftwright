@@ -699,7 +699,7 @@ fn a_half_rounds_radius_that_only_a_hidden_edge_shows_is_left_out_and_reported()
     );
     for spec in [
         serde_json::json!({"dimensions": {id: {"place": view}}}),
-        serde_json::json!({"dimensions": {id: {"tolerance": "0.2"}}}),
+        serde_json::json!({"dimensions": {id: {"tolerance": "±0.2"}}}),
         serde_json::json!({"precision": {id: 1}}),
     ] {
         let named = plan(spec.clone());
@@ -721,6 +721,36 @@ fn a_radius_a_view_shows_on_one_half_round_is_not_left_out() {
             .iter()
             .all(|p| p.code != "feature_not_dimensioned")
     );
+}
+
+/// The general note states the pads' R5. With the hidden boss's R7 left out it would give the boss
+/// R5 too, so the pads are called out instead; it returns when the Spec shows the boss's radius.
+#[test]
+fn a_general_radius_note_gives_way_where_it_would_be_wrong() {
+    let plan = |spec| half_round_bosses("half-round-boss-note.step.gz", spec);
+    let drawn = |p: &Plan| {
+        let radii = p.dimensions.iter().filter(|d| d.placed.is_some());
+        let radii = radii.map(|d| d.label.clone());
+        let notes = p.notes.iter().filter(|n| n.placed.is_some());
+        radii
+            .filter(|l| l.contains('R'))
+            .chain(notes.map(|n| n.text.clone()))
+            .collect::<Vec<_>>()
+    };
+    let default = plan(serde_json::json!({}));
+    assert_eq!(drawn(&default), ["6× R5"]);
+    let id = &default.omitted.iter().find(|o| o.label == "R7").unwrap().id;
+    for (entry, want) in [
+        (serde_json::json!({"omit": true}), vec!["6× R5"]),
+        (
+            serde_json::json!({"place": {"view": "front"}}),
+            vec!["R7", "ALL UNSPECIFIED RADII R5"],
+        ),
+    ] {
+        let p = plan(serde_json::json!({"dimensions": {id: entry}}));
+        assert_eq!(drawn(&p), want);
+        assert!(p.problems.iter().all(|q| q.code != "notes_not_placed"));
+    }
 }
 
 /// mfcadpp_holdout/467's slot length starts at its half round's centre, to within the hundredth

@@ -36,6 +36,7 @@ fn source(name: &str) -> Vec<u8> {
         "hexagon_row" => "tests/fixtures/parts/hexagon-row.step.gz",
         "hexagon_thru" => "tests/fixtures/parts/hexagon-thru.step.gz",
         "half_rounds" => "tests/fixtures/parts/blind-half-rounds.step.gz",
+        "boss_note" => "tests/fixtures/parts/half-round-boss-note.step.gz",
         "boss_behind" => "tests/fixtures/parts/half-round-boss-behind.step.gz",
         "hexagon_tee" => "tests/fixtures/parts/hexagon-tee.step.gz",
         _ => panic!("unknown fixture"),
@@ -299,6 +300,29 @@ fn a_quick_edit_keeps_a_hidden_half_rounds_radius_current() {
     ] {
         s.apply_incremental(&ops, true).unwrap();
         assert_eq!(state(&s), want, "{}", ops[0].path);
+    }
+}
+
+/// Showing or leaving out a radius that decides whether the general radius note is true needs a
+/// full apply: a quick edit keeps the notes as they were drawn.
+#[test]
+fn a_quick_edit_refuses_to_make_the_general_radius_note_false() {
+    let note = |s: &Session| {
+        let mut notes = s.state().plan.notes.iter();
+        notes.any(|n| n.placed.is_some() && n.text.starts_with("ALL UNSPECIFIED RADII"))
+    };
+    let mut s = open("boss_note");
+    assert!(!note(&s));
+    let shown = (s.state().problems.iter())
+        .find(|q| q.code == "feature_not_dimensioned")
+        .unwrap()
+        .fix[0]
+        .clone();
+    for (op, noted) in [(shown.clone(), true), (Op::remove(shown.path), false)] {
+        let refused = s.apply_incremental(std::slice::from_ref(&op), true);
+        assert!(refused.unwrap_err().message.contains("general radius note"));
+        s.apply(&[op], true).unwrap();
+        assert_eq!(note(&s), noted);
     }
 }
 
