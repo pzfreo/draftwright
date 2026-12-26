@@ -23,6 +23,9 @@ All notable changes to draftwright are recorded here, in the style of
 - A feature control frame on a half round hangs on its radius callout, as one on a bore hangs on its
   diameter's; where nothing else fits, the two move together and share one leader.
 
+- A callout that is moved late no longer runs through a hole's tag or is printed on it: the tags
+  are placed again beside it.
+
 - Allowing more sheets no longer moves a drawing that already fits on one.
 
 - A half round cut into the part whose centre no dimension places is reported (`feature_not_located`)

@@ -5738,6 +5738,7 @@ pub(crate) fn finish_presentation(
         retry_radial_corridor(effective.as_ref(), spec, &mut plan);
         crate::dims::finish_texture_lanes(effective.as_ref(), spec, &mut plan);
         crate::dims::callout_routes::finish_inch_contacts(effective.as_ref(), &mut plan);
+        settle_hole_tags(effective.as_ref(), &mut plan);
         crate::dims::gdt::cited_undrawn(&mut plan);
         crate::dims::pmi_policy::audit(effective.as_ref(), &plan.spec.clone(), &mut plan);
         if !crate::decision_overrides::reference_only()
@@ -5749,6 +5750,14 @@ pub(crate) fn finish_presentation(
         }
         Ok(plan)
     })
+}
+
+/// A callout that moved after the hole table was installed may run through a hole's tag. Place the
+/// tags again beside it, where every one of them still has a place.
+fn settle_hole_tags(analysis: &Analysis, plan: &mut Plan) {
+    if crate::hole_table::refresh_marks(analysis, plan) {
+        crate::dims::contacts::report(analysis, plan);
+    }
 }
 
 /// The established planner, also used unchanged for explicit controls and forced candidates.
@@ -7109,6 +7118,7 @@ fn plan_inner(analysis: &Analysis, spec: &Spec) -> Result<Plan, Invalid> {
             }
             retry_radial_corridor(analysis, spec, &mut plan);
             crate::dims::finish_texture_lanes(analysis, spec, &mut plan);
+            settle_hole_tags(analysis, &mut plan);
             crate::dims::gdt::cited_undrawn(&mut plan);
             if !crate::placement_intent::has_pins(spec) {
                 plan.record_dimension_labels();
