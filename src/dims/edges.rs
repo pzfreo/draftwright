@@ -436,10 +436,10 @@ pub(crate) fn left_out_problems(
                 code: LEFT_OUT.into(),
                 severity: "warning".into(),
                 message: format!(
-                    "{} is not drawn: {} shows its arc only as a hidden edge, so its leader would point at dashed line-work. To draw it all the same, name the view (set dimensions/{}/place/view to {view}).",
+                    "{} is not drawn: {} shows its arc only as a hidden edge, so its leader would point at dashed line-work. To draw it all the same, place it in {} in the Spec.",
                     crate::wording::capital(&crate::wording::item(&o.id, "", &o.label)),
                     crate::wording::view(&format!("v:{view}")),
-                    crate::items::key(&o.id)
+                    crate::wording::view(&format!("v:{view}"))
                 ),
                 // Its callout counts every half round of that radius, all of them hidden.
                 subjects: std::iter::once(o.id.clone())

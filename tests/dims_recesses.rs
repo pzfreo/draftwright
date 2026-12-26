@@ -693,9 +693,8 @@ fn a_half_rounds_radius_that_only_a_hidden_edge_shows_is_left_out_and_reported()
     // It says which entry draws it all the same; a tolerance or precision names it too. That
     // leaves the leader's own finding, so it is no fix to offer.
     let view = serde_json::json!({"view": "front"});
-    let place = format!("dimensions/{}/place/view", draftwright::items::key(id));
     assert!(
-        message.contains(&format!("set {place} to front")),
+        message.ends_with("place it in the front view in the Spec."),
         "{message}"
     );
     assert!(reported[0].fix.is_empty());
