@@ -282,20 +282,15 @@ fn a_quick_edit_keeps_a_hidden_half_rounds_radius_current() {
     };
     let (left_out, drawn) = ((false, 1, 1), (true, 0, 0));
     assert_eq!(state(&s), left_out);
-    // The rest of the offered edit holds the sheet, as a quick edit does by itself.
-    let offered = (s.state().problems.iter())
-        .find(|q| q.code == "feature_not_dimensioned")
-        .unwrap()
-        .fix[0]
-        .clone();
-    let place = offered.path.clone();
+    let place = format!("dimensions/{}/place", draftwright::items::key(id));
+    let shown = Op::set(place.clone(), json!({"view": "front"}));
     let height = format!(
         "dimensions/{}/omit",
         draftwright::items::key("d:envelope/height.length")
     );
     for (ops, want) in [
         (vec![Op::set(height, json!(true))], left_out),
-        (vec![offered], drawn),
+        (vec![shown], drawn),
         (vec![Op::remove(place)], left_out),
     ] {
         s.apply_incremental(&ops, true).unwrap();
@@ -313,11 +308,12 @@ fn a_quick_edit_refuses_to_make_the_general_radius_note_false() {
     };
     let mut s = open("boss_note");
     assert!(!note(&s));
-    let shown = (s.state().problems.iter())
-        .find(|q| q.code == "feature_not_dimensioned")
-        .unwrap()
-        .fix[0]
-        .clone();
+    let mut left_out = s.state().plan.omitted.iter();
+    let id = left_out.find(|o| o.label == "R7").unwrap().id.clone();
+    let shown = Op::set(
+        format!("dimensions/{}/place", draftwright::items::key(&id)),
+        json!({"view": "front"}),
+    );
     for (op, noted) in [(shown.clone(), true), (Op::remove(shown.path), false)] {
         let refused = s.apply_incremental(std::slice::from_ref(&op), true);
         assert!(refused.unwrap_err().message.contains("general radius note"));

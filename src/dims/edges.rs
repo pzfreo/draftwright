@@ -410,7 +410,7 @@ pub(super) const LEFT_OUT: &str = "feature_not_dimensioned";
 /// follows, where a feature's does in the others of that code.
 pub(crate) const LEFT_OUT_ID: &str = "p:feature_not_dimensioned:d:";
 
-/// Each radius *plan* has [`left_out`], with the edit that shows it on the hidden edge.
+/// Each radius *plan* has [`left_out`], and how to have it on the hidden edge all the same.
 pub(crate) fn left_out_problems(
     analysis: &crate::model::Analysis,
     plan: &crate::model::Plan,
@@ -436,22 +436,21 @@ pub(crate) fn left_out_problems(
                 code: LEFT_OUT.into(),
                 severity: "warning".into(),
                 message: format!(
-                    "{} is not drawn: {} shows its arc only as a hidden edge, so its leader would point at dashed line-work.",
+                    "{} is not drawn: {} shows its arc only as a hidden edge, so its leader would point at dashed line-work. To draw it all the same, name the view (set dimensions/{}/place/view to {view}).",
                     crate::wording::capital(&crate::wording::item(&o.id, "", &o.label)),
-                    crate::wording::view(&format!("v:{view}"))
+                    crate::wording::view(&format!("v:{view}")),
+                    crate::items::key(&o.id)
                 ),
                 // Its callout counts every half round of that radius, all of them hidden.
-                subjects: hidden_half_rounds(analysis)
-                    .iter()
-                    .filter(|id| radius(id).is_some_and(|r| r == stated))
-                    .cloned()
+                subjects: std::iter::once(o.id.clone())
+                    .chain(
+                        hidden_half_rounds(analysis)
+                            .iter()
+                            .filter(|id| radius(id).is_some_and(|r| r == stated))
+                            .cloned(),
+                    )
                     .collect(),
-                refs: vec![o.id.clone(), format!("v:{view}")],
-                // Naming the view is the author's word that the dashed edge will do.
-                fix: vec![crate::items::Op::set(
-                    format!("dimensions/{}/place", crate::items::key(&o.id)),
-                    serde_json::json!({"view": view}),
-                )],
+                refs: vec![format!("v:{view}")],
                 ..Default::default()
             })
         })

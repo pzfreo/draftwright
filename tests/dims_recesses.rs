@@ -682,7 +682,7 @@ fn a_half_rounds_radius_that_only_a_hidden_edge_shows_is_left_out_and_reported()
         .collect();
     assert_eq!(reported.len(), 1);
     assert_eq!(reported[0].severity, "warning");
-    assert_eq!(reported[0].subjects, ["f:cylindrical_profile:f6"]);
+    assert_eq!(reported[0].subjects, [id, "f:cylindrical_profile:f6"]);
     let message = &reported[0].message;
     assert!(
         message.contains("R9 is not drawn: the front view shows its arc only"),
@@ -690,13 +690,15 @@ fn a_half_rounds_radius_that_only_a_hidden_edge_shows_is_left_out_and_reported()
     );
     assert_eq!(codes(&default, "leader_to_hidden_edge"), 0);
 
-    // The offered edit names the view, as an author would; a precision names it too.
+    // It says which entry draws it all the same; a tolerance or precision names it too. That
+    // leaves the leader's own finding, so it is no fix to offer.
     let view = serde_json::json!({"view": "front"});
-    let place = format!("dimensions/{}/place", draftwright::items::key(id));
-    assert_eq!(
-        reported[0].fix[0],
-        draftwright::items::Op::set(place, view.clone())
+    let place = format!("dimensions/{}/place/view", draftwright::items::key(id));
+    assert!(
+        message.contains(&format!("set {place} to front")),
+        "{message}"
     );
+    assert!(reported[0].fix.is_empty());
     for spec in [
         serde_json::json!({"dimensions": {id: {"place": view}}}),
         serde_json::json!({"dimensions": {id: {"tolerance": "±0.2"}}}),

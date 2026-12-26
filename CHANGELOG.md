@@ -35,8 +35,8 @@ All notable changes to draftwright are recorded here, in the style of
   positions there stay drawn, and recognition JSON (`--features`) for such a part is still read.
 
 - The radius of a half round whose arc is only a hidden edge in the view along its axis is left out
-  and reported (`feature_not_dimensioned`), with the edit that shows it. A general radius note that
-  would then give it the wrong radius is replaced by a callout of the note's own radii.
+  and reported (`feature_not_dimensioned`); naming its view in the Spec draws it. A general radius
+  note that would then give it the wrong radius is replaced by a callout of the note's own radii.
 
 - Built on quiddity and haecceity 0.7.4 (was 0.7.3). More fillet and half-round radii are called out,
   cgb217's foot has its full height of 5 (it read 1 and 4), and a sphere has one diameter instead of
