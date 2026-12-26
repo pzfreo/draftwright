@@ -281,6 +281,7 @@ fn a_quick_edit_keeps_a_hidden_half_rounds_radius_current() {
     };
     let (left_out, drawn) = ((false, 1, 1), (true, 0, 0));
     assert_eq!(state(&s), left_out);
+    // The rest of the offered edit holds the sheet, as a quick edit does by itself.
     let offered = (s.state().problems.iter())
         .find(|q| q.code == "feature_not_dimensioned")
         .unwrap()
@@ -291,14 +292,13 @@ fn a_quick_edit_keeps_a_hidden_half_rounds_radius_current() {
         "dimensions/{}/omit",
         draftwright::items::key("d:envelope/height.length")
     );
-    for (op, want) in [
-        (Op::set(height, json!(true)), left_out),
-        (offered, drawn),
-        (Op::remove(place), left_out),
+    for (ops, want) in [
+        (vec![Op::set(height, json!(true))], left_out),
+        (vec![offered], drawn),
+        (vec![Op::remove(place)], left_out),
     ] {
-        let path = op.path.clone();
-        s.apply_incremental(&[op], true).unwrap();
-        assert_eq!(state(&s), want, "{path}");
+        s.apply_incremental(&ops, true).unwrap();
+        assert_eq!(state(&s), want, "{}", ops[0].path);
     }
 }
 

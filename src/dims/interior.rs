@@ -239,6 +239,50 @@ pub(super) fn exterior_proofs(
     prepared_proofs(analysis, views, true)
 }
 
+/// The proof of one camera, whatever its place and scale on the sheet.
+fn camera_proof(
+    analysis: &Analysis,
+    ink: &crate::model::projected_ink::EdgeInk,
+    direction: [f64; 3],
+    up: [f64; 3],
+    exterior: bool,
+) -> Option<std::rc::Rc<Proof>> {
+    let view = haecceity::hlr::View::new(direction, up)?;
+    let centre = crate::model::extent(analysis, &view).1;
+    let canonical = crate::planning::lookup::<bool>(analysis, "canonical-circular-recipes", &[])
+        .unwrap_or(false);
+    let key = serde_json::to_vec(&(direction, up, canonical, exterior))
+        // Invariant: Document fields and map keys have JSON representations; serialization performs no external I/O.
+        .expect("projection inputs serialize");
+    crate::planning::memo(analysis, "interior", key, || {
+        build_camera_with_exterior(ink, direction, up, centre, exterior).map(|mut p| {
+            // Replay the established comparison's old attachment recipe.
+            // Actual drawings always require visible physical attachments.
+            p.require_visible_attachment = !canonical;
+            std::rc::Rc::new(p)
+        })
+    })
+}
+
+/// Whether the view along *direction* shows every one of *points* on an edge, and each of those
+/// edges only hidden ([`Proof::hidden_tip`]). False without proof.
+pub(super) fn only_hidden(
+    analysis: &Analysis,
+    direction: [f64; 3],
+    up: [f64; 3],
+    mut points: impl Iterator<Item = [f64; 3]>,
+) -> bool {
+    let Some(ink) = analysis.edge_ink.as_ref() else {
+        return false;
+    };
+    let Some(view) = haecceity::hlr::View::new(direction, up) else {
+        return false;
+    };
+    camera_proof(analysis, ink, direction, up, false)
+        .filter(|proof| !proof.faces.is_empty())
+        .is_some_and(|proof| points.all(|p| proof.hidden(view.map(p), 0.05 + SLACK)))
+}
+
 fn prepared_proofs(
     analysis: &Analysis,
     views: &[PlannedView],
@@ -252,26 +296,10 @@ fn prepared_proofs(
         .filter(|v| v.cut.is_none() && v.id != "v:iso" && v.broken.is_none())
         .filter_map(|v| {
             let view = haecceity::hlr::View::new(v.direction, v.up)?;
-            let centre = crate::model::extent(analysis, &view).1;
             let canonical =
                 crate::planning::lookup::<bool>(analysis, "canonical-circular-recipes", &[])
                     .unwrap_or(false);
-            let key = serde_json::to_vec(&(v.direction, v.up, canonical, exterior))
-                // Invariant: Document fields and map keys have JSON representations; serialization performs no external I/O.
-                .expect("projection inputs serialize");
-            let mut proof = crate::planning::memo(analysis, "interior", key, || {
-                let prepared = if exterior {
-                    build_camera_with_exterior(ink, v.direction, v.up, centre, true)
-                } else {
-                    build(ink, v, centre)
-                };
-                prepared.map(|mut p| {
-                    // Replay the established comparison's old attachment recipe.
-                    // Actual drawings always require visible physical attachments.
-                    p.require_visible_attachment = !canonical;
-                    std::rc::Rc::new(p)
-                })
-            })?;
+            let mut proof = camera_proof(analysis, ink, v.direction, v.up, exterior)?;
             // Preserve the established eligibility of dimension/interior routing.
             // Only datum exterior placement opts into entirely turned views.
             if !exterior && proof.faces.is_empty() {
@@ -334,6 +362,7 @@ fn prepared_proofs(
         .collect()
 }
 
+#[cfg(test)]
 fn build(ink: &crate::model::projected_ink::EdgeInk, v: &PlannedView, centre: P2) -> Option<Proof> {
     build_camera(ink, v.direction, v.up, centre)
 }
@@ -538,7 +567,10 @@ impl Proof {
     /// viewer covers it, so the reader sees that edge as hidden ink (#226).
     pub(super) fn hidden_tip(&self, v: &PlannedView, tip: P2) -> bool {
         let q = self.model_point(v, tip);
-        let c = 0.05 / v.scale + SLACK;
+        self.hidden(q, 0.05 / v.scale + SLACK)
+    }
+
+    fn hidden(&self, q: P2, c: f64) -> bool {
         self.touches_model(q, c, false) && !self.touches_model(q, c, true)
     }
 

@@ -138,6 +138,23 @@ fn accepted_cad_frame_layout(file: &str) {
         assert_eq!(auxiliaries[0].parent, "v:front");
         assert!(!auxiliaries[0].edge_on);
     }
+    if file.contains("tc_10_") {
+        // Two bosses behind the part: only a hidden edge shows their arcs, so their radius is
+        // left out and reported once, and no other radius is lost with it.
+        assert!(p.dimensions.iter().all(|d| !d.label.contains("R7.5")));
+        let reported = |text: &str| {
+            let problems = p.problems.iter();
+            problems.filter(|q| q.message.contains(text)).count()
+        };
+        assert_eq!(reported("2× R7.5 is not drawn"), 1);
+        assert_eq!(reported("cannot assert a blanket radius"), 0);
+        // STC-10's general note would give the bosses its radius: its own blends are called out.
+        if file.starts_with("nist_stc") {
+            let mut blends = p.dimensions.iter().filter(|d| d.label == "4× R0.2");
+            assert!(blends.any(|d| d.placed.is_some()));
+            assert!(p.notes.iter().all(|n| !n.text.contains("UNSPECIFIED")));
+        }
+    }
     if file == "assembly_plate_pin.step" {
         for (faces, label) in [
             ("f1,11", "30"),

@@ -101,11 +101,16 @@ fn sites_by_view<'a>(a: &Analysis, group: &[&'a Feature]) -> ViewSites<'a> {
 }
 
 /// Automatic notes carry explicit measurement identities; prose authored in Spec never does.
-pub(crate) fn notes(a: &Analysis, units: crate::units::Units) -> Vec<(NoteSpec, Vec<Measurement>)> {
-    let fmt = |v| crate::dims::fmt_in(v, units);
+pub(crate) fn notes(a: &Analysis, spec: &crate::model::Spec) -> Vec<(NoteSpec, Vec<Measurement>)> {
+    let fmt = |v| crate::dims::fmt_in(v, spec.units);
     let groups = groups(a);
     let mut out = Vec::new();
-    if let Some(i) = general(&groups) {
+    // [`call_out_general`] may have called the group out instead.
+    let called_out = |group: &[&Feature]| {
+        let id = want_id(&group[0].id, "blend.radius");
+        (super::pmi_policy::wants(a, spec).0.iter()).any(|w| w.id == id)
+    };
+    if let Some(i) = general(&groups).filter(|&i| !called_out(&groups[i])) {
         let group = &groups[i];
         out.push((
             NoteSpec {
@@ -150,8 +155,52 @@ fn projected_sites(view: &str, sites: impl Iterator<Item = [f64; 3]>) -> Vec<[f6
     out
 }
 
+/// The callout of one group of equal blends, where a principal view shows one of them.
+fn group_want(a: &Analysis, units: crate::units::Units, group: &[&Feature]) -> Option<Want> {
+    let fmt = |v| crate::dims::fmt_in(v, units);
+    let by_view = sites_by_view(a, group);
+    let (&(view, _axis), sites) = by_view
+        .iter()
+        .min_by_key(|(key, sites)| (std::cmp::Reverse(sites.len()), **key))?;
+    // Invariant: Groups are nonempty and contain only features with a read radius.
+    let r = radius(group[0]).unwrap();
+    let terms = if group.len() > 1 {
+        vec![format!("{}×", group.len()), format!("R{}", fmt(r))]
+    } else {
+        vec![format!("R{}", fmt(r))]
+    };
+    Some(Want {
+        units,
+        id: want_id(&group[0].id, "blend.radius"),
+        views: vec![view],
+        value: r,
+        terms,
+        measurements: measurements(group),
+        basis: "equal displayed blend radii are stated once, with an exact measurement claim for every occurrence and a leader on a proven trimmed surface".into(),
+        shape: Shape::Callout {
+            arcs: Vec::new(),
+            sites: projected_sites(view, sites.iter().map(|(p, _)| *p))
+                .into_iter()
+                .map(|p| (p, 0.0))
+                .collect(),
+        },
+        turning: None,
+    })
+}
+
+/// The general note would give its radius to one [`super::edges::left_out`]. Its own blends are
+/// then called out like any other group.
+pub(super) fn call_out_general(a: &Analysis, spec: &crate::model::Spec, wants: &mut Vec<Want>) {
+    if !wants.iter().any(|w| super::edges::left_out(a, spec, w)) {
+        return;
+    }
+    let groups = groups(a);
+    if let Some(want) = general(&groups).and_then(|i| group_want(a, spec.units, &groups[i])) {
+        wants.push(want);
+    }
+}
+
 fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
-    let fmt = |v| crate::dims::fmt_in(v, cx.spec.units);
     let a = cx.analysis;
     let groups = groups(a);
     let general = general(&groups);
@@ -168,32 +217,16 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
         if Some(i) == general {
             continue;
         }
-        let by_view = sites_by_view(a, group);
-        let Some((&(view, _axis), sites)) = by_view
-            .iter()
-            .min_by_key(|(key, sites)| (std::cmp::Reverse(sites.len()), **key))
-        else {
-            for f in group {
-                problems.push(problem(
-                    f,
-                    "no principal view has a proven attachment on its trimmed blend surface",
-                ));
-            }
+        if let Some(want) = group_want(a, cx.spec.units, group) {
+            wants.push(want);
             continue;
-        };
-        // Invariant: Groups are nonempty and contain only features with a read radius.
-        let r = radius(group[0]).unwrap();
-        let terms = if group.len() > 1 {
-            vec![format!("{}×", group.len()), format!("R{}", fmt(r))]
-        } else {
-            vec![format!("R{}", fmt(r))]
-        };
-        wants.push(Want { units: cx.spec.units,
-            id: want_id(&group[0].id, "blend.radius"), views: vec![view], value: r,
-            terms, measurements: measurements(group),
-            basis: "equal displayed blend radii are stated once, with an exact measurement claim for every occurrence and a leader on a proven trimmed surface".into(),
-            shape: Shape::Callout { arcs: Vec::new(),  sites: projected_sites(view, sites.iter().map(|(p, _)| *p)).into_iter().map(|p| (p, 0.0)).collect() }, turning: None,
-        });
+        }
+        for f in group {
+            problems.push(problem(
+                f,
+                "no principal view has a proven attachment on its trimmed blend surface",
+            ));
+        }
     }
     (wants, problems)
 }

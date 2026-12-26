@@ -651,19 +651,22 @@ fn a_blind_half_round_without_a_position_is_reported() {
     assert_eq!(located(true), [second, first]);
 }
 
+/// The finished drawing of one of the half-round boss parts: only it checks where leaders end.
+fn half_round_bosses(file: &str, spec: serde_json::Value) -> Plan {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/parts")
+        .join(file);
+    let (_, a) = model::analyse_native(&file).unwrap();
+    let spec: Spec = serde_json::from_value(spec).unwrap();
+    model::plan_recovered(&a, &spec).unwrap()
+}
+
 /// The front view shows the arc of a half-round boss behind the part only as a hidden edge, so its
 /// radius is left out and reported. A Spec that names the dimension keeps it, dashed edge and all.
 #[test]
 fn a_half_rounds_radius_that_only_a_hidden_edge_shows_is_left_out_and_reported() {
     let id = "d:f:cylindrical_profile:f6/cylindrical_profile.radius";
-    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/parts/half-round-boss-behind.step.gz");
-    let (_, a) = model::analyse_native(&file).unwrap();
-    // The finished drawing: only it checks where its leaders end.
-    let plan = |spec| {
-        let spec: Spec = serde_json::from_value(spec).unwrap();
-        model::plan_recovered(&a, &spec).unwrap()
-    };
+    let plan = |spec| half_round_bosses("half-round-boss-behind.step.gz", spec);
     let codes = |p: &Plan, code: &str| p.problems.iter().filter(|q| q.code == code).count();
 
     let default = plan(serde_json::json!({}));
@@ -680,25 +683,44 @@ fn a_half_rounds_radius_that_only_a_hidden_edge_shows_is_left_out_and_reported()
     assert_eq!(reported.len(), 1);
     assert_eq!(reported[0].severity, "warning");
     assert_eq!(reported[0].subjects, ["f:cylindrical_profile:f6"]);
+    let message = &reported[0].message;
     assert!(
-        reported[0]
-            .message
-            .starts_with("R9 is not drawn: the front view shows its arc only")
+        message.contains("R9 is not drawn: the front view shows its arc only"),
+        "{message}"
     );
     assert_eq!(codes(&default, "leader_to_hidden_edge"), 0);
 
-    // The offered edit is the Spec entry that shows it.
+    // The offered edit names the view, as an author would; a precision names it too.
     let view = serde_json::json!({"view": "front"});
     let place = format!("dimensions/{}/place", draftwright::items::key(id));
     assert_eq!(
-        reported[0].fix,
-        [draftwright::items::Op::set(place, view.clone())]
+        reported[0].fix[0],
+        draftwright::items::Op::set(place, view.clone())
     );
-    let named = plan(serde_json::json!({"dimensions": {id: {"place": view}}}));
-    let drawn = named.dimensions.iter().find(|d| d.id == id).unwrap();
-    assert!(drawn.placed.is_some());
-    assert_eq!(codes(&named, "feature_not_dimensioned"), 0);
-    assert_eq!(codes(&named, "leader_to_hidden_edge"), 1);
+    for spec in [
+        serde_json::json!({"dimensions": {id: {"place": view}}}),
+        serde_json::json!({"dimensions": {id: {"tolerance": "0.2"}}}),
+        serde_json::json!({"precision": {id: 1}}),
+    ] {
+        let named = plan(spec.clone());
+        let drawn = named.dimensions.iter().find(|d| d.id == id);
+        assert!(drawn.is_some_and(|d| d.placed.is_some()), "{spec}");
+        assert_eq!(codes(&named, "feature_not_dimensioned"), 0, "{spec}");
+        assert_eq!(codes(&named, "leader_to_hidden_edge"), 1, "{spec}");
+    }
+}
+
+/// One callout counts a hidden boss and an equal one the plan view shows. It is not left out.
+#[test]
+fn a_radius_a_view_shows_on_one_half_round_is_not_left_out() {
+    let plan = half_round_bosses("half-round-bosses.step.gz", serde_json::json!({}));
+    let drawn = plan.dimensions.iter().find(|d| d.label == "2× R9");
+    assert!(drawn.is_some_and(|d| d.placed.is_some()));
+    assert!(
+        plan.problems
+            .iter()
+            .all(|p| p.code != "feature_not_dimensioned")
+    );
 }
 
 /// mfcadpp_holdout/467's slot length starts at its half round's centre, to within the hundredth

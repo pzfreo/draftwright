@@ -337,33 +337,107 @@ fn exact_half_round(analysis: &crate::model::Analysis, id: &str) -> bool {
     })
 }
 
-/// Whether *w* is a radius of exact half rounds whose arcs view *v* shows only as hidden edges, so
-/// its leader could end nowhere else. Such a radius is left out and reported unless the Spec names
-/// it; every other callout keeps its leader and `leader_to_hidden_edge`.
-pub(super) fn hidden_half_rounds(
+/// The exact half rounds whose arc the principal view along their axis shows only as a hidden
+/// edge: no leader to them could end on a visible one.
+fn hidden_half_rounds(
     analysis: &crate::model::Analysis,
+) -> std::rc::Rc<std::collections::BTreeSet<String>> {
+    crate::planning::memo(analysis, "hidden-half-rounds", Vec::new(), || {
+        let hidden = |f: &&Feature| {
+            exact_half_round(analysis, &f.id)
+                && crate::model::VIEWS[..3].iter().any(|(_, direction, up)| {
+                    let mut tips = analysis
+                        .radius_arcs
+                        .get(&f.id)
+                        .into_iter()
+                        .flatten()
+                        .filter(|arc| crate::radius::seen_end_on(arc.axis, *direction))
+                        .flat_map(|arc| arc.tips.iter().copied())
+                        .peekable();
+                    tips.peek().is_some()
+                        && super::interior::only_hidden(analysis, *direction, *up, tips)
+                })
+        };
+        std::rc::Rc::new(
+            (analysis.features.iter().filter(hidden))
+                .map(|f| f.id.clone())
+                .collect(),
+        )
+    })
+}
+
+/// Whether *w* is left out by default: a radius all of whose members are
+/// [`hidden_half_rounds`] (Paul, 2026-12-26). One the Spec names or the file's PMI states is
+/// drawn, and every other callout keeps its leader and `leader_to_hidden_edge`.
+pub(super) fn left_out(
+    analysis: &crate::model::Analysis,
+    spec: &crate::model::Spec,
     w: &Want,
-    v: &crate::model::PlannedView,
-    frame: &super::Frame,
-    proof: &super::interior::Proof,
 ) -> bool {
-    if w.measurements.is_empty()
-        || !w
-            .measurements
-            .iter()
-            .all(|m| exact_half_round(analysis, &m.feature))
-    {
-        return false;
-    }
-    let mut tips = w
-        .measurements
+    w.id.ends_with("/cylindrical_profile.radius")
+        && spec.dimension_source == crate::model::DimensionSource::Auto
+        && (spec.dimensions.get(&w.id)).is_none_or(|e| *e == Default::default())
+        && super::precision::leading(spec, w).is_none()
+        && !super::pmi_policy::source_dimension(analysis, w)
+        && !w.measurements.is_empty()
+        && {
+            let hidden = hidden_half_rounds(analysis);
+            w.measurements.iter().all(|m| hidden.contains(&m.feature))
+        }
+}
+
+/// The code and state of a radius [`left_out`].
+pub(super) const LEFT_OUT: &str = "feature_not_dimensioned";
+/// The start of the ID of its problem, which only [`left_out_problems`] makes: a dimension's ID
+/// follows, where a feature's does in the others of that code.
+pub(crate) const LEFT_OUT_ID: &str = "p:feature_not_dimensioned:d:";
+
+/// Each radius *plan* has [`left_out`], with the edit that shows it on the hidden edge.
+pub(crate) fn left_out_problems(
+    analysis: &crate::model::Analysis,
+    plan: &crate::model::Plan,
+) -> Vec<Problem> {
+    let units = plan.sheet.units;
+    let radius = |id: &str| {
+        let f = analysis.features.iter().find(|f| f.id == id)?;
+        Some(crate::dims::fmt_in(size(f, "radius").ok()?, units))
+    };
+    plan.omitted
         .iter()
-        .filter_map(|m| analysis.radius_arcs.get(&m.feature))
-        .flatten()
-        .filter(|arc| crate::radius::seen_end_on(arc.axis, v.direction))
-        .flat_map(|arc| &arc.tips)
-        .peekable();
-    tips.peek().is_some() && tips.all(|&tip| proof.hidden_tip(v, frame.page(tip)))
+        .filter(|o| o.state == crate::items::State::not_drawable(LEFT_OUT))
+        .filter_map(|o| {
+            let first =
+                (o.id.strip_prefix("d:")?).strip_suffix("/cylindrical_profile.radius")?;
+            let arc = analysis.radius_arcs.get(first)?.first()?;
+            let (view, ..) = crate::model::VIEWS[..3]
+                .iter()
+                .find(|(_, direction, _)| crate::radius::seen_end_on(arc.axis, *direction))?;
+            let stated = radius(first)?;
+            Some(Problem {
+                id: format!("p:feature_not_dimensioned:{}", o.id),
+                code: LEFT_OUT.into(),
+                severity: "warning".into(),
+                message: format!(
+                    "{} is not drawn: {} shows its arc only as a hidden edge, so its leader would point at dashed line-work.",
+                    crate::wording::capital(&crate::wording::item(&o.id, "", &o.label)),
+                    crate::wording::view(&format!("v:{view}"))
+                ),
+                // Its callout counts every half round of that radius, all of them hidden.
+                subjects: hidden_half_rounds(analysis)
+                    .iter()
+                    .filter(|id| radius(id).is_some_and(|r| r == stated))
+                    .cloned()
+                    .collect(),
+                refs: vec![o.id.clone(), format!("v:{view}")],
+                // Naming the view is the author's word that the dashed edge will do.
+                fix: vec![crate::items::Op::set(
+                    format!("dimensions/{}/place", crate::items::key(&o.id)),
+                    serde_json::json!({"view": view}),
+                )],
+                ..Default::default()
+            })
+        })
+        .collect()
 }
 
 /// The ID suffix of [`unlocated_half_rounds`]' findings, which only this check makes and clears.

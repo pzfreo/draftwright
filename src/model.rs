@@ -8247,7 +8247,7 @@ fn plan_with_presentation(
     let mut radius_notes = if crate::dims::pmi_policy::strict(analysis, spec) {
         Vec::new()
     } else {
-        crate::dims::blends::notes(analysis, spec.units)
+        crate::dims::blends::notes(analysis, spec)
     };
     for (note, _) in &mut radius_notes {
         if let Some(text) = spec.annotations.get(&note.id).and_then(|a| a.text.as_ref()) {
