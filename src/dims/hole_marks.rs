@@ -717,6 +717,17 @@ const CYLINDER_RIM: &str = "its cylinder's rim";
 pub(super) const CYLINDER_HIDDEN: &str = " (drawn hidden: no view shows its rim visible)";
 /// The `side` a frame on a leader to its hole settles with.
 const LEADER: &str = "leader";
+/// The name of a hole's tag as a mark, before the tag's text.
+const TABLE_TAG: &str = "its hole table tag ";
+
+/// Whether *g* hangs on the hole table tag *tag*, and so must stay beside it.
+pub(crate) fn hangs_on_tag(g: &crate::dims::gdt::PlannedGdt, tag: &str) -> bool {
+    g.placed.is_some()
+        && g.basis.split_once(TABLE_TAG).is_some_and(|(_, rest)| {
+            (rest.strip_prefix(tag))
+                .is_some_and(|after| !after.starts_with(|c: char| c.is_alphanumeric() || c == '/'))
+        })
+}
 /// How far beyond the hole's rim a leader's bend may stand, paper mm, nearest first.
 const REACH: [f64; 11] = [
     4.0, 6.0, 8.0, 11.0, 15.0, 20.0, 27.0, 36.0, 48.0, 64.0, 85.0,
@@ -2159,7 +2170,7 @@ fn mark(plan: &Plan, named: &BTreeSet<&str>, view: &str) -> Option<Mark> {
         label_box: b.label_box?,
         from: b.leader.map_or(b.at, |l| l[0]),
         tag: true,
-        name: format!("its hole table tag {}", b.tag),
+        name: format!("{TABLE_TAG}{}", b.tag),
     })
 }
 
