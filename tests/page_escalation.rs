@@ -774,7 +774,7 @@ fn a_smaller_fallback_keeps_the_authors_notes_and_table() {
         .map(|n| json!({"id": format!("n:{n}"), "text": format!("NOTE {n}: {text}")}))
         .collect();
     let rows: Vec<_> = std::iter::once(["OP".to_string(), "NOTE".to_string()])
-        .chain((1..=38).map(|n| {
+        .chain((1..=39).map(|n| {
             [
                 n.to_string(),
                 format!("OPERATION NUMBER {n} ON THIS PART, SEE THE ROUTE CARD FOR THE BATCH"),
@@ -792,4 +792,5 @@ fn a_smaller_fallback_keeps_the_authors_notes_and_table() {
         .map(|p| &p.message)
         .collect();
     assert!(missing.is_empty(), "{:?}: {missing:?}", sheet(&plan));
+    assert_eq!(plan.sheet.size, "A0");
 }
