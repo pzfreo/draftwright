@@ -1361,6 +1361,15 @@ fn place_with_obstacles_uncached(
             }
         }
     }
+    // A callout with no route at all (its view shows none of its edges) has nothing to choose. It
+    // stays unplaced, which the plan reports, and leaves the joint solve to the others.
+    let routed: Vec<bool> = inventories.iter().map(|v| !v.is_empty()).collect();
+    for lists in [&mut inventories, &mut baseline, &mut baseline_original] {
+        let mut kept = routed.iter();
+        lists.retain(|_| kept.next() == Some(&true));
+    }
+    let mut kept = routed.iter();
+    jobs.retain(|_| kept.next() == Some(&true));
     // Semantic PMI claims its strips after dimensions. Until those strips participate in the
     // joint solve, retain the established objective rather than planning PMI twice as a probe.
     let defects = |inv: &[Vec<Candidate>], selected: &[usize]| {

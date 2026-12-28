@@ -65,3 +65,48 @@ fn nist_stc_10_renders() {
         .collect();
     assert!(undrawn.is_empty(), "{undrawn:?}");
 }
+
+/// draftwright#670: the front view shows the smaller disc's rim only hidden, and the round end
+/// hides the disc from the side. Its diameter was given to the side view, where no leader can end
+/// on a visible edge, and the render stopped with an index error. The plan view shows the disc and
+/// carries it. Without a plan view it is drawn at its hidden rim, and the drawing says so.
+#[test]
+fn a_disc_hidden_from_the_side_is_dimensioned_where_it_shows() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/parts");
+    let size = |plan: &draftwright::model::Plan, label: &str| {
+        let d = plan.dimensions.iter().find(|d| d.label == label);
+        d.filter(|d| d.placed.is_some()).map(|d| d.view.clone())
+    };
+    let hidden = |plan: &draftwright::model::Plan| {
+        plan.problems
+            .iter()
+            .filter(|p| p.code == "leader_to_hidden_edge" && p.message.contains('ø'))
+            .count()
+    };
+    for (name, labels) in [
+        ("discs-behind-round-end", ["ø72", "ø80"]),
+        ("discs-behind-round-end-small", ["ø60", "ø68"]),
+        ("discs-behind-round-end-large", ["ø88", "ø100"]),
+    ] {
+        let step = root.join(format!("{name}.step.gz"));
+        let (plan, files) = api::render_from(
+            &step,
+            Features::Native,
+            &Spec::default(),
+            &["svg"],
+            api::DPI,
+        )
+        .unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(size(&plan, labels[0]).as_deref(), Some("v:plan"), "{name}");
+        assert_eq!(size(&plan, labels[1]).as_deref(), Some("v:front"), "{name}");
+        assert_eq!(hidden(&plan), 0, "{name}: {:?}", plan.problems);
+    }
+    let spec: Spec =
+        serde_json::from_value(serde_json::json!({"views": {"plan": {"omit": true}}})).unwrap();
+    let step = root.join("discs-behind-round-end.step.gz");
+    let (_, a) = draftwright::model::analyse_native(&step).unwrap();
+    let plan = draftwright::model::plan(&a, &spec).unwrap();
+    assert_eq!(size(&plan, "ø72").as_deref(), Some("v:front"));
+    assert_eq!(hidden(&plan), 1, "{:?}", plan.problems);
+}

@@ -4843,6 +4843,20 @@ fn plan_inventory_ordered(
                 subjects: vec![w.id.clone()],
                 ..Default::default()
             });
+        } else if placed.is_none()
+            && let Some(v) = chosen.filter(|_| matches!(w.shape, Shape::Callout { .. }))
+        {
+            problems.push(Problem {
+                id: format!("p:view_plan_incomplete:{}", w.id),
+                code: "view_plan_incomplete".into(),
+                severity: "error".into(),
+                message: format!(
+                    "{} is not drawn: the {v} view shows no edge its leader could point at. Name a view in the Spec that shows the feature.",
+                    crate::wording::capital(&wording_of(&w))
+                ),
+                subjects: vec![w.id.clone()],
+                ..Default::default()
+            });
         } else if placed.is_none() {
             missing
                 .entry((

@@ -374,6 +374,37 @@ pub(super) fn prefer_established(analysis: &Analysis, wants: &mut [Want]) {
     }
 }
 
+/// Where a leader can meet round boss *b* of diameter *d* in a view across its axis (looking
+/// from *toward*): on its wall's two outer lines and on the rims of its two ends.
+fn profile_stations(b: &Boss, d: f64, toward: P3) -> Vec<P3> {
+    let Some(radial) = (0..3).find(|&k| k != b.axis && toward[k] == 0.0) else {
+        return Vec::new();
+    };
+    let mut sites = Vec::new();
+    let base = b.base.unwrap_or(b.top);
+    for c in [base, scale3(add(base, b.top), 0.5), b.top] {
+        for sign in [-1.0, 1.0] {
+            let mut p = c;
+            p[radial] += sign * d / 2.0;
+            sites.push(p);
+        }
+    }
+    // End-cap rim stations project onto the visible cap edge too. They
+    // avoid a size's own wall-height witness without inventing an anchor.
+    for c in [base, b.top] {
+        for fraction in [-0.5_f64, 0.0, 0.5] {
+            let mut p = c;
+            p[radial] += fraction * d / 2.0;
+            let across = (1.0 - fraction * fraction).sqrt() * d / 2.0;
+            for k in 0..3 {
+                p[k] += toward[k] * across;
+            }
+            sites.push(p);
+        }
+    }
+    sites
+}
+
 /// The same counted cylindrical statement, with physical attachment stations
 /// on the visible profile's generators and end rims. The selected view determines
 /// the radial axis; an explicitly requested end view keeps circular rim sites.
@@ -408,29 +439,11 @@ pub(super) fn route_profile(analysis: &Analysis, w: &mut Want, view: &str) {
             sites.push((b.top, d / 2.0));
             continue;
         }
-        let Some(radial) = (0..3).find(|&k| k != b.axis && toward[k] == 0.0) else {
-            continue;
-        };
-        let base = b.base.unwrap_or(b.top);
-        for c in [base, scale3(add(base, b.top), 0.5), b.top] {
-            for sign in [-1.0, 1.0] {
-                let mut p = c;
-                p[radial] += sign * d / 2.0;
-                sites.push((p, 0.0));
-            }
-        } // End-cap rim stations project onto the visible cap edge too. They
-        // avoid a size's own wall-height witness without inventing an anchor.
-        for c in [base, b.top] {
-            for fraction in [-0.5_f64, 0.0, 0.5] {
-                let mut p = c;
-                p[radial] += fraction * d / 2.0;
-                let across = (1.0 - fraction * fraction).sqrt() * d / 2.0;
-                for k in 0..3 {
-                    p[k] += toward[k] * across;
-                }
-                sites.push((p, 0.0));
-            }
-        }
+        sites.extend(
+            profile_stations(&b, d, *toward)
+                .into_iter()
+                .map(|p| (p, 0.0)),
+        );
     }
     if !sites.is_empty() {
         w.shape = Shape::Callout {
@@ -815,7 +828,22 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
                 .is_some_and(|r| r.recogniser.starts_with("quiddity-rust "))
             && super::interior::visible_circular_rims(analysis, view, &sites) == Some(false);
         let views = if profile {
+            // Another part of the piece can hide the boss from a side too (#670).
+            let shown = |name: &str| {
+                super::TOWARD.iter().any(|(n, toward)| {
+                    let stations: Vec<P3> = (members.iter().map(|&m| &bosses[m]))
+                        .flat_map(|b| match b.section {
+                            Section::Round(d) => profile_stations(b, d, *toward),
+                            Section::Polygon { .. } => Vec::new(),
+                        })
+                        .collect();
+                    *n == name
+                        && super::interior::visible_stations(analysis, name, &stations)
+                            != Some(false)
+                })
+            };
             let mut v = profile_views(first.axis);
+            v.retain(|name| shown(name));
             v.push(view);
             v
         } else {
