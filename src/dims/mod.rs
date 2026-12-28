@@ -326,7 +326,6 @@ fn carries(w: &Want, v: &str) -> bool {
 /// shown leaves it to its default view and says so (a warning on its ID). A view that cannot
 /// carry it is refused, with the views that can.
 fn chosen_views(
-    analysis: &Analysis,
     wants: &mut [Want],
     spec: &Spec,
     frames: &BTreeMap<&str, Frame>,
@@ -344,11 +343,6 @@ fn chosen_views(
         };
         if auxiliary.get(&w.id).copied() == Some(v) {
             continue;
-        }
-        if !w.views.contains(&v)
-            && let Some(hiding) = bosses::named_view(analysis, w, v)
-        {
-            w.views.push(hiding);
         }
         let able: Vec<&'static str> = w.views.iter().copied().filter(|c| carries(w, c)).collect();
         let Some(&v) = able.iter().find(|c| **c == v) else {
@@ -2108,13 +2102,7 @@ fn lanes_uncached(
         })
         .collect();
     if spec.dimensions.values().any(|d| d.between.is_some()) {
-        problems.extend(chosen_views(
-            analysis,
-            &mut wants,
-            spec,
-            &frames,
-            &BTreeMap::new(),
-        )?);
+        problems.extend(chosen_views(&mut wants, spec, &frames, &BTreeMap::new())?);
     }
     // A cut corner's station drawn on the open side its corner lies on (#217,
     // [`placement::station_strip`]) may take a strip nothing else uses: it reserves its lane.
@@ -2532,7 +2520,7 @@ pub(crate) fn reserve_linear_intent(
             )
         })
         .collect();
-    chosen_views(analysis, &mut wants, spec, &frames, &BTreeMap::new())?;
+    chosen_views(&mut wants, spec, &frames, &BTreeMap::new())?;
     plates::prefer_readable(analysis, &mut wants, &frames, Some(spec));
     let (chosen, _) = route(&mut wants, &frames, analysis, &BTreeMap::new());
     let owner = placement::owners(analysis, spec, &wants, &chosen);
@@ -3374,9 +3362,7 @@ fn plan_inventory_ordered(
         .collect();
     detail_routes(analysis, &mut wants, views);
     let authored_ownership = authored::ownership(analysis, spec, &wants);
-    problems.extend(chosen_views(
-        analysis, &mut wants, spec, &frames, &auxiliary,
-    )?);
+    problems.extend(chosen_views(&mut wants, spec, &frames, &auxiliary)?);
     plates::prefer_readable(analysis, &mut wants, &frames, Some(spec));
     let (mut chosen, mut end_on) = route(&mut wants, &frames, analysis, &auxiliary);
     // Display intent may not silently undo the established one-owner span grouping.

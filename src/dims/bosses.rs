@@ -336,22 +336,43 @@ pub(super) fn not_dimensioned(f: &Feature, why: &str) -> Problem {
     }
 }
 
-/// The view across a round boss that the Spec names for its diameter (*view*), where the default
-/// passes it over because it hides the boss: the Spec may still have it. Only for a boss whose rim
-/// its end view hides, as the others keep that view.
-pub(super) fn named_view(analysis: &Analysis, w: &Want, view: &str) -> Option<&'static str> {
-    let Shape::Callout { sites, .. } = &w.shape else {
-        return None;
+/// The view across a round boss that the Spec names for its diameter, where the default passes it
+/// over because it hides the boss (#670): the Spec may still have it, so it joins the views of
+/// *wants*. Only for a boss whose rim its end view hides, as the others keep that view.
+pub(super) fn named_views(analysis: &Analysis, spec: &crate::model::Spec, wants: &mut [Want]) {
+    if spec.dimensions.is_empty() {
+        return;
+    }
+    let Some(recognition) = &analysis.recognition else {
+        return;
     };
-    let end = *w.views.last()?;
-    let axis = (0..3).find(|&k| end_on(k) == end)?;
-    let name = profile_views(axis).into_iter().find(|name| *name == view)?;
-    (w.measurements
-        .iter()
-        .all(|m| m.parameter == "boss.diameter")
-        && sites.iter().all(|(_, r)| *r > 0.0)
-        && super::interior::visible_circular_rims(analysis, end, sites) == Some(false))
-    .then_some(name)
+    let frame = QFrame(recognition.frame);
+    for w in wants {
+        let Some(named) = spec.dimensions.get(&w.id).and_then(|e| {
+            let place = e.place.as_ref().and_then(|p| p.view.as_deref());
+            place.or(e.view.as_deref())
+        }) else {
+            continue;
+        };
+        let Shape::Callout { sites, .. } = &w.shape else {
+            continue;
+        };
+        let Some(b) = (w.measurements.iter())
+            .find(|m| m.parameter == "boss.diameter")
+            .and_then(|m| analysis.features.iter().find(|f| f.id == m.feature))
+            .and_then(|f| read(f, &frame).ok())
+            .filter(|b| b.base.is_some() && matches!(b.section, Section::Round(_)))
+        else {
+            continue;
+        };
+        let view = (profile_views(b.axis).into_iter()).find(|v| *v == named);
+        if let Some(view) = view.filter(|v| !w.views.contains(v))
+            && super::interior::visible_circular_rims(analysis, end_on(b.axis), sites)
+                == Some(false)
+        {
+            w.views.push(view);
+        }
+    }
 }
 
 /// Keep an established exterior statement's view. A formerly interior statement
@@ -848,7 +869,7 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
         let mut walls_shown = false;
         let views = if profile {
             // Another part of the piece can hide the boss from a side too (#670): such a view is
-            // taken only where the Spec names it ([`named_view`]).
+            // taken only where the Spec names it ([`named_views`]).
             let shown = |name: &str| {
                 super::TOWARD.iter().any(|(n, toward)| {
                     let stations: Vec<P3> = (members.iter().map(|&m| &bosses[m]))

@@ -84,6 +84,7 @@ pub(super) fn wants(
     super::blends::call_out_general(a, s, &mut result.0);
     super::blends::count_equal(a, s, &mut result.0);
     super::gussets::apply(s, &mut result.0);
+    super::bosses::named_views(a, s, &mut result.0);
     keep_pinned_origins(a, s, &mut result.0, &mut result.1);
     result
 }

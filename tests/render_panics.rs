@@ -138,6 +138,21 @@ fn a_disc_hidden_from_the_side_is_dimensioned_where_it_shows() {
         let plan = draftwright::model::plan(&a, &fixed).unwrap();
         assert_eq!(size(&plan, "ø72").as_deref(), Some("v:plan"), "{ops}");
     }
+    // A threaded boss's diameter carries the thread as well, and may be placed there too.
+    let spec: Spec = serde_json::from_value(serde_json::json!({
+        "features": {"f:boss:f14": {"thread": {"designation": "M72x4"}}},
+        "dimensions": {id: {"view": "side"}},
+    }))
+    .unwrap();
+    let plan = draftwright::model::plan(&a, &spec).unwrap();
+    let threaded = plan.dimensions.iter().find(|d| &d.id == id).unwrap();
+    assert_eq!(threaded.view, "v:side");
+    assert!(
+        threaded
+            .measurements
+            .iter()
+            .any(|m| m.parameter == "thread")
+    );
     // With the plan and front views omitted too, the advice is to restore them.
     let spec: Spec = serde_json::from_value(
         serde_json::json!({"views": {"plan": {"omit": true}, "front": {"omit": true}}}),
