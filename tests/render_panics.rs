@@ -109,4 +109,26 @@ fn a_disc_hidden_from_the_side_is_dimensioned_where_it_shows() {
     let plan = draftwright::model::plan(&a, &spec).unwrap();
     assert_eq!(size(&plan, "ø72").as_deref(), Some("v:front"));
     assert_eq!(hidden(&plan), 1, "{:?}", plan.problems);
+    // A Spec may still name the side view. No leader is possible there: the diameter is reported
+    // by name, the rest is drawn, and the offered fix puts it back in the plan view.
+    let id = &(plan.dimensions.iter().find(|d| d.label == "ø72"))
+        .unwrap()
+        .id;
+    let spec: Spec =
+        serde_json::from_value(serde_json::json!({"dimensions": {id: {"view": "side"}}})).unwrap();
+    let plan = draftwright::model::plan(&a, &spec).unwrap();
+    let undrawn: Vec<_> = (plan.dimensions.iter().filter(|d| d.placed.is_none()))
+        .map(|d| &d.id)
+        .collect();
+    assert_eq!(undrawn, [id]);
+    let reports: Vec<_> = (plan.problems.iter())
+        .filter(|p| p.code == "view_plan_incomplete")
+        .collect();
+    assert_eq!(reports.len(), 1, "{:?}", plan.problems);
+    assert_eq!(reports[0].subjects, std::slice::from_ref(id));
+    assert!(reports[0].message.starts_with("Ø72 is not drawn"));
+    let fixed =
+        draftwright::model::edit(&spec, &serde_json::to_value(&reports[0].fix).unwrap()).unwrap();
+    let plan = draftwright::model::plan(&a, &fixed).unwrap();
+    assert_eq!(size(&plan, "ø72").as_deref(), Some("v:plan"));
 }

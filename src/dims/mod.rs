@@ -4846,15 +4846,26 @@ fn plan_inventory_ordered(
         } else if placed.is_none()
             && let Some(v) = chosen.filter(|_| matches!(w.shape, Shape::Callout { .. }))
         {
+            let named = (spec.dimensions.get(&w.id)).is_some_and(|e| e.view.is_some());
             problems.push(Problem {
                 id: format!("p:view_plan_incomplete:{}", w.id),
                 code: "view_plan_incomplete".into(),
                 severity: "error".into(),
                 message: format!(
-                    "{} is not drawn: the {v} view shows no edge its leader could point at. Name a view in the Spec that shows the feature.",
-                    crate::wording::capital(&wording_of(&w))
+                    "{} is not drawn: no leader in the {v} view can end on a visible edge of it. {}",
+                    crate::wording::capital(&wording_of(&w)),
+                    if named {
+                        "Remove its view from the Spec, or name one that shows the feature."
+                    } else {
+                        "Name a view in the Spec that shows the feature."
+                    }
                 ),
                 subjects: vec![w.id.clone()],
+                fix: (named.then(|| {
+                    Op::remove(format!("dimensions/{}/view", crate::items::key(&w.id)))
+                }))
+                .into_iter()
+                .collect(),
                 ..Default::default()
             });
         } else if placed.is_none() {

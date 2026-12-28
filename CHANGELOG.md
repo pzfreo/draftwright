@@ -7,8 +7,8 @@ All notable changes to draftwright are recorded here, in the style of
 ## Unreleased
 
 - A part no longer stops with "index out of bounds" where another part of it hides a round boss from
-  the side (#670). The boss's diameter goes to a view that shows its edge. A callout for which no
-  leader is possible is reported (`view_plan_incomplete`) and the rest is drawn.
+  the side (#670). The boss's diameter goes to a view that shows its edge, if there is one. A callout
+  for which no leader is possible is reported (`view_plan_incomplete`) and the rest is drawn.
 
 - A drawing's title is the file's name where the STEP file gives only Open CASCADE's default product
   name, `Open CASCADE STEP translator 7.4 …` (#662).

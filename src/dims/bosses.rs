@@ -827,8 +827,10 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
                 .as_ref()
                 .is_some_and(|r| r.recogniser.starts_with("quiddity-rust "))
             && super::interior::visible_circular_rims(analysis, view, &sites) == Some(false);
+        let mut walls_shown = false;
         let views = if profile {
-            // Another part of the piece can hide the boss from a side too (#670).
+            // Another part of the piece can hide the boss from a side too (#670): such a view comes
+            // last, for a Spec that names it.
             let shown = |name: &str| {
                 super::TOWARD.iter().any(|(n, toward)| {
                     let stations: Vec<P3> = (members.iter().map(|&m| &bosses[m]))
@@ -842,16 +844,23 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
                             != Some(false)
                 })
             };
-            let mut v = profile_views(first.axis);
-            v.retain(|name| shown(name));
+            let (mut v, hidden): (Vec<_>, Vec<_>) =
+                (profile_views(first.axis).into_iter()).partition(|name| shown(name));
+            walls_shown = !v.is_empty();
             v.push(view);
+            v.extend(hidden);
             v
         } else {
             vec![view]
         };
         let basis = if profile {
             format!(
-                "{n} identical cylindrical bosses retain every diameter claim; their end-on rims are occluded, so visible profile walls are preferred"
+                "{n} identical cylindrical bosses retain every diameter claim; their end-on rims are occluded, {}",
+                if walls_shown {
+                    "so visible profile walls are preferred"
+                } else {
+                    "and so are their walls in the views across them"
+                }
             )
         } else {
             basis
