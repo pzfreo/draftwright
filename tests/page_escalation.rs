@@ -731,3 +731,33 @@ fn a_kept_fallback_obeys_the_large_sheet_rule() {
         assert_eq!(said.subjects.len(), 3, "{:?}", said.subjects);
     }
 }
+
+/// draftwright#671: a small sheet that draws every dimension, however close, comes before one that
+/// leaves a location out; and no drawing replaces a large sheet that shows more.
+#[test]
+fn a_smaller_fallback_leaves_nothing_out() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/parts/crowded-plate.step.gz");
+    let (plan, _) = api::render_from(
+        &file,
+        Features::Native,
+        &Spec::default(),
+        &["svg"],
+        api::DPI,
+    )
+    .unwrap();
+    let (size, scale) = sheet(&plan);
+    assert!(["A4", "A3"].contains(&size), "{size} {scale}");
+    let undrawn: Vec<_> = (plan.dimensions.iter())
+        .filter(|d| d.placed.is_none())
+        .map(|d| &d.label)
+        .collect();
+    assert!(undrawn.is_empty(), "{undrawn:?}");
+    assert!(!codes(&plan).contains(&"location_ref_dropped"));
+    for along in ["48", "52", "63.2", "65"] {
+        assert!(
+            plan.dimensions.iter().any(|d| d.label == along),
+            "{along} is missing"
+        );
+    }
+}

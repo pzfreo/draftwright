@@ -3037,7 +3037,7 @@ fn rect_overlap(a: [f64; 4], b: [f64; 4]) -> bool {
 }
 
 /// Supported measurements already carried by the seed, including a table's replacements.
-fn carried(plan: &Plan) -> BTreeSet<(String, String)> {
+pub(crate) fn carried(plan: &Plan) -> BTreeSet<(String, String)> {
     let mut out: BTreeSet<(String, String)> = plan
         .dimensions
         .iter()

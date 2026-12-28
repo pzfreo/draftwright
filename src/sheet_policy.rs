@@ -1639,10 +1639,19 @@ fn select_scales_from(
             && *small.get_or_init(|| model::fits_a3_at_full_size(fit, &baseline))
     };
     // Nor does it keep the large sheet the first search ended on, unless every smaller one
-    // clips the drawing (#671).
+    // clips the drawing or leaves out something the large one draws (#671).
     let kept = sheet_fit::inside_frames(fit, &baseline).then(|| baseline.clone());
     let oversized = !maximise && kept.is_some() && barred(&baseline.sheet.size);
     let mut best = kept.clone().filter(|_| !oversized);
+    let drawn = (kept.as_ref().filter(|_| oversized)).map(model::carried);
+    let lost = |p: &Plan| {
+        let carried = model::carried(p);
+        actual_space_drops(p)
+            + model::undrawn_gdt(p)
+            + (drawn.iter().flatten())
+                .filter(|m| !carried.contains(*m))
+                .count()
+    };
     // Whole-view allocations are independent of a count bound once they fit.
     let mut separated = std::collections::BTreeMap::<(String, u64), Option<Plan>>::new();
     let mut scale_sources = std::collections::BTreeMap::<u64, Option<Plan>>::new();
@@ -1995,11 +2004,16 @@ fn select_scales_from(
                 if let Err(refusal) = readability {
                     *outcome += &format!("; {refusal}");
                 }
-                // Without the first search's drawing to beat, equals differ by what is unreadable.
+                // Among small sheets for a part barred from large ones, one that draws everything
+                // comes first, however crowded, and equals differ by what is unreadable.
                 let better = |b: &Plan| {
-                    rank(&plan) < rank(b)
-                        || oversized
-                            && rank(&plan) == rank(b)
+                    if !oversized {
+                        return rank(&plan) < rank(b);
+                    }
+                    let key = |p: &Plan| (lost(p), rank(p));
+                    let (new, old) = (key(&plan), key(b));
+                    new < old
+                        || new == old
                             && failures(fit, &plan, floor).len() < failures(fit, b, floor).len()
                 };
                 if !maximise && best.as_ref().is_none_or(better) {
@@ -2421,7 +2435,10 @@ fn select_scales_from(
             search_trace,
         );
     }
-    let best = best.or(kept);
+    let best = match (best, kept) {
+        (Some(b), Some(k)) if oversized && lost(&b) > lost(&k) => Some(k),
+        (b, k) => b.or(k),
+    };
     let mut best = if best.is_none() && automatic_auxiliary {
         let mut ordinary = spec.clone();
         ordinary.sheets.get_or_insert_with(Default::default).max = Some(hard);
@@ -2460,7 +2477,11 @@ fn select_scales_from(
     let message = if oversized && !barred(&best.sheet.size) {
         // Its hole locations too close to read are why a larger sheet looked better: name them.
         let mut close = Vec::new();
-        for (d, near) in model::crowded_locations(&best) {
+        let drawn = |d: &crate::dims::PlannedDimension| d.placed.is_some();
+        for (d, near) in model::crowded_locations(&best)
+            .into_iter()
+            .filter(|(d, near)| drawn(d) && near.is_none_or(drawn))
+        {
             subjects.push(d.id.clone());
             close.push(match near {
                 Some(n) => {
@@ -2482,7 +2503,7 @@ fn select_scales_from(
         };
         let practical = spec.pages()[model::LARGE_SHEET - 1].0;
         format!(
-            "No usable automatic layout was found up to {practical}, and the larger sheets are for parts whose views do not fit {practical} at 1:1; the least-bad drawing is kept.{close} Its other remaining limitations are reported."
+            "No usable automatic layout was found up to {practical}, and the larger sheets are for parts whose views do not fit {practical} at 1:1; the least-bad drawing is kept.{close} Its remaining limitations are reported."
         )
     } else {
         "No usable automatic layout was found through A0 within sheets.max; the least-bad unclipped candidate is retained. Its remaining layout, readability and required-information limitations are reported.".into()
