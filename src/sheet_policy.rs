@@ -2456,11 +2456,44 @@ fn select_scales_from(
             choices: vec!["sheets/max".into(),"sheet/size".into()],
         })?
     };
+    let mut subjects = vec!["sheet".to_string()];
+    let message = if oversized && !barred(&best.sheet.size) {
+        // Its hole locations too close to read are why a larger sheet looked better: name them.
+        let mut close = Vec::new();
+        for (d, near) in model::crowded_locations(&best) {
+            subjects.push(d.id.clone());
+            close.push(match near {
+                Some(n) => {
+                    subjects.push(n.id.clone());
+                    format!("{} and {}", n.label, d.label)
+                }
+                None => d.label.clone(),
+            });
+        }
+        let mut seen = BTreeSet::new();
+        subjects.retain(|s| seen.insert(s.clone()));
+        let close = if close.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " Its locations {} are too close together to read easily.",
+                close.join("; ")
+            )
+        };
+        let practical = spec.pages()[model::LARGE_SHEET - 1].0;
+        format!(
+            "No usable automatic layout was found up to {practical}, and the larger sheets are for parts whose views do not fit {practical} at 1:1; the least-bad drawing is kept.{close} Its other remaining limitations are reported."
+        )
+    } else {
+        "No usable automatic layout was found through A0 within sheets.max; the least-bad unclipped candidate is retained. Its remaining layout, readability and required-information limitations are reported.".into()
+    };
     best.problems.push(model::Problem {
-        id:"p:layout_recovery_exhausted:sheet-preferences".into(),
-        code:"layout_recovery_exhausted".into(),severity:"warning".into(),
-        message:"No usable automatic layout was found through A0 within sheets.max; the least-bad unclipped candidate is retained. Its remaining layout, readability and required-information limitations are reported.".into(),
-        subjects:vec!["sheet".into()],..Default::default()
+        id: "p:layout_recovery_exhausted:sheet-preferences".into(),
+        code: "layout_recovery_exhausted".into(),
+        severity: "warning".into(),
+        message,
+        subjects,
+        ..Default::default()
     });
     if maximise {
         best.spec = intent.clone();

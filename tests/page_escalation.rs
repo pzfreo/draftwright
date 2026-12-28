@@ -716,5 +716,18 @@ fn a_kept_fallback_obeys_the_large_sheet_rule() {
         ];
         all.sort_unstable();
         assert_eq!(labels, all, "{name}");
+        // The two locations a larger sheet would have set further apart are named.
+        let said = (plan.problems.iter())
+            .find(|p| p.code == "layout_recovery_exhausted")
+            .unwrap();
+        let mut close = [along, "52"];
+        close.sort_unstable();
+        assert!(
+            said.message
+                .contains(&format!("{} and {}", close[0], close[1])),
+            "{}",
+            said.message
+        );
+        assert_eq!(said.subjects.len(), 3, "{:?}", said.subjects);
     }
 }

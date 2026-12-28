@@ -1973,18 +1973,28 @@ pub const MIN_LOC_SPAN: f64 = 1.0;
 /// one. draftwright drops those (`location_ref_dropped`, a required loss); the port keeps every
 /// location (LINT-hole_coverage-location), so for it this counts witness lines too close to read.
 pub fn crowded_locations(ordinates: &[f64], scale: f64) -> usize {
-    let mut at: Vec<f64> = ordinates.iter().map(|o| o.abs()).collect();
-    at.sort_by(f64::total_cmp);
-    let mut crowded = 0;
-    let mut last: Option<f64> = None;
-    for o in at {
-        if (1e-6 < o && o * scale < MIN_LOC_SPAN)
-            || last.is_some_and(|l| (o - l) * scale < MIN_LOC_SEP)
-        {
-            crowded += 1;
+    crowded_at(ordinates, scale).len()
+}
+
+/// Which of *ordinates* [`crowded_locations`] counts, each with the one it lies too close to (none
+/// for a span too short by itself).
+pub(crate) fn crowded_at(ordinates: &[f64], scale: f64) -> Vec<(usize, Option<usize>)> {
+    let mut at: Vec<(f64, usize)> = ordinates.iter().map(|o| o.abs()).zip(0..).collect();
+    at.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut crowded = Vec::new();
+    let mut last: Option<(f64, usize)> = None;
+    for (o, i) in at {
+        if 1e-6 < o && o * scale < MIN_LOC_SPAN {
+            crowded.push((i, None));
             continue;
         }
-        last = Some(o);
+        if let Some((l, k)) = last
+            && (o - l) * scale < MIN_LOC_SEP
+        {
+            crowded.push((i, Some(k)));
+            continue;
+        }
+        last = Some((o, i));
     }
     crowded
 }
