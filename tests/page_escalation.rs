@@ -677,3 +677,44 @@ fn a_step_too_short_at_every_scale_does_not_lower_the_scale() {
         said.message
     );
 }
+
+/// draftwright#671: no drawing of these 100 mm plates is free of findings, so the search keeps the
+/// best it met, which was the first search's A0 at 5:1 and A2 at 2:1. The rule that keeps large
+/// sheets for parts whose views do not fit A3 at 1:1 holds for that drawing too.
+#[test]
+fn a_kept_fallback_obeys_the_large_sheet_rule() {
+    for (name, along) in [("boss-and-hole-1", "51"), ("boss-and-hole-3", "49")] {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("tests/fixtures/parts/{name}.step.gz"));
+        let (plan, _) = api::render_from(
+            &file,
+            Features::Native,
+            &Spec::default(),
+            &["svg"],
+            api::DPI,
+        )
+        .unwrap();
+        let (size, scale) = sheet(&plan);
+        assert!(["A4", "A3"].contains(&size), "{name}: {size} {scale}");
+        assert_eq!(scale, "1:1", "{name}");
+        let mut labels: Vec<_> = (plan.dimensions.iter())
+            .filter(|d| d.placed.is_some())
+            .map(|d| d.label.as_str())
+            .collect();
+        labels.sort_unstable();
+        let mut all = vec![
+            "100",
+            "60",
+            "43",
+            "20",
+            "20",
+            "28",
+            "52",
+            along,
+            "ø34",
+            "⌀4.5 THRU",
+        ];
+        all.sort_unstable();
+        assert_eq!(labels, all, "{name}");
+    }
+}

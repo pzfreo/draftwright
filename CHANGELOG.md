@@ -6,6 +6,9 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- A part whose views fit A3 at 1:1 no longer ends on A2 or larger because every drawing of it has some
+  finding (#671): the best A4 or A3 drawing is kept. A 100 mm plate came out on A0 at 5:1.
+
 - A part no longer stops with "index out of bounds" where another part of it hides a round boss from
   the side (#670). The boss's diameter goes to a view that shows its edge, if there is one. A callout
   for which no leader is possible is reported (`view_plan_incomplete`) and the rest is drawn.

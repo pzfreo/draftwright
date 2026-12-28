@@ -1629,28 +1629,30 @@ fn select_scales_from(
     let same_scale_angle_neighbour = std::cell::Cell::new(false);
     let mut candidates = Vec::new();
     let mut search_trace = Vec::new();
-    let mut best = sheet_fit::inside_frames(fit, &baseline).then(|| baseline.clone());
+    // A2 and larger are for parts that need them at 1:1 (maintainer, 2026-10-15), as in the
+    // automatic search: a part whose views fit A3 full size is not offered a large sheet.
+    let small = std::cell::OnceCell::new();
+    let barred = |size: &str| {
+        spec.sheet.size.is_none()
+            && (spec.pages().iter().position(|p| p.0 == size))
+                .is_some_and(|i| i >= model::LARGE_SHEET)
+            && *small.get_or_init(|| model::fits_a3_at_full_size(fit, &baseline))
+    };
+    // Nor does it keep the large sheet the first search ended on, unless every smaller one
+    // clips the drawing (#671).
+    let kept = sheet_fit::inside_frames(fit, &baseline).then(|| baseline.clone());
+    let oversized = !maximise && kept.is_some() && barred(&baseline.sheet.size);
+    let mut best = kept.clone().filter(|_| !oversized);
     // Whole-view allocations are independent of a count bound once they fit.
     let mut separated = std::collections::BTreeMap::<(String, u64), Option<Plan>>::new();
     let mut scale_sources = std::collections::BTreeMap::<u64, Option<Plan>>::new();
     let mut unblocked = std::collections::BTreeMap::<(String, u64, bool), Plan>::new();
-    // A2 and larger are for parts that need them at 1:1 (maintainer, 2026-10-15), as in the
-    // automatic search: a part whose views fit A3 full size is not offered a large sheet.
-    let small = std::cell::OnceCell::new();
     let first_estimate = std::cell::OnceCell::new();
     for (size, max) in requests(spec)
         .into_iter()
         .filter(|(_, count)| *count <= hard as usize)
     {
-        let large = spec
-            .pages()
-            .iter()
-            .position(|p| p.0 == size)
-            .is_some_and(|i| i >= model::LARGE_SHEET);
-        if large
-            && spec.sheet.size.is_none()
-            && *small.get_or_init(|| model::fits_a3_at_full_size(fit, &baseline))
-        {
+        if barred(size) {
             candidates.push(Candidate {
                 size: size.into(),
                 preferred_max_size: String::new(),
@@ -1993,7 +1995,14 @@ fn select_scales_from(
                 if let Err(refusal) = readability {
                     *outcome += &format!("; {refusal}");
                 }
-                if !maximise && best.as_ref().is_none_or(|b| rank(&plan) < rank(b)) {
+                // Without the first search's drawing to beat, equals differ by what is unreadable.
+                let better = |b: &Plan| {
+                    rank(&plan) < rank(b)
+                        || oversized
+                            && rank(&plan) == rank(b)
+                            && failures(fit, &plan, floor).len() < failures(fit, b, floor).len()
+                };
+                if !maximise && best.as_ref().is_none_or(better) {
                     best = Some(plan);
                 }
                 None
@@ -2412,6 +2421,7 @@ fn select_scales_from(
             search_trace,
         );
     }
+    let best = best.or(kept);
     let mut best = if best.is_none() && automatic_auxiliary {
         let mut ordinary = spec.clone();
         ordinary.sheets.get_or_insert_with(Default::default).max = Some(hard);
