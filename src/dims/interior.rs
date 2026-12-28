@@ -1117,6 +1117,40 @@ pub(super) fn visible_circular_rims(
     name: &str,
     sites: &[(super::P3, f64)],
 ) -> Option<bool> {
+    let (proof, camera) = routing_proof(analysis, name)?;
+    let mut found = false;
+    for (centre, radius) in sites {
+        for q in proof.arc_model_stations(camera.map(*centre), *radius) {
+            found = true;
+            if proof.touches_model(q, 2.0 * SLACK, proof.require_visible_attachment) {
+                return Some(true);
+            }
+        }
+    }
+    found.then_some(false)
+}
+
+/// Whether view *name*, drawn at *scale*, shows an edge at one of *points*: a leader could end
+/// there, as [`Proof::touches`] will ask. None without evidence.
+pub(super) fn visible_stations(
+    analysis: &Analysis,
+    name: &str,
+    points: &[super::P3],
+    scale: f64,
+) -> Option<bool> {
+    let (proof, camera) = routing_proof(analysis, name)?;
+    (!points.is_empty()).then(|| {
+        points
+            .iter()
+            .any(|p| proof.touches_model(camera.map(*p), 0.05 / scale + SLACK, true))
+    })
+}
+
+/// The visibility of principal view *name* before layout, and its camera.
+fn routing_proof(
+    analysis: &Analysis,
+    name: &str,
+) -> Option<(std::rc::Rc<Proof>, haecceity::hlr::View)> {
     let ink = analysis.edge_ink.as_ref()?;
     let direction = super::TOWARD.iter().find(|(n, _)| *n == name)?.1;
     let up = if direction[2].abs() > 0.9 {
@@ -1129,16 +1163,7 @@ pub(super) fn visible_circular_rims(
     let proof = crate::planning::memo(analysis, "routing-visibility", key, || {
         build_camera(ink, direction, up, [0., 0.]).map(std::rc::Rc::new)
     })?;
-    let mut found = false;
-    for (centre, radius) in sites {
-        for q in proof.arc_model_stations(camera.map(*centre), *radius) {
-            found = true;
-            if proof.touches_model(q, 2.0 * SLACK, proof.require_visible_attachment) {
-                return Some(true);
-            }
-        }
-    }
-    found.then_some(false)
+    Some((proof, camera))
 }
 
 fn text_conflict(a: &Placed, b: &Placed) -> bool {

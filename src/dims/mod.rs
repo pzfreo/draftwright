@@ -3362,6 +3362,7 @@ fn plan_inventory_ordered(
         .collect();
     detail_routes(analysis, &mut wants, views);
     let authored_ownership = authored::ownership(analysis, spec, &wants);
+    bosses::settle_views(analysis, spec, &mut wants, &frames);
     problems.extend(chosen_views(&mut wants, spec, &frames, &auxiliary)?);
     plates::prefer_readable(analysis, &mut wants, &frames, Some(spec));
     let (mut chosen, mut end_on) = route(&mut wants, &frames, analysis, &auxiliary);
@@ -4843,6 +4844,40 @@ fn plan_inventory_ordered(
                 subjects: vec![w.id.clone()],
                 ..Default::default()
             });
+        } else if placed.is_none()
+            && let Some(v) = chosen.filter(|_| matches!(w.shape, Shape::Callout { .. }))
+        {
+            // The Spec's own choice of this view, at either place it can be made.
+            let key = crate::items::key(&w.id);
+            let entry = spec.dimensions.get(&w.id);
+            let named: Vec<Op> = [
+                (entry.and_then(|e| e.view.as_deref()), "view"),
+                (
+                    (entry.and_then(|e| e.place.as_ref())).and_then(|p| p.view.as_deref()),
+                    "place/view",
+                ),
+            ]
+            .into_iter()
+            .filter(|(view, _)| *view == Some(v))
+            .map(|(_, path)| Op::remove(format!("dimensions/{key}/{path}")))
+            .collect();
+            problems.push(Problem {
+                id: format!("p:view_plan_incomplete:{}", w.id),
+                code: "view_plan_incomplete".into(),
+                severity: "error".into(),
+                message: format!(
+                    "{} is not drawn: no leader in the {v} view can end on a visible edge of it. {}",
+                    crate::wording::capital(&wording_of(&w)),
+                    if named.is_empty() {
+                        "Name a view in the Spec that shows the feature."
+                    } else {
+                        "Remove its view from the Spec, or name one that shows the feature."
+                    }
+                ),
+                subjects: vec![w.id.clone()],
+                fix: named,
+                ..Default::default()
+            });
         } else if placed.is_none() {
             missing
                 .entry((
@@ -5700,7 +5735,6 @@ pub(crate) fn placement_options_with_spec(
     }
     let auxiliary = auxiliary::apply(analysis, spec, views, &mut wants);
     detail_routes(analysis, &mut wants, views);
-    let original = wants.clone();
     let frames: BTreeMap<&str, Frame> = views
         .iter()
         .filter_map(|v| {
@@ -5712,6 +5746,8 @@ pub(crate) fn placement_options_with_spec(
             .then(|| (name, Frame::new(analysis, v)))
         })
         .collect();
+    bosses::settle_views(analysis, spec, &mut wants, &frames);
+    let original = wants.clone();
     route(&mut wants, &frames, analysis, &auxiliary);
     wants
         .iter()

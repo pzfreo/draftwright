@@ -336,6 +336,99 @@ pub(super) fn not_dimensioned(f: &Feature, why: &str) -> Problem {
     }
 }
 
+/// Whether view *name*, drawn at *scale*, shows a place on one of the round *bosses* where a
+/// leader could end; also where there is no evidence.
+fn shows(analysis: &Analysis, bosses: &[&Boss], name: &str, scale: f64) -> bool {
+    let Some((_, toward)) = super::TOWARD.iter().find(|(n, _)| *n == name) else {
+        return true;
+    };
+    let stations: Vec<P3> = (bosses.iter())
+        .flat_map(|b| match b.section {
+            Section::Round(d) => profile_stations(b, d, *toward),
+            Section::Polygon { .. } => Vec::new(),
+        })
+        .collect();
+    super::interior::visible_stations(analysis, name, &stations, scale) != Some(false)
+}
+
+/// Passes over each view that, at the scale it is drawn, hides every place where a round boss's
+/// diameter could be read off its walls (#670). A view the Spec names stays: the diameter is
+/// then reported there. The end view always stays.
+pub(super) fn settle_views(
+    analysis: &Analysis,
+    spec: &crate::model::Spec,
+    wants: &mut [Want],
+    frames: &BTreeMap<&str, super::Frame>,
+) {
+    let Some(recognition) = &analysis.recognition else {
+        return;
+    };
+    let frame = QFrame(recognition.frame);
+    for w in wants {
+        if w.views.len() < 2 || !matches!(w.shape, Shape::Callout { .. }) {
+            continue;
+        }
+        let round: Vec<Boss> = (w.measurements.iter())
+            .filter(|m| m.parameter == "boss.diameter")
+            .filter_map(|m| analysis.features.iter().find(|f| f.id == m.feature))
+            .filter_map(|f| read(f, &frame).ok())
+            .collect();
+        let Some(axis) = round.first().map(|b| b.axis) else {
+            continue;
+        };
+        let round: Vec<&Boss> = round.iter().collect();
+        let named = named_for(spec, &w.id);
+        w.views.retain(|v| {
+            named == Some(*v)
+                || !profile_views(axis).contains(v)
+                || (frames.get(v)).is_none_or(|f| shows(analysis, &round, v, f.scale()))
+        });
+    }
+}
+
+/// The view the Spec names for dimension *id*.
+fn named_for<'a>(spec: &'a crate::model::Spec, id: &str) -> Option<&'a str> {
+    let entry = spec.dimensions.get(id)?;
+    let place = entry.place.as_ref().and_then(|p| p.view.as_deref());
+    place.or(entry.view.as_deref())
+}
+
+/// The view across a round boss that the Spec names for its diameter, where the default passes it
+/// over because it hides the boss (#670): the Spec may still have it, so it joins the views of
+/// *wants*. Only for a boss whose rim its end view hides, as the others keep that view.
+pub(super) fn named_views(analysis: &Analysis, spec: &crate::model::Spec, wants: &mut [Want]) {
+    if spec.dimensions.is_empty() {
+        return;
+    }
+    let Some(recognition) = &analysis.recognition else {
+        return;
+    };
+    let frame = QFrame(recognition.frame);
+    for w in wants {
+        let Some(named) = named_for(spec, &w.id) else {
+            continue;
+        };
+        let Shape::Callout { sites, .. } = &w.shape else {
+            continue;
+        };
+        let Some(b) = (w.measurements.iter())
+            .find(|m| m.parameter == "boss.diameter")
+            .and_then(|m| analysis.features.iter().find(|f| f.id == m.feature))
+            .and_then(|f| read(f, &frame).ok())
+            .filter(|b| b.base.is_some() && matches!(b.section, Section::Round(_)))
+        else {
+            continue;
+        };
+        let view = (profile_views(b.axis).into_iter()).find(|v| *v == named);
+        if let Some(view) = view.filter(|v| !w.views.contains(v))
+            && super::interior::visible_circular_rims(analysis, end_on(b.axis), sites)
+                == Some(false)
+        {
+            w.views.push(view);
+        }
+    }
+}
+
 /// Keep an established exterior statement's view. A formerly interior statement
 /// whose rim is actually hidden needs the visible-profile repair instead.
 pub(super) fn prefer_established(analysis: &Analysis, wants: &mut [Want]) {
@@ -374,6 +467,37 @@ pub(super) fn prefer_established(analysis: &Analysis, wants: &mut [Want]) {
     }
 }
 
+/// Where a leader can meet round boss *b* of diameter *d* in a view across its axis (looking
+/// from *toward*): on its wall's two outer lines and on the rims of its two ends.
+fn profile_stations(b: &Boss, d: f64, toward: P3) -> Vec<P3> {
+    let Some(radial) = (0..3).find(|&k| k != b.axis && toward[k] == 0.0) else {
+        return Vec::new();
+    };
+    let mut sites = Vec::new();
+    let base = b.base.unwrap_or(b.top);
+    for c in [base, scale3(add(base, b.top), 0.5), b.top] {
+        for sign in [-1.0, 1.0] {
+            let mut p = c;
+            p[radial] += sign * d / 2.0;
+            sites.push(p);
+        }
+    }
+    // End-cap rim stations project onto the visible cap edge too. They
+    // avoid a size's own wall-height witness without inventing an anchor.
+    for c in [base, b.top] {
+        for fraction in [-0.5_f64, 0.0, 0.5] {
+            let mut p = c;
+            p[radial] += fraction * d / 2.0;
+            let across = (1.0 - fraction * fraction).sqrt() * d / 2.0;
+            for k in 0..3 {
+                p[k] += toward[k] * across;
+            }
+            sites.push(p);
+        }
+    }
+    sites
+}
+
 /// The same counted cylindrical statement, with physical attachment stations
 /// on the visible profile's generators and end rims. The selected view determines
 /// the radial axis; an explicitly requested end view keeps circular rim sites.
@@ -408,29 +532,11 @@ pub(super) fn route_profile(analysis: &Analysis, w: &mut Want, view: &str) {
             sites.push((b.top, d / 2.0));
             continue;
         }
-        let Some(radial) = (0..3).find(|&k| k != b.axis && toward[k] == 0.0) else {
-            continue;
-        };
-        let base = b.base.unwrap_or(b.top);
-        for c in [base, scale3(add(base, b.top), 0.5), b.top] {
-            for sign in [-1.0, 1.0] {
-                let mut p = c;
-                p[radial] += sign * d / 2.0;
-                sites.push((p, 0.0));
-            }
-        } // End-cap rim stations project onto the visible cap edge too. They
-        // avoid a size's own wall-height witness without inventing an anchor.
-        for c in [base, b.top] {
-            for fraction in [-0.5_f64, 0.0, 0.5] {
-                let mut p = c;
-                p[radial] += fraction * d / 2.0;
-                let across = (1.0 - fraction * fraction).sqrt() * d / 2.0;
-                for k in 0..3 {
-                    p[k] += toward[k] * across;
-                }
-                sites.push((p, 0.0));
-            }
-        }
+        sites.extend(
+            profile_stations(&b, d, *toward)
+                .into_iter()
+                .map(|p| (p, 0.0)),
+        );
     }
     if !sites.is_empty() {
         w.shape = Shape::Callout {
@@ -814,8 +920,20 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
                 .as_ref()
                 .is_some_and(|r| r.recogniser.starts_with("quiddity-rust "))
             && super::interior::visible_circular_rims(analysis, view, &sites) == Some(false);
+        let mut walls_shown = false;
         let views = if profile {
+            // Another part of the piece can hide the boss from a side too (#670). A view that
+            // hides it at every useful scale is taken only where the Spec names it ([`named_views`]);
+            // [`settle_views`] asks again at the scale drawn.
+            // No drawing shows the whole part under 20 mm of paper.
+            let [lo, hi] = analysis.envelope;
+            let extent = (0..3).map(|k| hi[k] - lo[k]).fold(20.0, f64::max);
+            let coarsest = 20.0 / extent;
+            let round: Vec<&Boss> = members.iter().map(|&m| &bosses[m]).collect();
+            let shown = |name: &str| shows(analysis, &round, name, coarsest);
             let mut v = profile_views(first.axis);
+            v.retain(|name| shown(name));
+            walls_shown = !v.is_empty();
             v.push(view);
             v
         } else {
@@ -823,7 +941,12 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
         };
         let basis = if profile {
             format!(
-                "{n} identical cylindrical bosses retain every diameter claim; their end-on rims are occluded, so visible profile walls are preferred"
+                "{n} identical cylindrical bosses retain every diameter claim; their end-on rims are occluded, {}",
+                if walls_shown {
+                    "so visible profile walls are preferred"
+                } else {
+                    "and so are their walls in the views across them"
+                }
             )
         } else {
             basis
