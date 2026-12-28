@@ -336,6 +336,24 @@ pub(super) fn not_dimensioned(f: &Feature, why: &str) -> Problem {
     }
 }
 
+/// The view across a round boss that the Spec names for its diameter (*view*), where the default
+/// passes it over because it hides the boss: the Spec may still have it. Only for a boss whose rim
+/// its end view hides, as the others keep that view.
+pub(super) fn named_view(analysis: &Analysis, w: &Want, view: &str) -> Option<&'static str> {
+    let Shape::Callout { sites, .. } = &w.shape else {
+        return None;
+    };
+    let end = *w.views.last()?;
+    let axis = (0..3).find(|&k| end_on(k) == end)?;
+    let name = profile_views(axis).into_iter().find(|name| *name == view)?;
+    (w.measurements
+        .iter()
+        .all(|m| m.parameter == "boss.diameter")
+        && sites.iter().all(|(_, r)| *r > 0.0)
+        && super::interior::visible_circular_rims(analysis, end, sites) == Some(false))
+    .then_some(name)
+}
+
 /// Keep an established exterior statement's view. A formerly interior statement
 /// whose rim is actually hidden needs the visible-profile repair instead.
 pub(super) fn prefer_established(analysis: &Analysis, wants: &mut [Want]) {
@@ -829,8 +847,8 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
             && super::interior::visible_circular_rims(analysis, view, &sites) == Some(false);
         let mut walls_shown = false;
         let views = if profile {
-            // Another part of the piece can hide the boss from a side too (#670): such a view comes
-            // last, for a Spec that names it.
+            // Another part of the piece can hide the boss from a side too (#670): such a view is
+            // taken only where the Spec names it ([`named_view`]).
             let shown = |name: &str| {
                 super::TOWARD.iter().any(|(n, toward)| {
                     let stations: Vec<P3> = (members.iter().map(|&m| &bosses[m]))
@@ -844,11 +862,10 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
                             != Some(false)
                 })
             };
-            let (mut v, hidden): (Vec<_>, Vec<_>) =
-                (profile_views(first.axis).into_iter()).partition(|name| shown(name));
+            let mut v = profile_views(first.axis);
+            v.retain(|name| shown(name));
             walls_shown = !v.is_empty();
             v.push(view);
-            v.extend(hidden);
             v
         } else {
             vec![view]

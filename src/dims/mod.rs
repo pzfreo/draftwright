@@ -326,6 +326,7 @@ fn carries(w: &Want, v: &str) -> bool {
 /// shown leaves it to its default view and says so (a warning on its ID). A view that cannot
 /// carry it is refused, with the views that can.
 fn chosen_views(
+    analysis: &Analysis,
     wants: &mut [Want],
     spec: &Spec,
     frames: &BTreeMap<&str, Frame>,
@@ -343,6 +344,11 @@ fn chosen_views(
         };
         if auxiliary.get(&w.id).copied() == Some(v) {
             continue;
+        }
+        if !w.views.contains(&v)
+            && let Some(hiding) = bosses::named_view(analysis, w, v)
+        {
+            w.views.push(hiding);
         }
         let able: Vec<&'static str> = w.views.iter().copied().filter(|c| carries(w, c)).collect();
         let Some(&v) = able.iter().find(|c| **c == v) else {
@@ -2102,7 +2108,13 @@ fn lanes_uncached(
         })
         .collect();
     if spec.dimensions.values().any(|d| d.between.is_some()) {
-        problems.extend(chosen_views(&mut wants, spec, &frames, &BTreeMap::new())?);
+        problems.extend(chosen_views(
+            analysis,
+            &mut wants,
+            spec,
+            &frames,
+            &BTreeMap::new(),
+        )?);
     }
     // A cut corner's station drawn on the open side its corner lies on (#217,
     // [`placement::station_strip`]) may take a strip nothing else uses: it reserves its lane.
@@ -2520,7 +2532,7 @@ pub(crate) fn reserve_linear_intent(
             )
         })
         .collect();
-    chosen_views(&mut wants, spec, &frames, &BTreeMap::new())?;
+    chosen_views(analysis, &mut wants, spec, &frames, &BTreeMap::new())?;
     plates::prefer_readable(analysis, &mut wants, &frames, Some(spec));
     let (chosen, _) = route(&mut wants, &frames, analysis, &BTreeMap::new());
     let owner = placement::owners(analysis, spec, &wants, &chosen);
@@ -3362,7 +3374,9 @@ fn plan_inventory_ordered(
         .collect();
     detail_routes(analysis, &mut wants, views);
     let authored_ownership = authored::ownership(analysis, spec, &wants);
-    problems.extend(chosen_views(&mut wants, spec, &frames, &auxiliary)?);
+    problems.extend(chosen_views(
+        analysis, &mut wants, spec, &frames, &auxiliary,
+    )?);
     plates::prefer_readable(analysis, &mut wants, &frames, Some(spec));
     let (mut chosen, mut end_on) = route(&mut wants, &frames, analysis, &auxiliary);
     // Display intent may not silently undo the established one-owner span grouping.
@@ -4846,7 +4860,20 @@ fn plan_inventory_ordered(
         } else if placed.is_none()
             && let Some(v) = chosen.filter(|_| matches!(w.shape, Shape::Callout { .. }))
         {
-            let named = (spec.dimensions.get(&w.id)).is_some_and(|e| e.view.is_some());
+            // The Spec's own choice of this view, at either place it can be made.
+            let key = crate::items::key(&w.id);
+            let entry = spec.dimensions.get(&w.id);
+            let named: Vec<Op> = [
+                (entry.and_then(|e| e.view.as_deref()), "view"),
+                (
+                    (entry.and_then(|e| e.place.as_ref())).and_then(|p| p.view.as_deref()),
+                    "place/view",
+                ),
+            ]
+            .into_iter()
+            .filter(|(view, _)| *view == Some(v))
+            .map(|(_, path)| Op::remove(format!("dimensions/{key}/{path}")))
+            .collect();
             problems.push(Problem {
                 id: format!("p:view_plan_incomplete:{}", w.id),
                 code: "view_plan_incomplete".into(),
@@ -4854,18 +4881,14 @@ fn plan_inventory_ordered(
                 message: format!(
                     "{} is not drawn: no leader in the {v} view can end on a visible edge of it. {}",
                     crate::wording::capital(&wording_of(&w)),
-                    if named {
-                        "Remove its view from the Spec, or name one that shows the feature."
-                    } else {
+                    if named.is_empty() {
                         "Name a view in the Spec that shows the feature."
+                    } else {
+                        "Remove its view from the Spec, or name one that shows the feature."
                     }
                 ),
                 subjects: vec![w.id.clone()],
-                fix: (named.then(|| {
-                    Op::remove(format!("dimensions/{}/view", crate::items::key(&w.id)))
-                }))
-                .into_iter()
-                .collect(),
+                fix: named,
                 ..Default::default()
             });
         } else if placed.is_none() {
