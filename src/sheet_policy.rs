@@ -74,6 +74,40 @@ const FAILING_CODES: &[&str] = &[
     "datum_not_identified",
 ];
 
+/// Of those, and the profile angles, the ones that say something wanted is not on the drawing. An
+/// automatic detail that finds no room is none: its dimensions stay on the parent view.
+const LOST_CODES: &[&str] = &[
+    "notes_not_placed",
+    "table_not_placed",
+    "table_dropped",
+    "balloon_dropped",
+    "callout_dropped",
+    "location_ref_dropped",
+    "off_axis_location_dropped",
+    "section_dropped",
+    "pmi_not_drawn",
+    "view_plan_incomplete",
+    "cross_reference_missing",
+    "datum_not_identified",
+    "angular_dimension_dropped",
+];
+
+/// What *plan* does not show: the losses it reports, its undrawn tolerances and datums, and what
+/// *fuller* draws and it does not (measurements, sections and the author's details).
+fn lost(plan: &Plan, fuller: &Plan) -> usize {
+    let carried = model::carried(plan);
+    let kept =
+        |v: &&model::PlannedView| v.cut.is_some() || v.detail.as_ref().is_some_and(|d| d.authored);
+    (plan.problems.iter())
+        .filter(|p| LOST_CODES.contains(&p.code.as_str()))
+        .count()
+        + model::undrawn_gdt(plan)
+        + model::carried(fuller).difference(&carried).count()
+        + (fuller.views.iter().filter(kept))
+            .filter(|v| !plan.views.iter().any(|w| w.id == v.id))
+            .count()
+}
+
 fn problem_key(p: &model::Problem) -> (String, Vec<String>) {
     let mut subjects = p.subjects.clone();
     subjects.sort();
@@ -1629,28 +1663,30 @@ fn select_scales_from(
     let same_scale_angle_neighbour = std::cell::Cell::new(false);
     let mut candidates = Vec::new();
     let mut search_trace = Vec::new();
-    let mut best = sheet_fit::inside_frames(fit, &baseline).then(|| baseline.clone());
+    // A2 and larger are for parts that need them at 1:1 (maintainer, 2026-10-15), as in the
+    // automatic search: a part whose views fit A3 full size is not offered a large sheet.
+    let small = std::cell::OnceCell::new();
+    let barred = |size: &str| {
+        spec.sheet.size.is_none()
+            && (spec.pages().iter().position(|p| p.0 == size))
+                .is_some_and(|i| i >= model::LARGE_SHEET)
+            && *small.get_or_init(|| model::fits_a3_at_full_size(fit, &baseline))
+    };
+    // Nor does it keep the large sheet the first search ended on, unless every smaller one
+    // clips the drawing or leaves out something the large one draws (#671).
+    let kept = sheet_fit::inside_frames(fit, &baseline).then(|| baseline.clone());
+    let oversized = !maximise && kept.is_some() && barred(&baseline.sheet.size);
+    let mut best = kept.clone().filter(|_| !oversized);
     // Whole-view allocations are independent of a count bound once they fit.
     let mut separated = std::collections::BTreeMap::<(String, u64), Option<Plan>>::new();
     let mut scale_sources = std::collections::BTreeMap::<u64, Option<Plan>>::new();
     let mut unblocked = std::collections::BTreeMap::<(String, u64, bool), Plan>::new();
-    // A2 and larger are for parts that need them at 1:1 (maintainer, 2026-10-15), as in the
-    // automatic search: a part whose views fit A3 full size is not offered a large sheet.
-    let small = std::cell::OnceCell::new();
     let first_estimate = std::cell::OnceCell::new();
     for (size, max) in requests(spec)
         .into_iter()
         .filter(|(_, count)| *count <= hard as usize)
     {
-        let large = spec
-            .pages()
-            .iter()
-            .position(|p| p.0 == size)
-            .is_some_and(|i| i >= model::LARGE_SHEET);
-        if large
-            && spec.sheet.size.is_none()
-            && *small.get_or_init(|| model::fits_a3_at_full_size(fit, &baseline))
-        {
+        if barred(size) {
             candidates.push(Candidate {
                 size: size.into(),
                 preferred_max_size: String::new(),
@@ -1993,7 +2029,19 @@ fn select_scales_from(
                 if let Err(refusal) = readability {
                     *outcome += &format!("; {refusal}");
                 }
-                if !maximise && best.as_ref().is_none_or(|b| rank(&plan) < rank(b)) {
+                // Among small sheets for a part barred from large ones, one that draws everything
+                // comes first, however crowded, and equals differ by what is unreadable.
+                let better = |b: &Plan| {
+                    let Some(large) = kept.as_ref().filter(|_| oversized) else {
+                        return rank(&plan) < rank(b);
+                    };
+                    let key = |p: &Plan| (lost(p, large), rank(p));
+                    let (new, old) = (key(&plan), key(b));
+                    new < old
+                        || new == old
+                            && failures(fit, &plan, floor).len() < failures(fit, b, floor).len()
+                };
+                if !maximise && best.as_ref().is_none_or(better) {
                     best = Some(plan);
                 }
                 None
@@ -2412,6 +2460,10 @@ fn select_scales_from(
             search_trace,
         );
     }
+    let best = match (best, kept) {
+        (Some(b), Some(k)) if oversized && lost(&b, &k) > lost(&k, &k) => Some(k),
+        (b, k) => b.or(k),
+    };
     let mut best = if best.is_none() && automatic_auxiliary {
         let mut ordinary = spec.clone();
         ordinary.sheets.get_or_insert_with(Default::default).max = Some(hard);
@@ -2446,11 +2498,48 @@ fn select_scales_from(
             choices: vec!["sheets/max".into(),"sheet/size".into()],
         })?
     };
+    let mut subjects = vec!["sheet".to_string()];
+    let message = if oversized && !barred(&best.sheet.size) {
+        // Its hole locations too close to read are why a larger sheet looked better: name them.
+        let mut close = Vec::new();
+        let drawn = |d: &crate::dims::PlannedDimension| d.placed.is_some();
+        for (d, near) in model::crowded_locations(&best)
+            .into_iter()
+            .filter(|(d, near)| drawn(d) && near.is_none_or(drawn))
+        {
+            subjects.push(d.id.clone());
+            close.push(match near {
+                Some(n) => {
+                    subjects.push(n.id.clone());
+                    format!("{} and {}", n.label, d.label)
+                }
+                None => d.label.clone(),
+            });
+        }
+        let mut seen = BTreeSet::new();
+        subjects.retain(|s| seen.insert(s.clone()));
+        let close = if close.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " Its locations {} are too close together to read easily.",
+                close.join("; ")
+            )
+        };
+        let practical = spec.pages()[model::LARGE_SHEET - 1].0;
+        format!(
+            "No usable automatic layout was found up to {practical}, and the larger sheets are for parts whose views do not fit {practical} at 1:1; the least-bad drawing is kept.{close} Its remaining limitations are reported."
+        )
+    } else {
+        "No usable automatic layout was found through A0 within sheets.max; the least-bad unclipped candidate is retained. Its remaining layout, readability and required-information limitations are reported.".into()
+    };
     best.problems.push(model::Problem {
-        id:"p:layout_recovery_exhausted:sheet-preferences".into(),
-        code:"layout_recovery_exhausted".into(),severity:"warning".into(),
-        message:"No usable automatic layout was found through A0 within sheets.max; the least-bad unclipped candidate is retained. Its remaining layout, readability and required-information limitations are reported.".into(),
-        subjects:vec!["sheet".into()],..Default::default()
+        id: "p:layout_recovery_exhausted:sheet-preferences".into(),
+        code: "layout_recovery_exhausted".into(),
+        severity: "warning".into(),
+        message,
+        subjects,
+        ..Default::default()
     });
     if maximise {
         best.spec = intent.clone();

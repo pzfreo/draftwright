@@ -2724,17 +2724,9 @@ pub(crate) fn hard_layout(p: &Problem) -> bool {
         && (HARD_LAYOUT.contains(&p.code.as_str()) || crate::auxiliary::automatic_unplaceable(p))
 }
 
-/// A plan's findings for the recovery. The port drops for want of room only the hole items it
-/// placed off the sheet ([`crate::hole_table`]: an item that collides is placed and reported; one
-/// no shown view carries is kept unplaced, which no sheet or scale changes), so its completeness
-/// tier reads those drops still reported (each a `*_dropped` blocker of draftwright's
-/// `_is_required_scale_drop`; a hole table's rows clear the ones they state) and the one other
-/// required loss draftwright's blockers have that a scale decides: hole locations too close to
-/// dimension legibly ([`layout::crowded_locations`], draftwright's `location_ref_dropped`),
-/// counted per view and axis, a pattern's centre ordinate apart (draftwright keeps it whatever
-/// its spacing).
-pub(crate) fn findings(plan: &Plan) -> layout::Findings {
-    let mut axes: BTreeMap<(&str, &str), Vec<f64>> = BTreeMap::new();
+/// A plan's located hole ordinates, by view and axis: what [`layout::crowded_locations`] reads.
+fn located_ordinates(plan: &Plan) -> BTreeMap<(&str, &str), Vec<&PlannedDimension>> {
+    let mut axes: BTreeMap<(&str, &str), Vec<&PlannedDimension>> = BTreeMap::new();
     for d in &plan.dimensions {
         let Some(m) = d.measurements.first() else {
             continue;
@@ -2750,18 +2742,41 @@ pub(crate) fn findings(plan: &Plan) -> layout::Findings {
         if d.kind == "linear" && located && !centre {
             axes.entry((d.view.as_str(), m.parameter.as_str()))
                 .or_default()
-                .push(d.value);
+                .push(d);
         }
     }
+    axes
+}
+
+/// The hole locations of *plan* too close to read, each with the one it lies too close to.
+pub(crate) fn crowded_locations(
+    plan: &Plan,
+) -> Vec<(&PlannedDimension, Option<&PlannedDimension>)> {
+    (located_ordinates(plan).values())
+        .flat_map(|ds| {
+            let values: Vec<f64> = ds.iter().map(|d| d.value).collect();
+            layout::crowded_at(&values, plan.sheet.scale_factor)
+                .into_iter()
+                .map(|(i, k)| (ds[i], k.map(|k| ds[k])))
+        })
+        .collect()
+}
+
+/// A plan's findings for the recovery. The port drops for want of room only the hole items it
+/// placed off the sheet ([`crate::hole_table`]: an item that collides is placed and reported; one
+/// no shown view carries is kept unplaced, which no sheet or scale changes), so its completeness
+/// tier reads those drops still reported (each a `*_dropped` blocker of draftwright's
+/// `_is_required_scale_drop`; a hole table's rows clear the ones they state) and the one other
+/// required loss draftwright's blockers have that a scale decides: hole locations too close to
+/// dimension legibly ([`layout::crowded_locations`], draftwright's `location_ref_dropped`),
+/// counted per view and axis, a pattern's centre ordinate apart (draftwright keeps it whatever
+/// its spacing).
+pub(crate) fn findings(plan: &Plan) -> layout::Findings {
     let scale = plan.sheet.scale_factor;
     layout::Findings {
         hard: usize::from(crate::sheets::floor(&plan.spec).is_some_and(|f| scale < f))
             + plan.problems.iter().filter(|p| hard_layout(p)).count(),
-        dropped: axes
-            .values()
-            .map(|o| layout::crowded_locations(o, scale))
-            .sum::<usize>()
-            + drops(plan),
+        dropped: crowded_locations(plan).len() + drops(plan),
     }
 }
 
@@ -3022,7 +3037,7 @@ fn rect_overlap(a: [f64; 4], b: [f64; 4]) -> bool {
 }
 
 /// Supported measurements already carried by the seed, including a table's replacements.
-fn carried(plan: &Plan) -> BTreeSet<(String, String)> {
+pub(crate) fn carried(plan: &Plan) -> BTreeSet<(String, String)> {
     let mut out: BTreeSet<(String, String)> = plan
         .dimensions
         .iter()

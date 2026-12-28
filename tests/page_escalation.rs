@@ -677,3 +677,120 @@ fn a_step_too_short_at_every_scale_does_not_lower_the_scale() {
         said.message
     );
 }
+
+/// draftwright#671: no drawing of these 100 mm plates is free of findings, so the search keeps the
+/// best it met, which was the first search's A0 at 5:1 and A2 at 2:1. The rule that keeps large
+/// sheets for parts whose views do not fit A3 at 1:1 holds for that drawing too.
+#[test]
+fn a_kept_fallback_obeys_the_large_sheet_rule() {
+    for (name, along) in [("boss-and-hole-1", "51"), ("boss-and-hole-3", "49")] {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("tests/fixtures/parts/{name}.step.gz"));
+        let (plan, _) = api::render_from(
+            &file,
+            Features::Native,
+            &Spec::default(),
+            &["svg"],
+            api::DPI,
+        )
+        .unwrap();
+        let (size, scale) = sheet(&plan);
+        assert!(["A4", "A3"].contains(&size), "{name}: {size} {scale}");
+        assert_eq!(scale, "1:1", "{name}");
+        let mut labels: Vec<_> = (plan.dimensions.iter())
+            .filter(|d| d.placed.is_some())
+            .map(|d| d.label.as_str())
+            .collect();
+        labels.sort_unstable();
+        let mut all = vec![
+            "100",
+            "60",
+            "43",
+            "20",
+            "20",
+            "28",
+            "52",
+            along,
+            "ø34",
+            "⌀4.5 THRU",
+        ];
+        all.sort_unstable();
+        assert_eq!(labels, all, "{name}");
+        // The two locations a larger sheet would have set further apart are named.
+        let said = (plan.problems.iter())
+            .find(|p| p.code == "layout_recovery_exhausted")
+            .unwrap();
+        let mut close = [along, "52"];
+        close.sort_unstable();
+        assert!(
+            said.message
+                .contains(&format!("{} and {}", close[0], close[1])),
+            "{}",
+            said.message
+        );
+        assert_eq!(said.subjects.len(), 3, "{:?}", said.subjects);
+    }
+}
+
+/// draftwright#671: a small sheet that draws every dimension, however close, comes before one that
+/// leaves a location out; and no drawing replaces a large sheet that shows more.
+#[test]
+fn a_smaller_fallback_leaves_nothing_out() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/parts/crowded-plate.step.gz");
+    let (plan, _) = api::render_from(
+        &file,
+        Features::Native,
+        &Spec::default(),
+        &["svg"],
+        api::DPI,
+    )
+    .unwrap();
+    let (size, scale) = sheet(&plan);
+    assert!(["A4", "A3"].contains(&size), "{size} {scale}");
+    let undrawn: Vec<_> = (plan.dimensions.iter())
+        .filter(|d| d.placed.is_none())
+        .map(|d| &d.label)
+        .collect();
+    assert!(undrawn.is_empty(), "{undrawn:?}");
+    assert!(!codes(&plan).contains(&"location_ref_dropped"));
+    for along in ["48", "52", "63.2", "65"] {
+        assert!(
+            plan.dimensions.iter().any(|d| d.label == along),
+            "{along} is missing"
+        );
+    }
+}
+
+/// draftwright#671: the author's own notes and table count as well. No smaller sheet has room for
+/// these, so the large one stays and draws them.
+#[test]
+fn a_smaller_fallback_keeps_the_authors_notes_and_table() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/parts/boss-and-hole-1.step.gz");
+    let text =
+        "INSPECT ALL HOLE POSITIONS ON THE FIRST ARTICLE AND KEEP THE RECORD WITH THE BATCH.";
+    let notes: Vec<_> = (1..=16)
+        .map(|n| json!({"id": format!("n:{n}"), "text": format!("NOTE {n}: {text}")}))
+        .collect();
+    let rows: Vec<_> = std::iter::once(["OP".to_string(), "NOTE".to_string()])
+        .chain((1..=39).map(|n| {
+            [
+                n.to_string(),
+                format!("OPERATION NUMBER {n} ON THIS PART, SEE THE ROUTE CARD FOR THE BATCH"),
+            ]
+        }))
+        .collect();
+    let spec: Spec = serde_json::from_value(json!({
+        "notes": notes,
+        "tables": [{"id": "t:1", "rows": rows}],
+    }))
+    .unwrap();
+    let (plan, _) = api::render_from(&file, Features::Native, &spec, &["svg"], api::DPI).unwrap();
+    let missing: Vec<_> = (plan.problems.iter())
+        .filter(|p| p.code == "table_not_placed" || p.code == "notes_not_placed")
+        .map(|p| &p.message)
+        .collect();
+    assert!(missing.is_empty(), "{:?}: {missing:?}", sheet(&plan));
+    assert_eq!(plan.sheet.size, "A0");
+}
