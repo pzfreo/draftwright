@@ -3624,6 +3624,22 @@ fn explain(plan: &mut Plan, mut candidates: Vec<Candidate>, reason: &str) {
     plan.sheet_candidates = candidates;
 }
 
+/// *a* without its hexagonal recesses, for the sheet choices recorded before they were located
+/// and the through ones called out (#661).
+#[cfg(test)]
+fn without_hexagons(mut a: Analysis) -> Analysis {
+    let n = a.features.len();
+    a.features.retain(|f| {
+        f.parameters
+            .get("classification")
+            .and_then(|c| c.get("section_shape"))
+            .and_then(serde_json::Value::as_str)
+            != Some("hexagonal")
+    });
+    assert!(a.features.len() < n, "the part has a hexagon");
+    a
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -4052,9 +4068,13 @@ mod tests {
         // longer does once its obround pocket callout aims at a straight wall, nor the pocket_z
         // fixture with the 3 mm frame gutter, 2026-10-25, nor mfcadpp_holdout/119 once quiddity
         // recognises its paired-ramp step, 2026-10-26.)
+        // Since #661 its through hexagon is dimensioned and it goes to A3, so it is taken without.
         let Some(a) = corpus("mfcadpp_holdout/275.step") else {
             return;
         };
+        let real = model::plan_recovered(&a, &Spec::default()).unwrap();
+        assert_eq!((&*real.sheet.size, &*real.sheet.scale), ("A3", "1:1"));
+        let a = super::without_hexagons(a);
         let mut before = model::plan_recovered(&a, &Spec::default()).unwrap();
         assert_eq!(
             before.sheet.dimension_spacing,
@@ -5127,22 +5147,28 @@ mod tests {
 
     #[test]
     fn descending_trials_keep_clean_reductions_and_reject_new_ink() {
-        for (file, size, scale) in [
+        for (file, hexagons, size, scale) in [
             // #222: its plan view, which no dimension needs, is left out, and 2:1 fits.
-            ("mfcadpp/10020.step", "A4", "2:1"),
+            ("mfcadpp/10020.step", false, "A4", "2:1"),
+            // Its two hexagons' centres and the through one's callout (#661) need the plan view.
+            ("mfcadpp/10020.step", true, "A4", "1:1"),
             // 2026-11-14: below-band paper preference and measured packing
             // keep this paired-ramp step clean on A4 at 1:1.
-            ("mfcadpp/10033.step", "A4", "1:1"),
-            ("mfcadpp/10163.step", "A4", "1:1"),
+            ("mfcadpp/10033.step", true, "A4", "1:1"),
+            ("mfcadpp/10163.step", false, "A4", "1:1"),
+            ("mfcadpp/10163.step", true, "A3", "1:1"),
             // Usable on preferred A3, as on main: nothing clipped and nothing lost.
-            ("cadgenbench_inputs/cgb245.step", "A3", "1:5"),
+            ("cadgenbench_inputs/cgb245.step", true, "A3", "1:5"),
             // The close-ordinate estimate is not an actual drop: the final
             // schedule and dimensions carry all required locations on A3.
-            ("nist/nist_ftc_07_asme1_rd.stp", "A3", "1:5"),
+            ("nist/nist_ftc_07_asme1_rd.stp", true, "A3", "1:5"),
         ] {
-            let Some(a) = corpus(file) else {
+            let Some(mut a) = corpus(file) else {
                 return;
             };
+            if !hexagons {
+                a = super::without_hexagons(a);
+            }
             // Retain the reviewed ISO/metric reductions, including FTC-07 RD.
             let spec = Spec {
                 units: crate::units::Units::Mm,
@@ -6369,6 +6395,17 @@ mod compact_sheet_regressions {
         let Some(a) = corpus_analysis("mfcadpp/10163.step") else {
             return;
         };
+        // Its through hexagon's callout and centre (#661) widen the plan's left band past what
+        // the reserved-footprint estimate allows on A4, so the default is A3 at the same scale.
+        let p = model::plan_recovered(&a, &Spec::default()).unwrap();
+        assert_eq!(
+            (p.sheet.size.as_str(), p.sheet.scale.as_str()),
+            ("A3", "1:1")
+        );
+        assert!(model::findings(&p).clean());
+        assert!(model::finished_sheets_fit(&a, &p));
+        // Without the hexagon the measured packing still keeps the holes on A4.
+        let a = super::without_hexagons(a);
         let p = model::plan_recovered(&a, &Spec::default()).unwrap();
         assert_eq!(p.sheet.size, "A4");
         assert!(p.sheet.scale_factor >= 1.0);

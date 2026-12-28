@@ -28,10 +28,12 @@
 //! Pattern members belong to [`super::pocket_patterns`]. Rounded pockets retain four
 //! independent corner-radius requirements, including pattern members.
 //!
-//! Hexagonal pockets (Python's `lint_hex_pocket_coverage` in `linting/section_recess_coverage.py`,
+//! Hexagonal pockets, blind or through (Python's `lint_hex_pocket_coverage` in `linting/section_recess_coverage.py`,
 //! LINT-section_recess_coverage-hex_pocket): each section recess the grammar reads as a regular
-//! hexagonal blind pocket states its size across flats, `polygon_across_flats.length`, and its
-//! depth, `pocket_depth.length` ([`hex_coverage`]).
+//! hexagonal pocket states its size across flats, `polygon_across_flats.length`, its depth where
+//! it is blind, `pocket_depth.length`, and its centre from the part's corner in both directions
+//! across it, as a pocket's is ([`hex_coverage`]). Python knows no through hexagon and locates
+//! none; the maintainer decided both (#661, 2026-12-24).
 
 use super::parameters::{self, Wanted, fmt, fmt3};
 use super::section_recesses::{Grammar, grammar, recesses};
@@ -382,12 +384,13 @@ pub fn coverage(analysis: &Analysis, marks: &[Mark]) -> Vec<LintIssue> {
 }
 
 /// A hexagonal pocket: its axis and mouth centre in the part's frame (or why they cannot be
-/// read), its depth and its size across flats.
+/// read), its depth, its size across flats, and whether it goes through.
 pub struct Hex<'a> {
     pub feature: &'a Feature,
     pub placed: Result<(usize, [f64; 3]), String>,
     pub depth: f64,
     pub across_flats: f64,
+    pub through: bool,
 }
 
 /// The Analysis's hexagonal pockets, in quiddity's order.
@@ -401,6 +404,7 @@ pub fn hexes(analysis: &Analysis) -> Vec<Hex<'_>> {
                 depth,
                 across_flats,
                 at,
+                through,
                 ..
             }) => {
                 let mut e = [0.0; 3];
@@ -413,6 +417,7 @@ pub fn hexes(analysis: &Analysis) -> Vec<Hex<'_>> {
                     placed,
                     depth,
                     across_flats,
+                    through,
                 })
             }
             _ => None,
@@ -420,9 +425,66 @@ pub fn hexes(analysis: &Analysis) -> Vec<Hex<'_>> {
         .collect()
 }
 
-/// The hexagonal pockets' requirements: the size across flats and the depth of each.
+/// What fixes a hexagonal pocket's centre in place of a location of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum HexCentre {
+    /// The axis of this recognised hole, whose location states it.
+    Hole(String),
+    /// The part's turning axis.
+    Turning,
+}
+
+pub(crate) fn hex_centre(analysis: &Analysis, axis: usize, at: [f64; 3]) -> Option<HexCentre> {
+    let on = |k: usize, p: [f64; 3]| {
+        k == axis && (0..3).all(|j| j == axis || (p[j] - at[j]).abs() < 1e-3)
+    };
+    let frame = frame(analysis);
+    let turned = |f: &&Feature| {
+        f.kind == "turned_step" && super::turned::band(&frame, f).is_ok_and(|b| on(b.axis, b.on))
+    };
+    if analysis.features.iter().any(|f| turned(&f)) {
+        return Some(HexCentre::Turning);
+    }
+    crate::bridge::holes::read(analysis)
+        .into_iter()
+        .find(|(_, h)| {
+            h.as_ref()
+                .is_ok_and(|h| h.principal.is_some_and(|p| on(p.0, h.at)))
+        })
+        .map(|(f, _)| HexCentre::Hole(f.id.clone()))
+}
+
+/// The hexagonal pockets' own locations: each one's parameter, axis and station, leaving out
+/// those another feature's axis fixes ([`hex_centre`]) and a direction in which the centre is on
+/// the part's low face.
+pub(crate) fn hex_stations(analysis: &Analysis) -> Vec<(&Feature, String, usize, f64)> {
+    let lo = analysis.envelope[0];
+    hexes(analysis)
+        .into_iter()
+        .filter_map(|h| h.placed.ok().map(|(axis, at)| (h.feature, axis, at)))
+        .filter(|(_, axis, at)| hex_centre(analysis, *axis, *at).is_none())
+        .flat_map(|(f, axis, at)| {
+            (0..3)
+                .filter(move |&k| k != axis && (at[k] - lo[k]).abs() > 1e-6)
+                .map(move |k| (f, hex_location(axis, k), k, at[k]))
+        })
+        .collect()
+}
+
+/// A hexagonal pocket's location parameter along the part's axis *k*, named as a pocket's is.
+pub(crate) fn hex_location(axis: usize, k: usize) -> String {
+    if axis == 2 {
+        format!("location_pocket.location.{}", AXES[k])
+    } else {
+        format!("location_pocket.{}", AXES[k])
+    }
+}
+
+/// The hexagonal pockets' requirements: the size across flats of each, a blind one's depth, and
+/// its centre from the part's corner.
 pub fn hex_wanted(analysis: &Analysis) -> Vec<Wanted<'_>> {
     let mut out = Vec::new();
+    let located = hex_stations(analysis);
     for h in hexes(analysis) {
         out.push(Wanted {
             feature: h.feature,
@@ -430,12 +492,27 @@ pub fn hex_wanted(analysis: &Analysis) -> Vec<Wanted<'_>> {
             values: Ok(vec![h.across_flats]),
             callout: format!("HEX {} A/F", fmt(h.across_flats)),
         });
-        out.push(Wanted {
-            feature: h.feature,
-            parameter: "pocket_depth.length".into(),
-            values: Ok(vec![h.depth]),
-            callout: format!("{} DEEP", fmt(h.depth)),
-        });
+        if !h.through {
+            out.push(Wanted {
+                feature: h.feature,
+                parameter: "pocket_depth.length".into(),
+                values: Ok(vec![h.depth]),
+                callout: format!("{} DEEP", fmt(h.depth)),
+            });
+        }
+        for (_, parameter, k, at) in located.iter().filter(|(f, ..)| f.id == h.feature.id) {
+            let v = (at - analysis.envelope[0][*k]).abs();
+            out.push(Wanted {
+                feature: h.feature,
+                parameter: parameter.clone(),
+                values: Ok(vec![v]),
+                callout: format!(
+                    "its location {} along {} from the part's corner",
+                    fmt(v),
+                    AXES[*k]
+                ),
+            });
+        }
     }
     out
 }
@@ -446,7 +523,11 @@ pub fn hex_coverage(analysis: &Analysis, marks: &[Mark]) -> Vec<LintIssue> {
     let noun = |f: &Feature| {
         let mut s = format!("hex pocket {}", f.id);
         if let Some(h) = read.iter().find(|h| h.feature.id == f.id) {
-            s += &format!(" {} A/F × {} deep", fmt(h.across_flats), fmt(h.depth));
+            s += &if h.through {
+                format!(" {} A/F through", fmt(h.across_flats))
+            } else {
+                format!(" {} A/F × {} deep", fmt(h.across_flats), fmt(h.depth))
+            };
             if let Ok((k, at)) = &h.placed {
                 s += &format!(" along {}, mouth at {}", AXES[*k], fmt3(*at));
             }
@@ -458,7 +539,8 @@ pub fn hex_coverage(analysis: &Analysis, marks: &[Mark]) -> Vec<LintIssue> {
         &hex_wanted(analysis),
         marks,
         noun,
-        "the hex pocket's callout (size across flats and depth), in the view along its axis",
+        "the hex pocket's callout (size across flats, and depth or THRU) in the view along its axis, \
+         and linear dimensions of its centre from the part's corner",
     )
 }
 
@@ -655,15 +737,44 @@ mod tests {
             ),
         );
         let both = ["polygon_across_flats.length", "pocket_depth.length"];
+        // Its frame's origin is the box's corner here, so it needs no location.
         assert!(hex_coverage(&a, &[mark("HEX 4.2 A/F × 10.0 DEEP", &both)]).is_empty());
-        let codes: Vec<String> = hex_coverage(&a, &[mark("HEX 4.2 A/F", &both[..1])])
-            .into_iter()
-            .map(|i| format!("{} {}", i.code, i.requirements[0].parameter))
-            .collect();
+        let codes = |a: &Analysis, marks: &[Mark]| -> Vec<String> {
+            hex_coverage(a, marks)
+                .into_iter()
+                .map(|i| format!("{} {}", i.code, i.requirements[0].parameter))
+                .collect()
+        };
         assert_eq!(
-            codes,
+            codes(&a, &[mark("HEX 4.2 A/F", &both[..1])]),
             ["hex_pocket_requirement_missing pocket_depth.length"]
         );
+        // Elsewhere, and right through: no depth, and its centre in both directions (#661).
+        let mut frame = Z;
+        frame[0] = [20.0, 30.0, 0.0];
+        let through = part(
+            "section_recess",
+            recess(
+                "passage",
+                "hexagonal",
+                frame,
+                [0.0, 10.0],
+                [true, true],
+                true,
+                &hex,
+            ),
+        );
+        let size = mark("HEX 4.2 A/F THRU", &both[..1]);
+        assert_eq!(
+            codes(&through, std::slice::from_ref(&size)),
+            [
+                "hex_pocket_requirement_missing location_pocket.location.x",
+                "hex_pocket_requirement_missing location_pocket.location.y"
+            ]
+        );
+        let x = mark("20", &["location_pocket.location.x"]);
+        let y = mark("30", &["location_pocket.location.y"]);
+        assert!(codes(&through, &[size, x, y]).is_empty());
         // A hex pocket is not a lone rectangular pocket.
         assert!(wanted(&a).is_empty());
     }

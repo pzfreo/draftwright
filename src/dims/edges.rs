@@ -32,6 +32,7 @@ use super::turned::Turned;
 use super::{AXES, Context, Measurement, P3, Planner, Problem, Shape, Want, end_on, key};
 use crate::bridge::Feature;
 use crate::bridge::holes::{self, point, principal};
+use crate::lint::redundancy::{Span, path};
 use crate::lint::turned::Band;
 
 pub(super) const PLANNER: Planner = Planner {
@@ -285,12 +286,20 @@ pub(super) fn route_profile(analysis: &crate::model::Analysis, w: &mut Want, vie
     if shown.is_empty() {
         return;
     }
-    if sites.iter().all(|(p, r)| {
-        *r == 0.0
-            && shown
-                .iter()
-                .any(|arc| arc.on_arc(page(*p)) && arc.middle(page(*p)))
-    }) {
+    // An exact half round's site stands in for its axis ([`half_round_site`]); its leader is
+    // still routed to its arcs, as when the site was the axis.
+    let half_round = w
+        .measurements
+        .iter()
+        .any(|m| exact_half_round(analysis, &m.feature));
+    if !half_round
+        && sites.iter().all(|(p, r)| {
+            *r == 0.0
+                && shown
+                    .iter()
+                    .any(|arc| arc.on_arc(page(*p)) && arc.middle(page(*p)))
+        })
+    {
         return;
     }
     // The middle half of each arc the view sees end-on: the leader's tip is set on it towards its
@@ -314,6 +323,241 @@ pub(super) fn route_profile(analysis: &crate::model::Analysis, w: &mut Want, vie
     if !middles.is_empty() {
         *arcs = middles;
     }
+}
+
+/// Whether feature *id* is an exact half round: a cylindrical profile sweeping π.
+fn exact_half_round(analysis: &crate::model::Analysis, id: &str) -> bool {
+    analysis.features.iter().any(|f| {
+        f.id == id
+            && f.kind == "cylindrical_profile"
+            && f.parameters
+                .get("sweep")
+                .and_then(Value::as_f64)
+                .is_some_and(|s| (s - std::f64::consts::PI).abs() <= 1e-6)
+    })
+}
+
+/// The exact half rounds whose arc the principal view along their axis shows only as a hidden
+/// edge: no leader to them could end on a visible one.
+fn hidden_half_rounds(
+    analysis: &crate::model::Analysis,
+) -> std::rc::Rc<std::collections::BTreeSet<String>> {
+    crate::planning::memo(analysis, "hidden-half-rounds", Vec::new(), || {
+        let hidden = |f: &&Feature| {
+            exact_half_round(analysis, &f.id)
+                && crate::model::VIEWS[..3].iter().any(|(_, direction, up)| {
+                    let mut tips = analysis
+                        .radius_arcs
+                        .get(&f.id)
+                        .into_iter()
+                        .flatten()
+                        .filter(|arc| crate::radius::seen_end_on(arc.axis, *direction))
+                        .flat_map(|arc| arc.tips.iter().copied())
+                        .peekable();
+                    tips.peek().is_some()
+                        && super::interior::only_hidden(analysis, *direction, *up, tips)
+                })
+        };
+        std::rc::Rc::new(
+            (analysis.features.iter().filter(hidden))
+                .map(|f| f.id.clone())
+                .collect(),
+        )
+    })
+}
+
+/// Whether *w* is left out by default: a radius all of whose members are
+/// [`hidden_half_rounds`] (Paul, 2026-12-26). One the Spec names or the file's PMI states is
+/// drawn, and every other callout keeps its leader and `leader_to_hidden_edge`.
+pub(super) fn left_out(
+    analysis: &crate::model::Analysis,
+    spec: &crate::model::Spec,
+    w: &Want,
+) -> bool {
+    (spec.dimensions.get(&w.id)).is_none_or(|e| *e == Default::default())
+        && super::precision::leading(spec, w).is_none()
+        && only_hidden(analysis, spec, w)
+}
+
+/// Whether *w* is a radius only hidden edges show and only a leader could state: neither the
+/// file's PMI nor the general radius note gives it.
+fn only_hidden(analysis: &crate::model::Analysis, spec: &crate::model::Spec, w: &Want) -> bool {
+    let fmt = |v| crate::dims::fmt_in(v, spec.units);
+    w.id.ends_with("/cylindrical_profile.radius")
+        && spec.dimension_source == crate::model::DimensionSource::Auto
+        && !super::pmi_policy::source_dimension(analysis, w)
+        && !w.measurements.is_empty()
+        && {
+            let hidden = hidden_half_rounds(analysis);
+            w.measurements.iter().all(|m| hidden.contains(&m.feature))
+        }
+        && super::blends::general_radius(analysis).is_none_or(|r| fmt(r) != fmt(w.value))
+}
+
+/// Whether *w* is [`left_out`], or would be had the Spec not omitted it itself.
+pub(super) fn undrawn(
+    analysis: &crate::model::Analysis,
+    spec: &crate::model::Spec,
+    w: &Want,
+) -> bool {
+    left_out(analysis, spec, w)
+        || spec.dimensions.get(&w.id).is_some_and(|e| e.omit) && only_hidden(analysis, spec, w)
+}
+
+/// The code and state of a radius [`left_out`].
+pub(super) const LEFT_OUT: &str = "feature_not_dimensioned";
+/// The start of the ID of its problem, which only [`left_out_problems`] makes: a dimension's ID
+/// follows, where a feature's does in the others of that code.
+pub(crate) const LEFT_OUT_ID: &str = "p:feature_not_dimensioned:d:";
+
+/// Each radius *plan* has [`left_out`], and how to have it on the hidden edge all the same.
+pub(crate) fn left_out_problems(
+    analysis: &crate::model::Analysis,
+    plan: &crate::model::Plan,
+) -> Vec<Problem> {
+    let units = plan.sheet.units;
+    let radius = |id: &str| {
+        let f = analysis.features.iter().find(|f| f.id == id)?;
+        Some(crate::dims::fmt_in(size(f, "radius").ok()?, units))
+    };
+    plan.omitted
+        .iter()
+        .filter(|o| o.state == crate::items::State::not_drawable(LEFT_OUT))
+        .filter_map(|o| {
+            let first =
+                (o.id.strip_prefix("d:")?).strip_suffix("/cylindrical_profile.radius")?;
+            let arc = analysis.radius_arcs.get(first)?.first()?;
+            let (view, ..) = crate::model::VIEWS[..3]
+                .iter()
+                .find(|(_, direction, _)| crate::radius::seen_end_on(arc.axis, *direction))?;
+            let stated = radius(first)?;
+            Some(Problem {
+                id: format!("p:feature_not_dimensioned:{}", o.id),
+                code: LEFT_OUT.into(),
+                severity: "warning".into(),
+                message: format!(
+                    "{} is not drawn: {} shows its arc only as a hidden edge, so its leader would point at dashed line-work. To draw it all the same, place it in {} in the Spec.",
+                    crate::wording::capital(&crate::wording::item(&o.id, "", &o.label)),
+                    crate::wording::view(&format!("v:{view}")),
+                    crate::wording::view(&format!("v:{view}"))
+                ),
+                // Its callout counts every half round of that radius, all of them hidden.
+                subjects: std::iter::once(o.id.clone())
+                    .chain(
+                        hidden_half_rounds(analysis)
+                            .iter()
+                            .filter(|id| radius(id).is_some_and(|r| r == stated))
+                            .cloned(),
+                    )
+                    .collect(),
+                refs: vec![format!("v:{view}")],
+                ..Default::default()
+            })
+        })
+        .collect()
+}
+
+/// The ID suffix of [`unlocated_half_rounds`]' findings, which only this check makes and clears.
+pub(crate) const HALF_ROUND: &str = ":half_round";
+
+/// The exact half rounds cut into the part whose centre no drawn dimension reaches from the part's
+/// box or datums: their callout states only the radius, and the planner does not place them yet
+/// (#667). As for a hole, a centre on the part's middle needs no dimension.
+pub(crate) fn unlocated_half_rounds(
+    analysis: &crate::model::Analysis,
+    plan: &crate::model::Plan,
+) -> Vec<Problem> {
+    let half_rounds: Vec<_> = analysis
+        .features
+        .iter()
+        .filter(|f| f.parameters.get("side").and_then(Value::as_str) == Some("concave"))
+        .filter(|f| exact_half_round(analysis, &f.id))
+        .filter_map(|f| {
+            let face = analysis.face_attachments.get(*f.faces.first()?)?;
+            let &[u, v] = face.support.as_slice() else {
+                return None;
+            };
+            Some((f, face.axis?, [u, v]))
+        })
+        .collect();
+    if half_rounds.is_empty() {
+        return Vec::new();
+    }
+    // Coverage of a general arrangement is information (LINT's assembly policy).
+    let severity = if analysis.solid_count.is_some_and(|n| n > 1) {
+        "info"
+    } else {
+        "warning"
+    };
+    let middle = |k: usize| 0.5 * (analysis.envelope[0][k] + analysis.envelope[1][k]);
+    let spans: Vec<_> = plan
+        .dimensions
+        .iter()
+        .filter(|d| d.kind == "linear" && !d.label.starts_with('('))
+        .filter_map(|d| {
+            let view = plan.views.iter().find(|v| v.id == d.view)?;
+            let at = if view.detail.is_some() || view.auxiliary.is_some() {
+                super::placement::Frame::new(analysis, view).page([0, 1, 2].map(middle))
+            } else {
+                view.at
+            };
+            let frame = crate::output::DrawnFrame {
+                direction: view.direction,
+                up: view.up,
+                at,
+                scale: view.scale,
+                half_axis: None,
+                broken: view.broken.as_ref().map(|b| b.geometry.clone()),
+            };
+            let lines = &d.placed.as_ref()?.lines;
+            let (k, a, b) = crate::lint::location::ink_span(analysis, &frame, lines)?;
+            Some((Span::new(k, a, b), 0))
+        })
+        .collect();
+    let roots = crate::lint::location::roots(analysis);
+    let located = |k: usize, at: f64| {
+        (roots[k].iter()).any(|&root| path(&spans, Span::new(k, root, at)).is_some())
+    };
+    half_rounds
+        .into_iter()
+        .filter_map(|(f, axis, support)| {
+            let missing: Vec<_> = (0..3)
+                .filter(|&k| k != axis)
+                .zip(support)
+                .filter(|&(k, at)| {
+                    (at - middle(k)).abs() > crate::lint::coverage::AXIS_TOL
+                        && !located(k, at)
+                })
+                .map(|(k, _)| AXES[k])
+                .collect();
+            let radius = size(f, "radius").ok()?;
+            (!missing.is_empty()).then(|| Problem {
+                id: format!("p:feature_not_located:{}{HALF_ROUND}", f.id),
+                code: "feature_not_located".into(),
+                severity: severity.into(),
+                message: format!(
+                    "The half round R{} has no position: no drawn dimension locates its centre along {}.",
+                    crate::dims::fmt_in(radius, plan.sheet.units),
+                    missing.join(" and ")
+                ),
+                subjects: vec![f.id.clone()],
+                ..Default::default()
+            })
+        })
+        .collect()
+}
+
+/// The middle of an exact half round's proven trimmed arc about a principal axis, its leader
+/// site; `None` for any other edge.
+fn half_round_site(analysis: &crate::model::Analysis, e: &Edge) -> Option<P3> {
+    if e.oriented || !exact_half_round(analysis, &e.feature.id) {
+        return None;
+    }
+    analysis
+        .radius_arcs
+        .get(&e.feature.id)?
+        .iter()
+        .find_map(|arc| arc.tips.get(arc.tips.len() / 2).copied())
 }
 
 /// A group's key: its family (chamfers 0, fillets 1) and what its members share ([`Edge::same`]).
@@ -456,6 +700,12 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
         let sites = visible
             .iter()
             .map(|e| {
+                // An exact half round's axis lies on its mouth, in line with the face it is cut
+                // into, so a tip there would read as pointing at that face: lead to the middle of
+                // its proven trimmed arc instead.
+                if let Some(tip) = half_round_site(analysis, e) {
+                    return (tip, 0.0);
+                }
                 let on = (e.turned && !e.oriented)
                     .then(|| turning_axis(&bands, cx.turned.as_ref(), e.axis, e.at, e.value))
                     .flatten();

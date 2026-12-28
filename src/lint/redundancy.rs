@@ -150,7 +150,14 @@ pub(crate) fn span(a: &Analysis, feature: &str, parameter: &str) -> Option<Span>
             .then(|| Span::new(k, a.envelope[0][k], n.mouth[k]));
     }
     if parameter.starts_with("pocket_") || parameter.starts_with("location_pocket.") {
-        return pocket_span(a, feature, parameter).or_else(|| depth_span(a, feature, parameter));
+        return pocket_span(a, feature, parameter)
+            .or_else(|| depth_span(a, feature, parameter))
+            .or_else(|| {
+                super::pockets::hex_stations(a)
+                    .into_iter()
+                    .find(|(f, role, ..)| f.id == feature && role == parameter)
+                    .map(|(_, _, k, at)| Span::new(k, a.envelope[0][k], at))
+            });
     }
     if parameter == "circular_step_depth.length"
         || parameter == "rectangular_blind_slot_depth.length"

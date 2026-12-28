@@ -526,7 +526,11 @@ fn blind_slots_are_called_out_as_draftwright_reads_their_sections() {
             "m10047",
             "mfcadpp/10047.step",
             &[
+                // The hexagonal pocket f21 is located by its centre (#661, the maintainer's
+                // decision of 2026-12-24), beyond draftwright's sheet.
+                ("location_pocket.x", "front", "2.286"),
                 ("location_pocket.x", "front", "7.789"),
+                ("location_pocket.z", "front", "20.900"),
                 ("location_pocket.z", "front", "3.526"),
                 ("location_slot_across.length", "plan", "16.119"),
                 ("location_slot_across.length", "side", "11.002"),
@@ -570,9 +574,13 @@ fn blind_slots_are_called_out_as_draftwright_reads_their_sections() {
             "m11512",
             "mfcadpp_regressions/11512.step",
             // Its walls stand at x = 12.837 and 15.295 (OpenCascade's face boxes), so its centre
-            // line is 14.066 from the part's left face.
+            // line is 14.066 from the part's left face. Its through hexagon is called out and
+            // located by its centre (#661, the maintainer's decision of 2026-12-24).
             &[
+                ("location_pocket.location.x", "plan", "23.052"),
+                ("location_pocket.location.y", "plan", "19.964"),
                 ("location_slot_across.length", "plan", "14.067"),
+                ("polygon_across_flats.length", "plan", "HEX 1.732 A/F THRU"),
                 (
                     "rectangular_blind_slot_width.length",
                     "plan",

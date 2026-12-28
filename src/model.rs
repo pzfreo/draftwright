@@ -4542,6 +4542,9 @@ fn recover_candidates(
     // An unreadable estimate is not a layout worth preserving. Keep a readable,
     // physically fitting alternative even when source PMI prevents a clean sheet.
     let mut readable_incomplete: Option<((usize, usize, usize, usize), Plan)> = None;
+    // A step too short to read at any candidate scale must not decide the scale: shrinking
+    // the sheet past the floor makes it, and everything else, harder to read.
+    let mut short_steps_only: Option<((usize, usize), Plan)> = None;
     let mut smallest = None;
     let mut smallest_angle_losses = 0;
     let mut found_all_angles = false;
@@ -4994,6 +4997,24 @@ fn recover_candidates(
                         readable_incomplete = Some((rank, p.clone()));
                     }
                 }
+                if first.sheet.scale_factor + 1e-9 < min_legible_scale
+                    && actual_fit
+                    && i < LARGE_SHEET
+                    && unreadable_steps > 0
+                    && f.hard == unreadable_steps
+                    && f.dropped <= findings(&first).dropped
+                    && carried(&first).is_subset(&carried(&p))
+                    && undrawn_gdt(&p) <= undrawn_gdt(&first)
+                    && over == 0
+                    && corridor_extra == 0
+                    && existing_extra == 0
+                    && !quality_veto
+                {
+                    let rank = (i, ink_findings(&p));
+                    if short_steps_only.as_ref().is_none_or(|(old, _)| rank < *old) {
+                        short_steps_only = Some((rank, p.clone()));
+                    }
+                }
                 // Valid and complete: no hard finding, nothing dropped or undrawn, and no more
                 // annotations over another view than the seed (the port's own gate).
                 if !complete_candidate(f, over)
@@ -5120,6 +5141,13 @@ fn recover_candidates(
             });
             readable.status = crate::completeness::status(&readable.problems);
             return Ok(readable);
+        }
+        if let Some((_, mut short)) = short_steps_only {
+            short.spec = spec.clone();
+            short.sheet.default = true;
+            short.sheet.basis +=
+                "; steps too short to read at any candidate scale do not lower the scale";
+            first = short;
         }
         // No valid complete pair: keep the initial drawing and its findings, on its own paper.
         // Only a seed below the absolute floor (1:10, the smallest scale the automatic choice
@@ -5710,6 +5738,7 @@ pub(crate) fn finish_presentation(
         retry_radial_corridor(effective.as_ref(), spec, &mut plan);
         crate::dims::finish_texture_lanes(effective.as_ref(), spec, &mut plan);
         crate::dims::callout_routes::finish_inch_contacts(effective.as_ref(), &mut plan);
+        settle_hole_tags(effective.as_ref(), &mut plan);
         crate::dims::gdt::cited_undrawn(&mut plan);
         crate::dims::pmi_policy::audit(effective.as_ref(), &plan.spec.clone(), &mut plan);
         if !crate::decision_overrides::reference_only()
@@ -5721,6 +5750,14 @@ pub(crate) fn finish_presentation(
         }
         Ok(plan)
     })
+}
+
+/// A callout that moved after the hole table was installed may run through a hole's tag. Place the
+/// tags again beside it, where every one of them still has a place.
+fn settle_hole_tags(analysis: &Analysis, plan: &mut Plan) {
+    if crate::hole_table::refresh_marks(analysis, plan) {
+        crate::dims::contacts::report(analysis, plan);
+    }
 }
 
 /// The established planner, also used unchanged for explicit controls and forced candidates.
@@ -5806,9 +5843,11 @@ fn plan_automatic_uncached(analysis: &Analysis, spec: &Spec) -> Result<Plan, Inv
             let mut single = spec.clone();
             single.sheets = None;
             let mut plan = plan_automatic(analysis, &single)?;
+            // It is a finished drawing, so its ink decides: its views' reservations may still
+            // overlap where nothing is drawn (sm-hanger's plan and isometric).
             if findings(&plan).clean()
                 && undrawn_gdt(&plan) == 0
-                && drawn_items_fit(analysis, &plan)
+                && finished_items_fit(analysis, &plan)
             {
                 plan.spec = spec.clone();
                 return Ok(plan);
@@ -7079,6 +7118,7 @@ fn plan_inner(analysis: &Analysis, spec: &Spec) -> Result<Plan, Invalid> {
             }
             retry_radial_corridor(analysis, spec, &mut plan);
             crate::dims::finish_texture_lanes(analysis, spec, &mut plan);
+            settle_hole_tags(analysis, &mut plan);
             crate::dims::gdt::cited_undrawn(&mut plan);
             if !crate::placement_intent::has_pins(spec) {
                 plan.record_dimension_labels();
@@ -8217,7 +8257,7 @@ fn plan_with_presentation(
     let mut radius_notes = if crate::dims::pmi_policy::strict(analysis, spec) {
         Vec::new()
     } else {
-        crate::dims::blends::notes(analysis, spec.units)
+        crate::dims::blends::notes(analysis, spec)
     };
     for (note, _) in &mut radius_notes {
         if let Some(text) = spec.annotations.get(&note.id).and_then(|a| a.text.as_ref()) {

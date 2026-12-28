@@ -864,6 +864,8 @@ fn default_titles_prefer_meaningful_products_and_preserve_explicit_titles() {
         Some("Body.001"),
         Some("Solid"),
         Some("COMPOUND"),
+        Some("Open CASCADE STEP translator 7.4 1212"),
+        Some("Open CASCADE STEP translator 7.8 1.2"),
     ] {
         let mut a = a.clone();
         a.product_name = product.map(String::from);

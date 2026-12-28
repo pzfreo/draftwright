@@ -649,3 +649,31 @@ fn composed_corridors_clear_a_previously_overlapping_off_part_fixture() {
     );
     sheet_rule::assert_follows("1004 stand-in", &plan, ("A4", "2:1"));
 }
+
+/// The hubs of these spoked discs stand 0.5 mm proud of the rim, too short to read as a step at
+/// any scale a standard sheet offers. That must not send the drawing below its legibility floor
+/// (1:2 here): at 1:5 the steps are shorter still, and their lines ran across the bores.
+#[test]
+fn a_step_too_short_at_every_scale_does_not_lower_the_scale() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/parts/spoked_rim.step.gz");
+    let analysis = api::analyse_from(&file, Features::Native).unwrap();
+    let plan = recovered(&analysis, &Spec::default());
+    assert_eq!(sheet(&plan), ("A3", "1:2"), "{}", plan.sheet.basis);
+    let label = |l: &str| plan.dimensions.iter().filter(|d| d.label == l).count();
+    assert_eq!((label("0.5"), label("2.5")), (3, 3));
+    let codes = codes(&plan);
+    assert!(!codes.contains(&"extension_through_feature"), "{codes:?}");
+    // The short steps are still reported.
+    let said = plan
+        .problems
+        .iter()
+        .find(|p| p.code == "layout_recovery_exhausted")
+        .unwrap();
+    assert_eq!(said.severity, "warning");
+    assert!(
+        said.message.contains("steps shorter than"),
+        "{}",
+        said.message
+    );
+}

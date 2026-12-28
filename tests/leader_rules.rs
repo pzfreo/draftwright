@@ -1228,7 +1228,9 @@ fn ctc04_radius_labels_keep_the_schedule_origin_leader_clear() {
         .expect("retain the schedule origin")
         .leader
         .unwrap();
-    let d = p.dimensions.iter().find(|d| d.label == "8× R25").unwrap();
+    // The new quiddity reads the concave half round f300 as a cylindrical profile of R25 too,
+    // which joins the eight R25 fillets' callout (was 8× R25).
+    let d = p.dimensions.iter().find(|d| d.label == "9× R25").unwrap();
     let b = d.placed.as_ref().expect("retain the radius").label_box;
     let inside = |q: P| q[0] > b[0] && q[0] < b[2] && q[1] > b[1] && q[1] < b[3];
     let side = |a: P, b: P, c: P| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
@@ -1241,6 +1243,40 @@ fn ctc04_radius_labels_keep_the_schedule_origin_leader_clear() {
                 && side(edge[0], edge[1], origin[0]) * side(edge[0], edge[1], origin[1]) < -1e-12)
         );
     }
+}
+
+/// A callout that moves after the hole table is installed leaves no leader through a hole's tag:
+/// CTC-04's `4× ⌀10.106 ↧ 30` ran through B21.
+#[test]
+fn ctc04_hole_tags_stay_clear_of_the_finished_callouts() {
+    let Some((_, p, _)) = native_drawing("nist/nist_ctc_04_asme1_rd.stp", true) else {
+        return;
+    };
+    let mut tags = 0;
+    for tag in p.balloons.iter().filter(|b| b.certifying) {
+        let b = tag.label_box.expect("a schedule tag has its ink box");
+        let inside = |q: P| q[0] > b[0] && q[0] < b[2] && q[1] > b[1] && q[1] < b[3];
+        for d in p.dimensions.iter().filter(|d| d.view == tag.view) {
+            let Some(placed) = &d.placed else { continue };
+            let l = placed.label_box;
+            assert!(
+                l[2] <= b[0] || b[2] <= l[0] || l[3] <= b[1] || b[3] <= l[1],
+                "{} is printed on {}",
+                d.label,
+                tag.tag
+            );
+            for [from, to] in placed.lines.iter().chain(&placed.arrows) {
+                let steps = ((to[0] - from[0]).hypot(to[1] - from[1]) / 0.2).ceil() as usize;
+                let crossed = (0..=steps).any(|i| {
+                    let t = i as f64 / steps.max(1) as f64;
+                    inside([0, 1].map(|k| from[k] + t * (to[k] - from[k])))
+                });
+                assert!(!crossed, "a line of {} runs through {}", d.label, tag.tag);
+            }
+        }
+        tags += 1;
+    }
+    assert!(tags > 0);
 }
 
 /// A retained automatic route has only the drawn finding, never a duplicate plan warning.

@@ -134,6 +134,9 @@ fn m1000_pocket_hex_pocket_and_seat_are_stated_as_draftwright_states_them() {
         strs(&[
             ("location_pocket.location.x", "plan", "39.335"),
             ("location_pocket.location.y", "plan", "10.187"),
+            // Beyond draftwright: the hexagon's centre (#661).
+            ("location_pocket.y", "side", "3.134"),
+            ("location_pocket.z", "side", "9.258"),
             ("pocket_width.length", "plan", "2 × 2.81 × 3.446 DEEP"),
             (
                 "polygon_across_flats.length",
@@ -225,11 +228,16 @@ fn m10127_hex_pocket_states_its_size_across_flats_and_depth() {
     let plan = model::plan(&a, &Spec::default()).unwrap();
     assert_eq!(
         stating(&plan, &a),
-        strs(&[(
-            "polygon_across_flats.length",
-            "front",
-            "HEX 4.236 A/F × 9.96 DEEP"
-        )])
+        strs(&[
+            // Beyond draftwright: the hexagon's centre (#661).
+            ("location_pocket.x", "front", "13.890"),
+            ("location_pocket.z", "front", "30.327"),
+            (
+                "polygon_across_flats.length",
+                "front",
+                "HEX 4.236 A/F × 9.96 DEEP"
+            ),
+        ])
     );
     let hex = &plan
         .dimensions
@@ -427,8 +435,8 @@ fn recess_items_can_be_omitted_by_id_and_planning_is_deterministic() {
         .collect();
     assert_eq!(
         ids.len(),
-        8,
-        "all eight recess items remain addressable, including the location conveyed by the overall span: {ids:?}"
+        10,
+        "all ten recess items remain addressable, including the location conveyed by the overall span: {ids:?}"
     );
     for id in &ids {
         let mut spec = Spec::default();
@@ -573,4 +581,370 @@ fn coincident_pattern_and_pocket_centres_share_location_ink_and_claims() {
             .iter()
             .any(|m| m.parameter == "grid_pitch.length.row" && (m.value - 50.).abs() < 1e-6)
     }));
+}
+
+/// A plan's drawn heights and covered rungs, and the drawing check's hexagon, leader and location
+/// findings, for one of our own hexagon parts (`tests/fixtures/parts/hexagons.md`).
+fn hexagon_part(file: &str, spec: serde_json::Value) -> (Plan, Vec<String>, Vec<String>) {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/parts")
+        .join(file);
+    let spec: Spec = serde_json::from_value(spec).unwrap();
+    let (part, a) = model::analyse_native(&file).unwrap();
+    let plan = model::plan_escalated(&a, &spec).unwrap();
+    let font = draftwright::text::Font::open(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("fonts")
+            .join(draftwright::dims::FONT),
+    )
+    .unwrap();
+    let drawing = model::render(&part, &a, &plan, &font).unwrap();
+    let codes = draftwright::lint::lint(&a, &drawing)
+        .into_iter()
+        .map(|i| i.code)
+        .filter(|c| c.contains("hex_") || c.contains("recess_leader") || c.contains("located"))
+        .collect();
+    let rungs = plan
+        .dimensions
+        .iter()
+        .filter(|d| d.id.starts_with("d:step_level/step_height"))
+        .map(|d| d.label.clone())
+        .collect();
+    (plan, rungs, codes)
+}
+
+/// Heights are measured from the top here. The hexagon's own sides, 9 and 15 below it, are not
+/// drawn; the block's underside, 17 below it, is, though a side lies 17 above the bottom (#661).
+#[test]
+fn a_real_step_survives_beside_a_hexagon_measured_from_the_top() {
+    let (plan, rungs, codes) = hexagon_part("hexagon-round-bottom.step.gz", serde_json::json!({}));
+    assert_eq!(rungs, ["17"]);
+    assert!(plan.dimensions.iter().any(|d| d.label == "HEX 6 A/F THRU"));
+    assert!(codes.is_empty(), "{codes:?}");
+}
+
+/// Two blind half rounds share one radius callout. The hole's location states where the first
+/// lies; nothing states it for the second, so the drawing says so (#667). Without the hole's
+/// location neither has a position.
+#[test]
+fn a_blind_half_round_without_a_position_is_reported() {
+    let located = |omit: bool| {
+        let (plan, ..) = hexagon_part(
+            "blind-half-rounds.step.gz",
+            serde_json::json!({
+                "dimensions": {"d:f:hole:f8/location.length.x": {"omit": omit}}
+            }),
+        );
+        assert!(plan.dimensions.iter().any(|d| d.label == "2× R5"));
+        plan.problems
+            .into_iter()
+            .filter(|p| p.code == "feature_not_located" && p.id.ends_with(":half_round"))
+            .map(|p| {
+                assert_eq!(p.severity, "warning");
+                assert!(p.message.ends_with("along x."), "{}", p.message);
+                p.subjects.concat()
+            })
+            .collect::<Vec<_>>()
+    };
+    let [first, second] = ["f:cylindrical_profile:f7", "f:cylindrical_profile:f5"];
+    assert_eq!(located(false), [second]);
+    assert_eq!(located(true), [second, first]);
+}
+
+/// The finished drawing of one of the half-round boss parts: only it checks where leaders end.
+fn half_round_bosses(file: &str, spec: serde_json::Value) -> Plan {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/parts")
+        .join(file);
+    let (_, a) = model::analyse_native(&file).unwrap();
+    let spec: Spec = serde_json::from_value(spec).unwrap();
+    model::plan_recovered(&a, &spec).unwrap()
+}
+
+/// The front view shows the arc of a half-round boss behind the part only as a hidden edge, so its
+/// radius is left out and reported. A Spec that names the dimension keeps it, dashed edge and all.
+#[test]
+fn a_half_rounds_radius_that_only_a_hidden_edge_shows_is_left_out_and_reported() {
+    let id = "d:f:cylindrical_profile:f6/cylindrical_profile.radius";
+    let plan = |spec| half_round_bosses("half-round-boss-behind.step.gz", spec);
+    let codes = |p: &Plan, code: &str| p.problems.iter().filter(|q| q.code == code).count();
+
+    let default = plan(serde_json::json!({}));
+    assert!(default.dimensions.iter().all(|d| d.id != id));
+    let omitted = default.omitted.iter().find(|o| o.id == id).unwrap();
+    assert_eq!(omitted.label, "R9");
+    assert_eq!(
+        omitted.state,
+        draftwright::items::State::not_drawable("feature_not_dimensioned")
+    );
+    let reported: Vec<_> = (default.problems.iter())
+        .filter(|p| p.code == "feature_not_dimensioned")
+        .collect();
+    assert_eq!(reported.len(), 1);
+    assert_eq!(reported[0].severity, "warning");
+    assert_eq!(reported[0].subjects, [id, "f:cylindrical_profile:f6"]);
+    let message = &reported[0].message;
+    assert!(
+        message.contains("R9 is not drawn: the front view shows its arc only"),
+        "{message}"
+    );
+    assert_eq!(codes(&default, "leader_to_hidden_edge"), 0);
+
+    // It says which entry draws it all the same; a tolerance or precision names it too. That
+    // leaves the leader's own finding, so it is no fix to offer.
+    let view = serde_json::json!({"view": "front"});
+    assert!(
+        message.ends_with("place it in the front view in the Spec."),
+        "{message}"
+    );
+    assert!(reported[0].fix.is_empty());
+    for spec in [
+        serde_json::json!({"dimensions": {id: {"place": view}}}),
+        serde_json::json!({"dimensions": {id: {"tolerance": "±0.2"}}}),
+        serde_json::json!({"precision": {id: 1}}),
+    ] {
+        let named = plan(spec.clone());
+        let drawn = named.dimensions.iter().find(|d| d.id == id);
+        assert!(drawn.is_some_and(|d| d.placed.is_some()), "{spec}");
+        assert_eq!(codes(&named, "feature_not_dimensioned"), 0, "{spec}");
+        assert_eq!(codes(&named, "leader_to_hidden_edge"), 1, "{spec}");
+    }
+}
+
+/// One callout counts a hidden boss and an equal one the plan view shows. It is not left out.
+#[test]
+fn a_radius_a_view_shows_on_one_half_round_is_not_left_out() {
+    let plan = half_round_bosses("half-round-bosses.step.gz", serde_json::json!({}));
+    let drawn = plan.dimensions.iter().find(|d| d.label == "2× R9");
+    assert!(drawn.is_some_and(|d| d.placed.is_some()));
+    assert!(
+        plan.problems
+            .iter()
+            .all(|p| p.code != "feature_not_dimensioned")
+    );
+}
+
+/// The general note states the pads' R5. With the hidden boss's R7 left out it would give the boss
+/// R5 too, so the pads are called out instead; it returns when the Spec shows the boss's radius.
+#[test]
+fn a_general_radius_note_gives_way_where_it_would_be_wrong() {
+    let plan = |spec| half_round_bosses("half-round-boss-note.step.gz", spec);
+    let drawn = |p: &Plan| {
+        let radii = p.dimensions.iter().filter(|d| d.placed.is_some());
+        let radii = radii.map(|d| d.label.clone());
+        let notes = p.notes.iter().filter(|n| n.placed.is_some());
+        radii
+            .filter(|l| l.contains('R'))
+            .chain(notes.map(|n| n.text.clone()))
+            .collect::<Vec<_>>()
+    };
+    let default = plan(serde_json::json!({}));
+    assert_eq!(drawn(&default), ["6× R5"]);
+    let id = &default.omitted.iter().find(|o| o.label == "R7").unwrap().id;
+    for (entry, want) in [
+        (serde_json::json!({"omit": true}), vec!["6× R5"]),
+        (
+            serde_json::json!({"place": {"view": "front"}}),
+            vec!["R7", "ALL UNSPECIFIED RADII R5"],
+        ),
+    ] {
+        let p = plan(serde_json::json!({"dimensions": {id: entry}}));
+        assert_eq!(drawn(&p), want);
+        assert!(p.problems.iter().all(|q| q.code != "notes_not_placed"));
+    }
+}
+
+/// mfcadpp_holdout/467's slot length starts at its half round's centre, to within the hundredth
+/// recognition rounds to, so the half round has its position (#667).
+#[test]
+fn a_dimension_that_starts_at_a_half_rounds_centre_locates_it() {
+    let Some(root) = std::env::var_os("DRAFTWRIGHT_CORPUS") else {
+        eprintln!("SKIPPED: the corpus is not found; set DRAFTWRIGHT_CORPUS");
+        return;
+    };
+    let file = Path::new(&root).join("mfcadpp_holdout/467.step");
+    // By default the radius is left out, as only a hidden edge shows its arc; naming its view
+    // draws it. Either way the half round has its position.
+    let id = "d:f:cylindrical_profile:f6/cylindrical_profile.radius";
+    for (spec, radius) in [
+        (serde_json::json!({}), false),
+        (
+            serde_json::json!({"dimensions": {id: {"place": {"view": "side"}}}}),
+            true,
+        ),
+    ] {
+        let (plan, ..) = hexagon_part(file.to_str().unwrap(), spec);
+        let drawn = |label: &str| plan.dimensions.iter().any(|d| d.label == label);
+        assert_eq!(drawn("R2.336"), radius);
+        assert!(drawn("11.59"));
+        let mut problems = plan.problems.iter();
+        assert!(!problems.any(|p| p.code == "feature_not_located"));
+    }
+}
+
+/// Four level hexagons share one height to their centres, whichever side it is measured from,
+/// and the check credits it to each of them.
+#[test]
+fn level_hexagons_share_the_height_of_their_centres() {
+    for (spec, height) in [
+        (serde_json::json!({}), "7"),
+        (serde_json::json!({"origin": {"z": "max"}}), "10"),
+    ] {
+        let (plan, rungs, codes) = hexagon_part("hexagon-row.step.gz", spec);
+        assert!(rungs.is_empty(), "{rungs:?}");
+        let heights: Vec<_> = plan
+            .dimensions
+            .iter()
+            .filter(|d| d.id.ends_with("/location_pocket.z"))
+            .map(|d| (d.label.as_str(), d.measurements.len()))
+            .collect();
+        assert_eq!(heights, [(height, 4)]);
+        assert!(codes.is_empty(), "{codes:?}");
+    }
+}
+
+/// Hexagons round a pattern's holes are placed by the pattern: a bolt circle by its centre and
+/// diameter only when a hole lies on its horizontal or vertical centre line, a grid by its
+/// location and both pitches, wherever the drawing states them. Without one of the pitches or an
+/// on-axis bolt-circle hole their centres are not stated, and the heights to their sides return.
+#[test]
+fn hexagons_round_a_hole_pattern_are_placed_by_all_of_it() {
+    let none = serde_json::json!({});
+    let (plan, rungs, _) = hexagon_part("hexagon-bolt-circle.step.gz", none.clone());
+    assert!(plan.dimensions.iter().any(|d| d.label.contains("BC")));
+    assert_eq!(rungs.len(), 12, "{rungs:?}");
+    let (plan, rungs, _) = hexagon_part("hexagon-bolt-circle-level.step.gz", none.clone());
+    assert!(plan.dimensions.iter().any(|d| d.label.contains("BC")));
+    assert!(rungs.is_empty(), "{rungs:?}");
+    let grid = "hexagon-grid.step.gz";
+    let (plan, rungs, _) = hexagon_part(grid, none);
+    assert!(rungs.is_empty(), "{rungs:?}");
+    let pitches: Vec<_> = plan
+        .dimensions
+        .iter()
+        .filter(|d| d.id.contains("/grid_pitch.length."))
+        .map(|d| d.id.clone())
+        .collect();
+    assert_eq!(pitches.len(), 2, "{pitches:?}");
+    for id in pitches {
+        let spec = serde_json::json!({"dimensions": {id.clone(): {"omit": true}}});
+        assert_eq!(hexagon_part(grid, spec).1.len(), 4, "{id}");
+    }
+    let (plan, rungs, _) = hexagon_part(grid, serde_json::json!({"hole_table": "always"}));
+    assert!(!plan.hole_tables.is_empty());
+    assert!(rungs.is_empty(), "{rungs:?}");
+}
+
+/// Omitting the view that draws a hexagon's callout and centre leaves them undrawable, so the
+/// heights to its sides must not be covered by them (#661).
+#[test]
+fn heights_to_a_hexagons_sides_stay_when_its_view_is_omitted() {
+    let (plan, rungs, _) = hexagon_part(
+        "hexagon-thru.step.gz",
+        serde_json::json!({"views": {"front": {"omit": true}}}),
+    );
+    assert_eq!(rungs, ["4", "10"]);
+    assert!(
+        plan.omitted
+            .iter()
+            .all(|o| !o.id.starts_with("d:step_level/step_height"))
+    );
+    for suffix in [
+        "polygon_across_flats.length",
+        "location_pocket.x",
+        "location_pocket.z",
+    ] {
+        let d = plan
+            .dimensions
+            .iter()
+            .find(|d| d.id.ends_with(suffix))
+            .unwrap();
+        assert!(
+            matches!(d.state, draftwright::items::State::NotDrawable { .. }),
+            "{d:?}"
+        );
+    }
+}
+
+/// Authored parity turns a `not_authored` height into `covered` only when every dependency of the
+/// default omission is kept in the author's set, not just the one named owner (#661).
+#[test]
+fn authored_parity_requires_all_dependencies_of_a_covered_hex_height() {
+    let hex = "d:f:section_recess:f6/polygon_across_flats.length";
+    let (plan, ..) = hexagon_part(
+        "hexagon-thru.step.gz",
+        serde_json::json!({
+            "dimension_source": "authored",
+            "dimensions": { hex: {} }
+        }),
+    );
+    let heights: Vec<_> = plan
+        .omitted
+        .iter()
+        .filter(|o| o.id.starts_with("d:step_level/step_height"))
+        .collect();
+    assert_eq!(heights.len(), 2, "{heights:?}");
+    for h in heights {
+        assert_eq!(h.state, draftwright::items::State::NotAuthored, "{h:?}");
+    }
+    let (plan, ..) = hexagon_part(
+        "hexagon-thru.step.gz",
+        serde_json::json!({
+            "dimension_source": "authored",
+            "dimensions": {
+                hex: {},
+                "d:f:section_recess:f6/location_pocket.x": {},
+                "d:f:section_recess:f6/location_pocket.z": {}
+            }
+        }),
+    );
+    let heights: Vec<_> = plan
+        .omitted
+        .iter()
+        .filter(|o| o.id.starts_with("d:step_level/step_height"))
+        .collect();
+    assert_eq!(heights.len(), 2, "{heights:?}");
+    for h in heights {
+        assert!(
+            matches!(&h.state, draftwright::items::State::Covered { by } if by == hex),
+            "{h:?}"
+        );
+    }
+}
+
+/// Authoring exactly the drawn dimensions of a row of hexagons that share one height must
+/// give the same omitted items and states as the automatic plan: a dependency covered by a
+/// kept item counts (#661).
+#[test]
+fn authored_parity_counts_dependencies_covered_by_kept_items() {
+    let (auto, rungs, _) = hexagon_part("hexagon-row.step.gz", serde_json::json!({}));
+    assert!(rungs.is_empty(), "{rungs:?}");
+    assert!(auto.omitted.iter().any(|o| {
+        o.id.ends_with("/location_pocket.z")
+            && matches!(o.state, draftwright::items::State::Covered { .. })
+    }));
+    assert!(auto.omitted.iter().any(|o| {
+        o.id.starts_with("d:step_level/step_height")
+            && matches!(o.state, draftwright::items::State::Covered { .. })
+    }));
+    let dims: serde_json::Map<String, serde_json::Value> = auto
+        .dimensions
+        .iter()
+        .map(|d| (d.id.clone(), serde_json::json!({})))
+        .collect();
+    let (authored, rungs, _) = hexagon_part(
+        "hexagon-row.step.gz",
+        serde_json::json!({
+            "dimension_source": "authored",
+            "dimensions": dims
+        }),
+    );
+    assert!(rungs.is_empty(), "{rungs:?}");
+    fn omitted(p: &Plan) -> std::collections::BTreeMap<&str, &draftwright::items::State> {
+        p.omitted
+            .iter()
+            .map(|o| (o.id.as_str(), &o.state))
+            .collect()
+    }
+    assert_eq!(omitted(&authored), omitted(&auto));
 }

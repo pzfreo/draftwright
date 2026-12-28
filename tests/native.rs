@@ -908,6 +908,21 @@ fn corpus_pads_are_pythons() {
     }
 }
 
+/// A document of either schema reads the same; an unknown one is refused.
+#[test]
+fn recognition_6_and_7_read_the_same_and_8_is_refused() {
+    let (part, mut doc) = document("turned");
+    let mut read = |version: &str| {
+        doc.schema_version = version.into();
+        native::read(&part, &doc).map(|n| format!("{:?}", n.features))
+    };
+    let seven = read("quiddity-rust/recognition/7").unwrap();
+    assert!(!seven.is_empty());
+    assert_eq!(read("quiddity-rust/recognition/6").unwrap(), seven);
+    let e = read("quiddity-rust/recognition/8").unwrap_err();
+    assert!(e.contains("recognition/8"), "{e}");
+}
+
 /// Both minimum-version documents and the new measured-thread contract are read losslessly.
 #[test]
 fn modelled_threads_and_refusals_survive_recognition_and_analysis_json() {

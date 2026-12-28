@@ -329,6 +329,46 @@
       "rust": "slot_requirement_missing",
       "verdict": "undetermined",
       "reason": "#319 requires transverse evidence for the standalone obround. The historical mark-only capture claims the 225 on the hole pattern, without a slot-owned transverse statement or the witness geometry needed to prove that it also identifies the slot. Numeric coincidence alone grants no credit under the approved implied-relations rule. Keep this capture difference explicit pending drawn witness evidence; the native rendered CTC-01 location regression (#328) remains covered by its actual drawing evidence."
+    },
+    {
+      "part": "m1000",
+      "subject": "f:section_recess:f13",
+      "group": "section_recess [] at (1.052, 3.134, 9.258)",
+      "parameter": "location_pocket.y",
+      "python": null,
+      "rust": "hex_pocket_requirement_missing",
+      "verdict": "rust-correct",
+      "reason": "#661 locates hexagonal pockets by their centre; the captured Python sheet never located hexagons, so Rust lint reports this centre coordinate missing."
+    },
+    {
+      "part": "m1000",
+      "subject": "f:section_recess:f13",
+      "group": "section_recess [] at (1.052, 3.134, 9.258)",
+      "parameter": "location_pocket.z",
+      "python": null,
+      "rust": "hex_pocket_requirement_missing",
+      "verdict": "rust-correct",
+      "reason": "#661 locates hexagonal pockets by their centre; the captured Python sheet never located hexagons, so Rust lint reports this centre coordinate missing."
+    },
+    {
+      "part": "m10127",
+      "subject": "f:section_recess:f20",
+      "group": "section_recess [] at (13.890, 16.492, 30.328)",
+      "parameter": "location_pocket.x",
+      "python": null,
+      "rust": "hex_pocket_requirement_missing",
+      "verdict": "rust-correct",
+      "reason": "#661 locates hexagonal pockets by their centre; the captured Python sheet never located hexagons, so Rust lint reports this centre coordinate missing."
+    },
+    {
+      "part": "m10127",
+      "subject": "f:section_recess:f20",
+      "group": "section_recess [] at (13.890, 16.492, 30.328)",
+      "parameter": "location_pocket.z",
+      "python": null,
+      "rust": "hex_pocket_requirement_missing",
+      "verdict": "rust-correct",
+      "reason": "#661 locates hexagonal pockets by their centre; the captured Python sheet never located hexagons, so Rust lint reports this centre coordinate missing."
     }
   ],
   "own_drawings": [

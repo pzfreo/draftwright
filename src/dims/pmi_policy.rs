@@ -81,7 +81,8 @@ pub(super) fn wants(
     });
     super::modelled_threads::apply(a, s, &mut result.0, &mut result.1);
     super::restate(a, s, &mut result.0, &mut result.1);
-    super::blends::count_equal(s, &mut result.0);
+    super::blends::call_out_general(a, s, &mut result.0);
+    super::blends::count_equal(a, s, &mut result.0);
     super::gussets::apply(s, &mut result.0);
     keep_pinned_origins(a, s, &mut result.0, &mut result.1);
     result
@@ -1400,7 +1401,7 @@ fn audit_inner(a: &Analysis, s: &Spec, p: &mut crate::model::Plan) {
         !matches!(
             p.code.as_str(),
             "feature_not_located" | "feature_located_twice" | "feature_not_sized"
-        )
+        ) || p.id.ends_with(super::edges::HALF_ROUND)
     });
     let notches = crate::notches::requirements(a);
     for issue in location::coverage(a, &marks) {

@@ -1,5 +1,7 @@
 #[path = "common/corpus.rs"]
 mod corpus;
+#[path = "common/hexagons.rs"]
+mod hexagons;
 use crate::cache;
 use draftwright::{
     api,
@@ -509,9 +511,16 @@ fn bounded_notches_reserve_acute_arcs_and_leave_dense_general_profiles_alone() {
             );
             // Native recesses add two complete pocket callouts, their four datum
             // locations and the hex-pocket depth. A4 retains every requirement, at 2:1 since
-            // #222 left out the plan view, which no dimension needs.
+            // #222 left out the plan view, which no dimension needs: still so on the part without
+            // its hexagons.
+            let before = cache::default_plan(&hexagons::without_hexagons(a.clone()), true);
+            assert_eq!(before.sheet.size, "A4");
+            assert_eq!(before.sheet.scale, "2:1");
+            // #661 (the maintainer's decision of 2026-12-24): the through hexagon f22 is called
+            // out with its centre in the plan view, and f16 is located by its centre; the aligned
+            // front and side views need 272 mm across at 2:1, against A4's 271, so A4 at 1:1.
             assert_eq!(p.sheet.size, "A4");
-            assert_eq!(p.sheet.scale, "2:1");
+            assert_eq!(p.sheet.scale, "1:1");
             for (feature, parameters) in [
                 (
                     "f:section_recess:f8",

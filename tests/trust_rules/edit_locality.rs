@@ -308,6 +308,26 @@ pub(super) fn check(
                         })
                         .unwrap_or(gone);
                     if let (true, Some(survivor)) = (d.kind == "linear", all.get(by)) {
+                        // A height to a hexagon's own side derived from its callout and
+                        // centre (#661) is not a coincident span. Restore its own front
+                        // datum-to-level span; the existing checks still hold every
+                        // unrelated item fixed.
+                        if full.omitted.iter().any(|o| {
+                            o.id == d.id
+                                && o.basis
+                                    .contains("this height only reaches a hexagon's own side")
+                        }) {
+                            assert_eq!(d.view, "v:front");
+                            let view = plan.views.iter().find(|v| v.id == d.view).unwrap();
+                            let (a, b) = (p.arrows[0][0], p.arrows[1][0]);
+                            assert!(
+                                ((a[0] - b[0]).hypot(a[1] - b[1]) - d.value * view.scale).abs()
+                                    < 1e-6,
+                                "{name}: {} does not state its promoted height",
+                                d.id
+                            );
+                            continue;
+                        }
                         // An underside derived from a slab and the overall is not a
                         // coincident span. Restore its own front datum-to-level span;
                         // the existing checks still hold every unrelated item fixed.

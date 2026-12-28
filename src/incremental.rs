@@ -57,26 +57,30 @@ pub(crate) struct RetiredDimension {
 }
 impl RetiredDimension {
     fn new(before: &Plan, dimension: &crate::dims::PlannedDimension) -> Self {
-        let keys = std::iter::once(dimension.id.clone()).chain(before.omitted.iter()
-            .filter(|o| matches!(&o.state, crate::items::State::Covered { by } if by == &dimension.id))
-            .map(|o| o.id.clone()));
+        let covered: Vec<_> = before
+            .omitted
+            .iter()
+            .filter(|o| {
+                matches!(&o.state, crate::items::State::Covered { by }
+                    if by == &dimension.id || o.dependencies().any(|id| id == dimension.id))
+            })
+            .cloned()
+            .collect();
+        let mut keys = BTreeSet::from([dimension.id.clone()]);
+        for o in &covered {
+            keys.insert(o.id.clone());
+            keys.extend(o.dependencies().map(String::from));
+        }
         Self {
             dimension: dimension.clone(),
-            covered: before
-                .omitted
-                .iter()
-                .filter(|o| {
-                    matches!(&o.state,
-                crate::items::State::Covered { by } if by == &dimension.id)
-                })
-                .cloned()
-                .collect(),
+            covered,
             order: before
                 .dimensions
                 .iter()
                 .position(|d| d.id == dimension.id)
                 .unwrap_or(before.dimensions.len()),
             edits: keys
+                .into_iter()
                 .map(|id| {
                     let edit = before.spec.dimensions.get(&id).cloned().unwrap_or_default();
                     (id, edit)
@@ -166,6 +170,12 @@ fn plan_revision_scoped(
         return Err(refuse(
             "supports annotation edits, not geometry or furniture changes",
         ));
+    }
+    // The notes are kept as they were drawn. Showing or leaving out a radius can make the general
+    // one false, or true again.
+    let general = |spec: &Spec| crate::dims::blends::notes(analysis, spec).len();
+    if general(&before.spec) != general(spec) {
+        return Err(refuse("cannot change the general radius note"));
     }
     let mut pinned = spec.clone();
     pinned.engine_pins = None;
@@ -481,6 +491,18 @@ fn same_dimension(before: &Plan, spec: &Spec, id: &str) -> bool {
             .filter(|o| matches!(&o.state, crate::items::State::Covered { by } if by == id))
             .all(|o| same(&o.id))
 }
+/// Whether an omitted item stands as it did: neither it, nor the item it names as its owner, nor
+/// anything its basis says it depends on was edited. A covered item names one owner, but may rest
+/// on several; an owner planned again may no longer state it.
+fn same_omission(before: &Plan, spec: &Spec, o: &crate::dims::Omitted) -> bool {
+    let item = |id: &str| {
+        before.dimensions.iter().any(|d| d.id == id) || before.omitted.iter().any(|d| d.id == id)
+    };
+    same_dimension(before, spec, &o.id)
+        && !matches!(&o.state, crate::items::State::Covered { by }
+            if item(by) && !same_dimension(before, spec, by))
+        && o.dependencies().all(|id| same_dimension(before, spec, id))
+}
 fn intent() -> Option<Spec> {
     INTENT.with(|s| s.borrow().clone())
 }
@@ -539,8 +561,37 @@ pub(crate) fn excluded(spec: &Spec) -> std::collections::BTreeSet<String> {
             before
                 .omitted
                 .iter()
-                .filter(|o| same_dimension(&before, spec, &o.id) || restored.contains(&o.id))
+                .filter(|o| same_omission(&before, spec, o) || restored.contains(&o.id))
                 .map(|o| o.id.clone()),
+        )
+        .collect()
+}
+
+/// Of the items [`excluded`] keeps as they were, those not on the drawing: left off by the Spec,
+/// or not drawable.
+pub(crate) fn unshown() -> std::collections::BTreeSet<String> {
+    if !active() {
+        return Default::default();
+    }
+    let Some(before) = crate::planning::pin_reference_shared() else {
+        return Default::default();
+    };
+    before
+        .omitted
+        .iter()
+        .filter(|o| {
+            matches!(
+                o.state,
+                crate::items::State::OmittedByUser | crate::items::State::NotAuthored
+            )
+        })
+        .map(|o| o.id.clone())
+        .chain(
+            before
+                .dimensions
+                .iter()
+                .filter(|d| matches!(d.state, crate::items::State::NotDrawable { .. }))
+                .map(|d| d.id.clone()),
         )
         .collect()
 }
@@ -637,7 +688,7 @@ fn retain_from(plan: &mut Plan, before: &Plan, spec: &Spec) {
     for o in before
         .omitted
         .iter()
-        .filter(|o| same_dimension(before, spec, &o.id) || restored.contains(&o.id))
+        .filter(|o| same_omission(before, spec, o) || restored.contains(&o.id))
     {
         plan.omitted.retain(|a| a.id != o.id);
         plan.omitted.push(o.clone());
@@ -898,6 +949,11 @@ pub(crate) fn recheck(a: &Analysis, plan: &mut Plan) {
     crate::dims::contacts::report(a, plan);
     let spec = plan.resolved_spec().into_owned();
     crate::dims::pmi_policy::audit(a, &spec, plan);
+    // An edit may add or remove the dimension that locates a half round.
+    plan.problems
+        .retain(|p| !p.id.ends_with(crate::dims::edges::HALF_ROUND));
+    let half_rounds = crate::dims::edges::unlocated_half_rounds(a, plan);
+    plan.problems.extend(half_rounds);
     let measured = plan
         .views
         .iter()

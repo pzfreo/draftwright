@@ -263,6 +263,12 @@ fn consistent(what: &str, plan: &Plan, a: &Analysis, spec: &Spec) -> usize {
                 "{what}: {} is covered by {by}, no planned measurement owner, placed radius table or structured note",
                 o.id
             ),
+            // Left out for a reason a problem on it names, as for a planned item.
+            State::NotDrawable { reason_code } => assert!(
+                named(&o.id, reason_code),
+                "{what}: {} is left out for {reason_code}, which no problem on it says",
+                o.id
+            ),
             s => panic!("{what}: {} is omitted as {s:?}", o.id),
         }
     }

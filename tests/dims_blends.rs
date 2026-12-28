@@ -814,8 +814,13 @@ fn radius_centre_table_credits_every_occurrence_and_rejects_wrong_locators(file:
         dir.join(file)
     };
     let (part, a) = model::analyse_native(&path).unwrap();
-    let spec =
-        serde_json::from_value(serde_json::json!({"sheet":{"preferred_max_size":"A0"}})).unwrap();
+    let mut spec = serde_json::json!({"sheet":{"preferred_max_size":"A0"}});
+    if file.contains("stc_10") {
+        // Left out by default, as only a hidden edge shows it: asked for, so every radius is due.
+        let bosses = "d:f:cylindrical_profile:f34/cylindrical_profile.radius";
+        spec["dimensions"] = serde_json::json!({bosses: {"place": {"view": "front"}}});
+    }
+    let spec = serde_json::from_value(spec).unwrap();
     let p = model::plan(&a, &spec).unwrap();
     let doc = serde_json::to_value(&p).unwrap();
     if p.radius_table.is_none() {

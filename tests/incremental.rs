@@ -33,6 +33,12 @@ fn source(name: &str) -> Vec<u8> {
         "bracket_positions" => "tests/fixtures/pmi/step/bracket_positions.step.gz",
         "bolt" => "tests/fixtures/pmi/step/bolt_thread_knurl.step.gz",
         "string_post" => "tests/fixtures/pmi/step/string_post_tapped.step.gz",
+        "hexagon_row" => "tests/fixtures/parts/hexagon-row.step.gz",
+        "hexagon_thru" => "tests/fixtures/parts/hexagon-thru.step.gz",
+        "half_rounds" => "tests/fixtures/parts/blind-half-rounds.step.gz",
+        "boss_note" => "tests/fixtures/parts/half-round-boss-note.step.gz",
+        "boss_behind" => "tests/fixtures/parts/half-round-boss-behind.step.gz",
+        "hexagon_tee" => "tests/fixtures/parts/hexagon-tee.step.gz",
         _ => panic!("unknown fixture"),
     };
     let mut bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
@@ -233,6 +239,87 @@ fn explicit_full_apply_is_required_for_layout_edits() {
         delta.moved.is_empty(),
         "ordinary full apply keeps main's Delta contract"
     );
+}
+
+/// Leaving out the dimension that located a half round reports it, and bringing it back clears
+/// that, in a quick edit as in a full one (#667).
+#[test]
+fn a_quick_edit_keeps_a_half_rounds_missing_position_current() {
+    let mut s = open("half_rounds");
+    let unlocated = |s: &Session| {
+        let codes = s.state().problems.iter();
+        codes.filter(|p| p.code == "feature_not_located").count()
+    };
+    assert_eq!(unlocated(&s), 1);
+    let path = format!(
+        "dimensions/{}/omit",
+        draftwright::items::key("d:f:hole:f8/location.length.x")
+    );
+    for (omit, count) in [(true, 2), (false, 1)] {
+        s.apply_incremental(&[Op::set(path.clone(), json!(omit))], true)
+            .unwrap();
+        assert_eq!(unlocated(&s), count, "omit {omit}");
+    }
+}
+
+/// A radius left out for its hidden edge stays left out and reported through another quick edit,
+/// is drawn when a quick edit names its view, and is left out again when that is taken back.
+#[test]
+fn a_quick_edit_keeps_a_hidden_half_rounds_radius_current() {
+    let id = "d:f:cylindrical_profile:f6/cylindrical_profile.radius";
+    let mut s = open("boss_behind");
+    let state = |s: &Session| {
+        let p = &s.state().plan;
+        (
+            p.dimensions
+                .iter()
+                .any(|d| d.id == id && d.placed.is_some()),
+            p.omitted.iter().filter(|o| o.id == id).count(),
+            (p.problems.iter())
+                .filter(|q| q.code == "feature_not_dimensioned")
+                .count(),
+        )
+    };
+    let (left_out, drawn) = ((false, 1, 1), (true, 0, 0));
+    assert_eq!(state(&s), left_out);
+    let place = format!("dimensions/{}/place", draftwright::items::key(id));
+    let shown = Op::set(place.clone(), json!({"view": "front"}));
+    let height = format!(
+        "dimensions/{}/omit",
+        draftwright::items::key("d:envelope/height.length")
+    );
+    for (ops, want) in [
+        (vec![Op::set(height, json!(true))], left_out),
+        (vec![shown], drawn),
+        (vec![Op::remove(place)], left_out),
+    ] {
+        s.apply_incremental(&ops, true).unwrap();
+        assert_eq!(state(&s), want, "{}", ops[0].path);
+    }
+}
+
+/// Showing or leaving out a radius that decides whether the general radius note is true needs a
+/// full apply: a quick edit keeps the notes as they were drawn.
+#[test]
+fn a_quick_edit_refuses_to_make_the_general_radius_note_false() {
+    let note = |s: &Session| {
+        let mut notes = s.state().plan.notes.iter();
+        notes.any(|n| n.placed.is_some() && n.text.starts_with("ALL UNSPECIFIED RADII"))
+    };
+    let mut s = open("boss_note");
+    assert!(!note(&s));
+    let mut left_out = s.state().plan.omitted.iter();
+    let id = left_out.find(|o| o.label == "R7").unwrap().id.clone();
+    let shown = Op::set(
+        format!("dimensions/{}/place", draftwright::items::key(&id)),
+        json!({"view": "front"}),
+    );
+    for (op, noted) in [(shown.clone(), true), (Op::remove(shown.path), false)] {
+        let refused = s.apply_incremental(std::slice::from_ref(&op), true);
+        assert!(refused.unwrap_err().message.contains("general radius note"));
+        s.apply(&[op], true).unwrap();
+        assert_eq!(note(&s), noted);
+    }
 }
 
 #[test]
@@ -3238,4 +3325,244 @@ fn a_session_lists_a_reloads_origin_change_after_an_edit_and_its_undo() {
         return;
     };
     edits_agree_with_a_reload("cgb245", &bytes, spec, CGB245_SLOT);
+}
+
+/// The heights to a hexagon's sides rest on its callout and on both dimensions of its centre. A
+/// quick edit that takes any of them away brings the heights back, as a full apply does (#661);
+/// an unrelated one leaves them covered.
+#[test]
+fn heights_to_a_hexagons_sides_return_when_a_quick_edit_removes_its_centre() {
+    let rungs = |p: &model::Plan| {
+        p.dimensions
+            .iter()
+            .filter(|d| d.id.starts_with("d:step_level/step_height"))
+            .count()
+    };
+    let start = open("hexagon_row");
+    assert_eq!(rungs(start.plan()), 0);
+    let ids: Vec<String> = start
+        .plan()
+        .dimensions
+        .iter()
+        .map(|d| d.id.clone())
+        .filter(|id| id.contains("f:section_recess:") || id.ends_with("/width.length"))
+        .collect();
+    for part in [
+        "polygon_across_flats.length",
+        "location_pocket.x",
+        "location_pocket.z",
+    ] {
+        let id = ids.iter().find(|id| id.ends_with(part)).unwrap();
+        let mut s = open("hexagon_row");
+        let omit = Op::set(
+            format!("dimensions/{}/omit", draftwright::items::key(id)),
+            json!(true),
+        );
+        s.apply_incremental(&[omit], true).unwrap();
+        assert_eq!(rungs(s.plan()), 2, "{part}");
+    }
+    let width = ids.iter().find(|id| id.ends_with("/width.length")).unwrap();
+    let mut s = open("hexagon_row");
+    let omit = Op::set(
+        format!("dimensions/{}/omit", draftwright::items::key(width)),
+        json!(true),
+    );
+    s.apply_incremental(&[omit], true).unwrap();
+    assert_eq!(rungs(s.plan()), 0);
+}
+
+/// The dimensions drawn after a quick edit of a part opened with *spec*, and after a full apply
+/// of the same edit. They must be the same (#661); only where they are drawn may differ.
+fn quick_and_full(name: &str, spec: Spec, ops: &[Op]) -> [std::collections::BTreeSet<String>; 2] {
+    let drawn = |p: &model::Plan| -> std::collections::BTreeSet<String> {
+        p.dimensions
+            .iter()
+            .filter(|d| d.placed.is_some())
+            .map(|d| d.id.clone())
+            .collect()
+    };
+    let mut quick = open_spec(name, spec.clone());
+    quick.apply_incremental(ops, true).unwrap();
+    let mut full = open_spec(name, spec);
+    full.apply(ops, true).unwrap();
+    [drawn(quick.plan()), drawn(full.plan())]
+}
+
+/// A hexagon's centre the Spec leaves out is not on the drawing, though a quick edit keeps its
+/// record: a height the edit plans again does not count it, so the height stays drawn (#661).
+#[test]
+fn a_quick_edit_counts_only_a_hexagons_centre_the_drawing_shows() {
+    let rung = "d:step_level/step_height.length.f8";
+    let mut spec = Spec {
+        units: draftwright::units::Units::Mm,
+        ..Default::default()
+    };
+    spec.dimensions.insert(
+        "d:f:section_recess:f6/location_pocket.x".into(),
+        serde_json::from_value(json!({"omit": true})).unwrap(),
+    );
+    spec.dimensions.insert(
+        rung.into(),
+        serde_json::from_value(json!({"tolerance": "±0.1"})).unwrap(),
+    );
+    let start = open_spec("hexagon_thru", spec.clone());
+    for id in [rung, "d:step_level/step_height.length.f11"] {
+        assert!(
+            start
+                .plan()
+                .dimensions
+                .iter()
+                .any(|d| d.id == id && d.placed.is_some()),
+            "{id}"
+        );
+    }
+    let remove = Op::remove(format!("dimensions/{}", draftwright::items::key(rung)));
+    let [quick, full] = quick_and_full("hexagon_thru", spec, &[remove]);
+    assert_eq!(quick, full);
+}
+
+/// An item covered by one a quick edit omits is planned again, as a full apply plans it: the
+/// other hexagons' centres in a row, a through step's legs (#661).
+#[test]
+fn a_quick_edit_plans_again_what_an_omitted_item_covered() {
+    let spec = || Spec {
+        units: draftwright::units::Units::Mm,
+        ..Default::default()
+    };
+    let mut differ = Vec::new();
+    for (name, id) in [
+        ("hexagon_row", "d:f:section_recess:f6/location_pocket.z"),
+        (
+            "hexagon_tee",
+            "d:f:through_step:f4/through_step_leg.length.z",
+        ),
+        ("hexagon_tee", "d:f:plate:f5/thickness.length"),
+    ] {
+        let start = open_spec(name, spec());
+        assert!(
+            start.plan().omitted.iter().any(|o| matches!(
+                &o.state,
+                draftwright::items::State::Covered { by } if by == id
+            )),
+            "{name}: {id} covers nothing"
+        );
+        let omit = Op::set(
+            format!("dimensions/{}/omit", draftwright::items::key(id)),
+            json!(true),
+        );
+        let [quick, full] = quick_and_full(name, spec(), &[omit]);
+        if quick != full {
+            differ.push(format!(
+                "{name}, omit {id}: quick only {:?}, full only {:?}",
+                quick.difference(&full).collect::<Vec<_>>(),
+                full.difference(&quick).collect::<Vec<_>>()
+            ));
+        }
+    }
+    assert!(differ.is_empty(), "{differ:#?}");
+}
+
+/// Restoring an omitted owner while the same quick edit removes another dependency of the heights
+/// it covered must leave those heights drawn, as a full apply does (#661).
+#[test]
+fn restoring_a_hexagons_callout_while_omitting_its_centre_keeps_its_heights() {
+    let callout = "d:f:section_recess:f6/polygon_across_flats.length";
+    let x = "d:f:section_recess:f6/location_pocket.x";
+    let omit_callout = Op::set(
+        format!("dimensions/{}/omit", draftwright::items::key(callout)),
+        json!(true),
+    );
+    let restore_and_omit_x = [
+        Op::remove(format!("dimensions/{}", draftwright::items::key(callout))),
+        Op::set(
+            format!("dimensions/{}/omit", draftwright::items::key(x)),
+            json!(true),
+        ),
+    ];
+    let mut quick = open("hexagon_thru");
+    quick.apply_incremental(&[omit_callout], true).unwrap();
+    quick.apply_incremental(&restore_and_omit_x, true).unwrap();
+    let mut full = open("hexagon_thru");
+    full.apply(&[restore_and_omit_x[1].clone()], true).unwrap();
+    let drawn = |p: &model::Plan| -> std::collections::BTreeSet<String> {
+        p.dimensions
+            .iter()
+            .filter(|d| d.placed.is_some())
+            .map(|d| d.id.clone())
+            .collect()
+    };
+    let quick_drawn = drawn(quick.plan());
+    let full_drawn = drawn(full.plan());
+    for id in [
+        "d:step_level/step_height.length.f8",
+        "d:step_level/step_height.length.f11",
+    ] {
+        assert!(quick_drawn.contains(id), "{id} missing from quick edit");
+    }
+    assert_eq!(quick_drawn, full_drawn);
+}
+
+/// A callout or centre no view can carry is not on the drawing: with the hexagon's own view left
+/// out, taking the omissions of the heights to its sides back by quick edit draws them (#661).
+#[test]
+fn an_undrawable_centre_covers_no_height_in_a_quick_edit() {
+    let rungs = ["f8", "f11"].map(|f| format!("d:step_level/step_height.length.{f}"));
+    let spec: Spec = serde_json::from_value(json!({
+        "units": "mm",
+        "views": {"front": {"omit": true}},
+        "dimensions": {rungs[0].clone(): {"omit": true}, rungs[1].clone(): {"omit": true}}
+    }))
+    .unwrap();
+    let restore = rungs
+        .clone()
+        .map(|id| Op::remove(format!("dimensions/{}", draftwright::items::key(&id))));
+    let mut quick = open_spec("hexagon_thru", spec.clone());
+    let callout = "d:f:section_recess:f6/polygon_across_flats.length";
+    let state = &quick
+        .plan()
+        .dimensions
+        .iter()
+        .find(|d| d.id == callout)
+        .unwrap()
+        .state;
+    assert!(matches!(
+        state,
+        draftwright::items::State::NotDrawable { .. }
+    ));
+    quick.apply_incremental(&restore, true).unwrap();
+    let mut full = open_spec("hexagon_thru", spec);
+    full.apply(&restore, true).unwrap();
+    let covered = |p: &model::Plan| p.omitted.iter().filter(|o| rungs.contains(&o.id)).count();
+    assert_eq!((covered(full.plan()), covered(quick.plan())), (0, 0));
+}
+
+/// Taking a hexagon's centre away by quick edit draws the heights to its sides; putting it back
+/// hides them again, as a full apply does (#661).
+#[test]
+fn restoring_a_hexagons_centre_hides_the_heights_to_its_sides_again() {
+    for part in [
+        "location_pocket.x",
+        "location_pocket.z",
+        "polygon_across_flats.length",
+    ] {
+        let path = format!(
+            "dimensions/{}",
+            draftwright::items::key(&format!("d:f:section_recess:f6/{part}"))
+        );
+        let mut s = open("hexagon_thru");
+        let before = value(&s.plan().dimensions);
+        let rungs = |s: &Session| {
+            s.plan()
+                .dimensions
+                .iter()
+                .filter(|d| d.id.starts_with("d:step_level/step_height"))
+                .count()
+        };
+        s.apply_incremental(&[Op::set(format!("{path}/omit"), json!(true))], true)
+            .unwrap();
+        assert_eq!(rungs(&s), 2, "{part}");
+        s.apply_incremental(&[Op::remove(&path)], true).unwrap();
+        assert_eq!(rungs(&s), 0, "{part}");
+        assert_eq!(value(&s.plan().dimensions), before, "{part}");
+    }
 }

@@ -2456,6 +2456,36 @@ mod tests {
         assert_eq!(claims(&keeping), 0);
     }
 
+    /// FTC-10's datum F hangs on a hole's tag. A callout over that tag may not move it
+    /// away from its symbol; without the symbols the tag moves clear.
+    #[test]
+    fn a_tag_that_carries_a_datum_symbol_stays_beside_it() {
+        let (_, a) = crate::model::analyse_native(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/pmi/step/nist_ftc_10_asme1_ap242-e2.stp.gz"),
+        )
+        .unwrap();
+        let mut plan = crate::model::plan_recovered(&a, &Default::default()).unwrap();
+        let (view, bounds) = {
+            let mut tags = plan.balloons.iter().filter(|b| {
+                let mut gdt = plan.gdt.iter();
+                gdt.any(|g| crate::dims::hole_marks::hangs_on_tag(g, &b.tag))
+            });
+            let tag = tags.next().expect("a tag carries a datum symbol");
+            (tag.view.clone(), tag.label_box.unwrap())
+        };
+        let mut callouts = plan.dimensions.iter_mut();
+        let callout =
+            callouts.find(|d| d.view == view && d.kind == "callout" && d.placed.is_some());
+        callout.unwrap().placed.as_mut().unwrap().label_box = bounds;
+        let before = plan.balloons.clone();
+        assert!(!refresh_marks(&a, &mut plan));
+        assert_eq!(plan.balloons, before);
+        plan.gdt.clear();
+        assert!(refresh_marks(&a, &mut plan));
+        assert_ne!(plan.balloons, before);
+    }
+
     #[test]
     fn detail_obstacle_equals_its_crop_footprint() {
         let (_, a) = crate::model::analyse_native(
@@ -4101,6 +4131,16 @@ pub(crate) fn refresh_marks(analysis: &Analysis, plan: &mut Plan) -> bool {
     };
     let mut trial = plan.clone();
     if install_at_mode(analysis, &mut trial, &selection, true) {
+        // A datum symbol or frame hanging on a tag would be left behind: keep every tag then.
+        let kept = |b: &Balloon| {
+            let mut placed = trial.balloons.iter();
+            placed.any(|t| t.id == b.id && (t.at, t.leader) == (b.at, b.leader))
+        };
+        if plan.balloons.iter().any(|b| {
+            !kept(b) && (plan.gdt.iter()).any(|g| crate::dims::hole_marks::hangs_on_tag(g, &b.tag))
+        }) {
+            return false;
+        }
         let changed = plan.balloons != trial.balloons;
         plan.balloons = trial.balloons;
         return changed;

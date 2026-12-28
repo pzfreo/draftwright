@@ -347,7 +347,9 @@ fn section_rows(holes: &[Hole], centre_y: f64, explicit: bool) -> Option<Section
 fn internal_section(analysis: &Analysis, holes: &[Hole], centre_y: f64) -> Option<Section> {
     let mut sites = Vec::new();
     for hex in crate::lint::pockets::hexes(analysis) {
-        if let Ok((2, at)) = hex.placed {
+        if let Ok((2, at)) = hex.placed
+            && !hex.through
+        {
             sites.push((at[1], "hex_pocket"));
         }
     }

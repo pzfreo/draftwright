@@ -463,7 +463,11 @@ fn unsupported_recesses_and_rounding_have_separate_impacts() {
     // A dimension place override can steer the radius leader.
     // quiddity 0.6.0 explains face 23 as step-level projection evidence, so the part's
     // unclaimed_geometry notice is gone: advisory (14, 4) -> (13, 3).
-    assert_review_summary("mfcadpp/1000.step", [(11, 4), (1, 1), (3, 2), (13, 3)]);
+    // #661: locating the hexagonal pocket's centre in the side view adds a lane below it,
+    // shifting the views up and squeezing the space above the plan view, so the 2 × 2.81 ×
+    // 3.445 DEEP pocket leader routes across the plan view: leader_across_view,
+    // readability (3, 2) -> (4, 3).
+    assert_review_summary("mfcadpp/1000.step", [(11, 4), (1, 1), (4, 3), (13, 3)]);
 }
 #[test]
 fn informational_hole_bottom_and_recovery_remain_advisory() {

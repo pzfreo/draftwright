@@ -6,6 +6,44 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- A drawing's title is the file's name where the STEP file gives only Open CASCADE's default product
+  name, `Open CASCADE STEP translator 7.4 …` (#662).
+
+- A step too short to read at any scale no longer makes the whole drawing smaller. Where no sheet and
+  scale is fully legible, the drawing keeps the smallest sheet at a legible scale and reports the
+  short steps.
+
+- A hexagonal pocket is located by its centre, as a rectangular one is, and a hexagon right through
+  the part is called out too (`HEX 2.784 A/F THRU`) (#661). Heights to a hexagon's own sides are
+  then no longer drawn; leaving the callout or the centre out brings them back.
+
+- A suggested fix that moves a callout to another side of its view is no longer offered as a small,
+  local one, since the sheet is laid out again around it.
+
+- A feature control frame on a half round hangs on its radius callout, as one on a bore hangs on its
+  diameter's; where nothing else fits, the two move together and share one leader.
+
+- A callout that is moved late no longer runs through a hole's tag or is printed on it: the tags
+  are placed again beside it.
+
+- Allowing more sheets no longer moves a drawing that already fits on one.
+
+- A half round cut into the part whose centre no dimension places is reported (`feature_not_located`)
+  (#667).
+
+- Where a flat face's holes overlap, quiddity gives no area for that face any more. Step heights and
+  positions there stay drawn, and recognition JSON (`--features`) for such a part is still read.
+
+- The radius of a half round whose arc is only a hidden edge in the view along its axis is left out
+  and reported (`feature_not_dimensioned`); naming its view in the Spec draws it. A general radius
+  note that would then give it the wrong radius is replaced by a callout of the note's own radii.
+
+- Built on quiddity and haecceity 0.7.4 (was 0.7.3). More fillet and half-round radii are called out,
+  cgb217's foot has its full height of 5 (it read 1 and 4), and a sphere has one diameter instead of
+  a width and a depth.
+
+- Reads quiddity's recognition/7 documents as well as recognition/6.
+
 ## 0.7.0-rc.1 (2026-12-17)
 
 A release candidate for 0.7.0, for trying out. 0.6.1 is still the current release.

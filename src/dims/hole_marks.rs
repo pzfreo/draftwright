@@ -395,10 +395,17 @@ fn attach_with(analysis: &Analysis, spec: &Spec, plan: &mut Plan, cylinders_only
             }
             // A taller size label may have been routed away from the frame's corridor.
             // Before giving each its own leader, search nearby paper for the complete unit.
-            let moved_mark = if settled.is_none() && marks_only && !cylinder {
+            // A trimmed cylinder's radius callout can bar every leader to its short arc, so after
+            // those the two share one leader.
+            let shared = cylinder && !marks_only && misleading;
+            let moved_mark = if settled.is_none() && (marks_only && !cylinder || shared) {
                 marks
                     .first()
                     .filter(|m| !m.tag && !stacks.contains_key(&m.id))
+                    .filter(|m| {
+                        !shared
+                            || m.view == view.id && m.id.ends_with("/cylindrical_profile.radius")
+                    })
                     .and_then(|mark| {
                         joint_mark(
                             analysis,
@@ -409,6 +416,7 @@ fn attach_with(analysis: &Analysis, spec: &Spec, plan: &mut Plan, cylinders_only
                             mark,
                             (&exterior, &interior),
                             &cache,
+                            shared,
                         )
                     })
             } else {
@@ -531,7 +539,9 @@ fn attach_with(analysis: &Analysis, spec: &Spec, plan: &mut Plan, cylinders_only
 
 /// Keep an owned size/depth callout and its frame together when the settled carrier
 /// has no room for the frame. The radial route belongs to the size label; the frame
-/// has no second leader. Nearby radial routes are bounded and tried lazily.
+/// has no second leader. Nearby radial routes are bounded and tried lazily; the first one without
+/// a finding is taken. *relaxed*, the unit's one leader may cross as many lines as its two old
+/// leaders did, and the route with the fewest findings is taken.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn joint_mark(
     analysis: &Analysis,
@@ -545,6 +555,7 @@ fn joint_mark(
         &BTreeMap<String, std::rc::Rc<super::interior::Proof>>,
     ),
     cache: &super::footprints::Cache,
+    relaxed: bool,
 ) -> Option<(
     super::Placed,
     &'static str,
@@ -613,6 +624,9 @@ fn joint_mark(
             || proofs.1.get(&view.id).is_some_and(|p| p.blank(view, b))
     };
     let attached = BTreeSet::new();
+    let count =
+        |ps: &[crate::model::Problem], code: &str| ps.iter().filter(|p| p.code == code).count();
+    let mut best: Option<(usize, _)> = None;
     // A carrier already states the count; a frame attached to it must not repeat it.
     let leader = Leader {
         count: 1,
@@ -671,9 +685,20 @@ fn joint_mark(
             if problems.is_empty() {
                 return Some((size, side, next, Some((vi, area)), before));
             }
+            if relaxed
+                && best.as_ref().is_none_or(|(n, _)| problems.len() < *n)
+                && problems.iter().all(|p| {
+                    ["annotation_leader_crossing", "leader_through_feature"]
+                        .contains(&p.code.as_str())
+                        && count(&problems, &p.code) <= count(&before, &p.code)
+                })
+            {
+                best = Some((problems.len(), (size.clone(), side, next, Some((vi, area)))));
+            }
         }
     }
-    None
+    let (_, (size, side, next, area)) = best?;
+    Some((size, side, next, area, before))
 }
 
 /// What a datum symbol standing on its hole's frame calls that frame.
@@ -692,6 +717,17 @@ const CYLINDER_RIM: &str = "its cylinder's rim";
 pub(super) const CYLINDER_HIDDEN: &str = " (drawn hidden: no view shows its rim visible)";
 /// The `side` a frame on a leader to its hole settles with.
 const LEADER: &str = "leader";
+/// The name of a hole's tag as a mark, before the tag's text.
+const TABLE_TAG: &str = "its hole table tag ";
+
+/// Whether *g* hangs on the hole table tag *tag*, and so must stay beside it.
+pub(crate) fn hangs_on_tag(g: &crate::dims::gdt::PlannedGdt, tag: &str) -> bool {
+    g.placed.is_some()
+        && g.basis.split_once(TABLE_TAG).is_some_and(|(_, rest)| {
+            (rest.strip_prefix(tag))
+                .is_some_and(|after| !after.starts_with(|c: char| c.is_alphanumeric() || c == '/'))
+        })
+}
 /// How far beyond the hole's rim a leader's bend may stand, paper mm, nearest first.
 const REACH: [f64; 11] = [
     4.0, 6.0, 8.0, 11.0, 15.0, 20.0, 27.0, 36.0, 48.0, 64.0, 85.0,
@@ -2011,8 +2047,8 @@ fn cylinder<'a>(
 }
 
 /// The size annotation of the cylinder of feature *named* in any view: a shown dimension stating its
-/// diameter, and nothing of another feature's but the PMI dimensions that tolerance it and the
-/// part's envelope it may also be.
+/// diameter, or a trimmed cylinder's radius, and nothing of another feature's but the PMI dimensions
+/// that tolerance it and the part's envelope it may also be.
 fn cylinder_mark(plan: &Plan, named: &BTreeSet<&str>, radius: f64) -> Option<Mark> {
     let &[id] = named.iter().copied().collect::<Vec<_>>().as_slice() else {
         return None;
@@ -2023,8 +2059,9 @@ fn cylinder_mark(plan: &Plan, named: &BTreeSet<&str>, radius: f64) -> Option<Mar
             && d.placed.is_some()
             && d.measurements.iter().any(|m| {
                 m.feature == id
-                    && m.parameter.ends_with("diameter")
-                    && (m.value - 2.0 * radius).abs() < 1e-3
+                    && (m.parameter.ends_with("diameter") && (m.value - 2.0 * radius).abs() < 1e-3
+                        || m.parameter == "cylindrical_profile.radius"
+                            && (m.value - radius).abs() < 1e-3)
             })
             && d.measurements.iter().all(|m| {
                 m.feature == id || m.feature.starts_with("pmi:") || m.feature == "envelope"
@@ -2133,7 +2170,7 @@ fn mark(plan: &Plan, named: &BTreeSet<&str>, view: &str) -> Option<Mark> {
         label_box: b.label_box?,
         from: b.leader.map_or(b.at, |l| l[0]),
         tag: true,
-        name: format!("its hole table tag {}", b.tag),
+        name: format!("{TABLE_TAG}{}", b.tag),
     })
 }
 

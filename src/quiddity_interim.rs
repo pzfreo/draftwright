@@ -1,5 +1,5 @@
 //! Interim copies of quiddity code that draftwright still uses, each marked with its quiddity
-//! issue; everything else comes from quiddity's public API. Draftwright builds on quiddity 0.7.3.
+//! issue; everything else comes from quiddity's public API. Draftwright builds on quiddity 0.7.4.
 //! quiddity 0.7.1 shipped both issues (#423 made the riser and outer-profile readers public;
 //! #424 added drafted face levels, off by default), but draftwright has not yet moved onto them.
 //! Copied from quiddity-rust v0.1.0 (Apache-2.0, Copyright Paul Fremantle), read on the part as
@@ -198,6 +198,16 @@ fn scopes(part: &Part) -> Vec<Scope> {
         .collect()
 }
 
+/// The area of *face*. quiddity 0.7.4 withholds the public area of a flat face whose holes overlap;
+/// its own recognition keeps reading the boundary's area there, and so do the levels, risers and
+/// reliefs, which would otherwise be lost without a word.
+pub(crate) fn face_area(part: &Part, face: usize) -> Option<f64> {
+    let measured = part.face_mass(face).or_else(|| {
+        (part.face_has_hole_overlap(face)).then(|| part.recognition_part().face_mass(face))?
+    });
+    measured.map(|m| m[0])
+}
+
 /// The levels of one scope with the faces supporting each (`_face_level_proposals_one`).
 fn level_proposals(
     part: &Part,
@@ -221,10 +231,8 @@ fn level_proposals(
     for cluster in cluster_coordinates(&zs, tol) {
         // A level whose area cannot be integrated is not proposed (not read as area 0).
         if min_area_frac > 0.0 {
-            let areas: Option<Vec<f64>> = cluster
-                .iter()
-                .map(|&i| part.face_mass(faces[i]).map(|m| m[0]))
-                .collect();
+            let areas: Option<Vec<f64>> =
+                cluster.iter().map(|&i| face_area(part, faces[i])).collect();
             if !areas.is_some_and(|a| clears_threshold(py::sum(a), threshold)) {
                 continue;
             }
@@ -365,7 +373,7 @@ fn riser_proposals(
         } else {
             BOUNDED_RISER_AREA_FRAC * ((fhi - flo) * height)
         };
-        let Some([area, _]) = part.face_mass(f) else {
+        let Some(area) = face_area(part, f) else {
             continue;
         };
         if cross <= 0.0 || area < area_floor {

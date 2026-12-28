@@ -846,44 +846,69 @@ pub(super) fn authored_parity(
     kept: &mut [Kept],
     omitted: &mut [Omitted],
 ) {
-    for o in omitted.iter_mut().filter(|o| o.state == State::NotAuthored) {
-        let Some(u) = unused.iter().find(|u| u.id == o.id) else {
-            continue;
-        };
-        let State::Covered { by } = &u.state else {
-            continue;
-        };
-        let Some(owner) = kept.iter_mut().find(|k| &k.0.id == by) else {
-            continue;
-        };
-        let Some(own) = all.iter().find(|w| w.id == o.id) else {
-            continue;
-        };
-        // Only where the owner prints what it would by default: a count or shared size the
-        // defaults gave it (`2× ⌀6`) cannot be claimed by a label that does not print it.
-        let Some(default) = defaults.iter().find(|d| &d.0.id == by) else {
-            continue;
-        };
-        if default.0.terms != owner.0.terms {
-            continue;
-        }
-        let taken = default.0.measurements.iter().filter(|m| {
-            own.measurements
-                .iter()
-                .any(|c| c.feature == m.feature && c.parameter == m.parameter)
-        });
-        for m in taken {
-            if !owner
-                .0
-                .measurements
-                .iter()
-                .any(|c| c.feature == m.feature && c.parameter == m.parameter)
-            {
-                owner.0.measurements.push(m.clone());
+    loop {
+        let mut counts: std::collections::BTreeSet<String> =
+            kept.iter().map(|k| k.0.id.clone()).collect();
+        loop {
+            let before = counts.len();
+            for o in omitted.iter() {
+                if let State::Covered { by } = &o.state
+                    && counts.contains(by.as_str())
+                {
+                    counts.insert(o.id.clone());
+                }
+            }
+            if counts.len() == before {
+                break;
             }
         }
-        o.basis.clone_from(&u.basis);
-        o.state = u.state.clone();
+        let mut changed = false;
+        for o in omitted.iter_mut().filter(|o| o.state == State::NotAuthored) {
+            let Some(u) = unused.iter().find(|u| u.id == o.id) else {
+                continue;
+            };
+            let State::Covered { by } = &u.state else {
+                continue;
+            };
+            if !u.dependencies().all(|id| counts.contains(id)) {
+                continue;
+            }
+            let Some(owner) = kept.iter_mut().find(|k| &k.0.id == by) else {
+                continue;
+            };
+            let Some(own) = all.iter().find(|w| w.id == o.id) else {
+                continue;
+            };
+            // Only where the owner prints what it would by default: a count or shared size the
+            // defaults gave it (`2× ⌀6`) cannot be claimed by a label that does not print it.
+            let Some(default) = defaults.iter().find(|d| &d.0.id == by) else {
+                continue;
+            };
+            if default.0.terms != owner.0.terms {
+                continue;
+            }
+            let taken = default.0.measurements.iter().filter(|m| {
+                own.measurements
+                    .iter()
+                    .any(|c| c.feature == m.feature && c.parameter == m.parameter)
+            });
+            for m in taken {
+                if !owner
+                    .0
+                    .measurements
+                    .iter()
+                    .any(|c| c.feature == m.feature && c.parameter == m.parameter)
+                {
+                    owner.0.measurements.push(m.clone());
+                }
+            }
+            o.basis.clone_from(&u.basis);
+            o.state = u.state.clone();
+            changed = true;
+        }
+        if !changed {
+            break;
+        }
     }
 }
 

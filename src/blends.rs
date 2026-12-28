@@ -78,7 +78,9 @@ pub fn reliefs(part: &Part) -> Vec<Relief> {
     let tol = (longest * 1e-6).max(1e-6);
     let small = |face| {
         part.face_moments(face)
-            .is_some_and(|m| m.area > 0.0 && m.area <= area * 0.01)
+            .map(|m| m.area)
+            .or_else(|| crate::quiddity_interim::face_area(part, face))
+            .is_some_and(|a| a > 0.0 && a <= area * 0.01)
     };
     let mut candidates = BTreeMap::<usize, Vec<(usize, Vec<usize>, f64)>>::new();
     for (floor, f) in part.faces.iter().enumerate() {

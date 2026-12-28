@@ -835,6 +835,36 @@ enum Outcome {
 /// The parameter of a Specify general-tolerance dimension planned as draftwright's own.
 pub(crate) const GENERAL_SIZE: &str = "general_size.length";
 
+/// The ID of the first of *wants* that states the file's own radius for a face of radius callout
+/// *w*, where such dimensions state every feature *w* counts.
+pub(super) fn radius_of<'a>(
+    analysis: &Analysis,
+    w: &Want,
+    wants: impl Iterator<Item = &'a Want>,
+) -> Option<&'a str> {
+    let Some(crate::pmi::Reading::Read(report)) = &analysis.pmi else {
+        return None;
+    };
+    let ids = report.identities();
+    let stated: Vec<(&str, &[usize], f64)> = wants
+        .filter_map(|p| {
+            let m = p.measurements.iter().find(|m| m.parameter == "radius")?;
+            let r = (report.records.iter())
+                .find(|r| ids.ids.get(&r.source_id).is_some_and(|id| *id == m.feature))?;
+            Some((p.id.as_str(), r.faces.as_slice(), m.value))
+        })
+        .collect();
+    let owner = |m: &super::Measurement| {
+        let f = analysis.features.iter().find(|f| f.id == m.feature)?;
+        stated.iter().find_map(|(id, faces, value)| {
+            ((value - m.value).abs() < 1e-3 && f.faces.iter().any(|x| faces.contains(x)))
+                .then_some(*id)
+        })
+    };
+    let owners: Option<Vec<_>> = w.measurements.iter().map(owner).collect();
+    owners?.first().copied()
+}
+
 /// The feature of a Specify general-tolerance dimension planned as draftwright's own, for the
 /// record whose identity is `id` (`pmi:<identity>`).
 pub(crate) fn general_feature(id: &str) -> String {

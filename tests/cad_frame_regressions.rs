@@ -32,7 +32,10 @@ fn accepted_cad_frame_layout(file: &str) {
         // Sixteen bounded offset trials shortened/flipped these routes, but
         // increased extension-line crossings and displaced source-PMI frames.
         // Keep the exact remaining counts until a no-regression route exists.
-        "nist_stc_09_asme1_ap242-e4.stp" => ("ANSI E", "1:1", [80, 30, 0, 1, 5, 1], [5, 26, 46]),
+        // 2026-12-24, the new quiddity reads the exact half round f91 as a cylindrical profile:
+        // the profile frame on f91 hangs on its new R.070 callout, clearing four leader crossings
+        // and one label_crowded (80 → 76 crossings).
+        "nist_stc_09_asme1_ap242-e4.stp" => ("ANSI E", "1:1", [76, 30, 0, 1, 4, 1], [5, 26, 46]),
         // 2026-11-14: below-band preference restores the approved A2 1:2.
         // 2026-11-14: repair clears 3 crossings and 4 feature contacts.
         // 2026-11-15, Paul accepted: on A2 1:2 the 4x 7.137 counterbore callout's leader crosses
@@ -134,6 +137,23 @@ fn accepted_cad_frame_layout(file: &str) {
         assert_eq!(auxiliaries[0].anchor, "f:hole:f9");
         assert_eq!(auxiliaries[0].parent, "v:front");
         assert!(!auxiliaries[0].edge_on);
+    }
+    if file.contains("tc_10_") {
+        // Two bosses behind the part: only a hidden edge shows their arcs, so their radius is
+        // left out and reported once, and no other radius is lost with it.
+        assert!(p.dimensions.iter().all(|d| !d.label.contains("R7.5")));
+        let reported = |text: &str| {
+            let problems = p.problems.iter();
+            problems.filter(|q| q.message.contains(text)).count()
+        };
+        assert_eq!(reported("2× R7.5 is not drawn"), 1);
+        assert_eq!(reported("cannot assert a blanket radius"), 0);
+        // STC-10's general note would give the bosses its radius: its own blends are called out.
+        if file.starts_with("nist_stc") {
+            let mut blends = p.dimensions.iter().filter(|d| d.label == "4× R0.2");
+            assert!(blends.any(|d| d.placed.is_some()));
+            assert!(p.notes.iter().all(|n| !n.text.contains("UNSPECIFIED")));
+        }
     }
     if file == "assembly_plate_pin.step" {
         for (faces, label) in [

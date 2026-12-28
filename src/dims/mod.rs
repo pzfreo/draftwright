@@ -73,7 +73,7 @@ pub(crate) mod auxiliary;
 pub(crate) mod blends;
 mod bosses;
 mod callouts;
-mod edges;
+pub(crate) mod edges;
 pub(crate) use edges::c_form;
 mod envelope;
 mod established;
@@ -686,6 +686,22 @@ pub struct Omitted {
     pub basis: String,
     /// Why it is left out: by the spec, or stated by another item.
     pub state: crate::items::State,
+}
+
+impl Omitted {
+    /// The dimension IDs listed after `; dependencies: ` in this omission's basis, if any.
+    pub(crate) fn dependencies(&self) -> impl Iterator<Item = &str> {
+        self.basis
+            .rsplit_once("; dependencies: ")
+            .into_iter()
+            .flat_map(|(_, ids)| {
+                ids.split("; ")
+                    .next()
+                    .unwrap_or_default()
+                    .split(", ")
+                    .filter(|id| !id.is_empty())
+            })
+    }
 }
 
 /// Shortest nominal within 1e-6 after noise removal, bounded to three decimal places.
@@ -2172,6 +2188,7 @@ fn lanes_uncached(
         .map(|(w, view)| (w, true, view, Vec::new()))
         .collect();
     let mut omitted = Vec::new();
+    recesses::cover_hex_levels(analysis, spec, excluded, &mut kept, &mut omitted);
     plates::consolidate(analysis, &mut kept, &mut omitted);
     bosses::consolidate(analysis, &mut kept, &mut omitted);
     pmi_dimensions::yield_to_spec(spec, &notes, &mut kept, &mut problems);
@@ -3465,6 +3482,7 @@ fn plan_inventory_ordered(
             .map(|(w, view)| (w, true, view, Vec::new()))
             .collect();
         let mut unused = Vec::new();
+        recesses::cover_hex_levels(analysis, spec, excluded, &mut defaults, &mut unused);
         plates::consolidate(analysis, &mut defaults, &mut unused);
         bosses::consolidate(analysis, &mut defaults, &mut unused);
         let mut nominal = vec![Vec::new(); defaults.len()];
@@ -3573,6 +3591,7 @@ fn plan_inventory_ordered(
             problems.extend(holes::route_view(analysis, w, f.toward()));
         }
     }
+    recesses::cover_hex_levels(analysis, spec, excluded, &mut kept, &mut omitted);
     plates::consolidate(analysis, &mut kept, &mut omitted);
     bosses::consolidate(analysis, &mut kept, &mut omitted);
     pmi_dimensions::yield_to_spec(spec, &notes, &mut kept, &mut problems);
@@ -3607,6 +3626,29 @@ fn plan_inventory_ordered(
         {
             owner[i] = Some(owner[j].unwrap_or(j));
         }
+    }
+    // Only now is it known which radii the file's PMI states itself.
+    let mut index = 0;
+    while index < kept.len() {
+        if !edges::left_out(analysis, spec, &kept[index].0) {
+            index += 1;
+            continue;
+        }
+        given.remove(index);
+        let (w, ..) = kept.remove(index);
+        let source = pmi_dimensions::radius_of(analysis, &w, kept.iter().map(|(k, ..)| k));
+        omitted.push(Omitted {
+            label: crate::callouts::label(&w.terms),
+            basis: source.map_or_else(
+                || "its leader could end only on a hidden edge".into(),
+                |by| format!("conveyed by {by}: the part's PMI states this radius"),
+            ),
+            state: source.map_or_else(
+                || State::not_drawable(edges::LEFT_OUT),
+                |by| State::Covered { by: by.into() },
+            ),
+            id: w.id,
+        });
     }
     let references = redundancy::consolidate(analysis, spec, &mut kept, &mut given, &mut omitted);
     if pmi_policy::carries(analysis) && spec.sheet.references == Some(true) {
@@ -3691,11 +3733,17 @@ fn plan_inventory_ordered(
             w
         })
         .collect();
-    let (mut sides, mut lane) = placement::lanes(
+    let drawn: Vec<bool> = all
+        .iter()
+        .map(|w| labels.contains_key(w.id.as_str()))
+        .collect();
+    let apart = placement::apart(analysis, &all, &owner, &drawn);
+    let (mut sides, mut lane) = placement::lanes_apart(
         analysis,
         &frames,
         all.iter().zip(chosen.iter().copied()),
         &owner,
+        &apart,
     );
     for (i, w) in all.iter().enumerate() {
         if matches!(w.shape, Shape::Angular { .. })
@@ -3886,12 +3934,8 @@ fn plan_inventory_ordered(
         }
     }
     placement::fall_through(
-        &frames, &all, &chosen, &owner, &mut sides, &mut lane, analysis, sheet, views,
+        &frames, &all, &chosen, &owner, &apart, &mut sides, &mut lane, analysis, sheet, views,
     );
-    let drawn: Vec<bool> = all
-        .iter()
-        .map(|w| labels.contains_key(w.id.as_str()))
-        .collect();
     let alone = placement::separate(&owner, &drawn, &chosen, &sides, &mut lane);
     // Local tolerances measure band lengths, never cumulative positions. Keep those
     // explicit requirements in a separate stack opposite the inspection baseline.
@@ -4174,7 +4218,12 @@ fn plan_inventory_ordered(
         .zip(&alone)
         .map(|(owner, alone)| if *alone { None } else { *owner })
         .collect();
-    placement::share_lanes(&shared_owner, &mut sides, &mut lane);
+    let same_lane = |i: usize, s: usize| {
+        !apart[i]
+            || (chosen[i] == chosen[s]
+                && matches!(all[s].shape, Shape::Linear { .. } | Shape::Aligned { .. }))
+    };
+    placement::share_lanes(&shared_owner, &mut sides, &mut lane, same_lane);
     let body_fixed: Vec<bool> = all
         .iter()
         .enumerate()
@@ -4415,7 +4464,7 @@ fn plan_inventory_ordered(
             &page,
             stage != 3,
         );
-        placement::share_lanes(&shared_owner, sides, lane);
+        placement::share_lanes(&shared_owner, sides, lane, same_lane);
     };
     if matches!(stage, 1 | 3) {
         restore(&mut placed, &mut sides, &mut lane);
@@ -5744,6 +5793,24 @@ pub(crate) fn local_placement_fix(
     local_placement_candidate(analysis, plan, problem, options, trials, false).map(|(fix, _)| fix)
 }
 
+/// Whether moving a callout from `old` to `new` changes the sides of the view its label stands
+/// clear of (at a corner that is two), or takes it to another view. `outline` is the drawn box of
+/// the view `new` is on.
+fn leaves_band(old: &PlannedDimension, new: &PlannedDimension, outline: [f64; 4]) -> bool {
+    let sides = |d: &PlannedDimension| {
+        d.placed.as_ref().map(|p| {
+            let b = p.label_box;
+            [
+                b[2] <= outline[0],
+                b[3] <= outline[1],
+                b[0] >= outline[2],
+                b[1] >= outline[3],
+            ]
+        })
+    };
+    old.kind == "callout" && (old.view != new.view || sides(old) != sides(new))
+}
+
 fn local_placement_candidate(
     analysis: &Analysis,
     plan: &crate::model::Plan,
@@ -5939,7 +6006,12 @@ fn local_placement_candidate(
                             .any(|old| same(p, old) && p.id == old.id)
                     })
                     .collect();
-                if added.is_empty() {
+                // A callout holds room open on the sides of its view it stands on. Once those
+                // change, the views and the other dimensions move, so a trial on settled ink can't
+                // promise the outcome: such a fix re-lays the sheet, and a later local one is
+                // preferred.
+                let relays = leaves_band(d, &all[index], frame.outline());
+                if added.is_empty() && !relays {
                     return Some((crate::fixes::Fix::new(description, ops), all[index].clone()));
                 }
                 traded = true;
@@ -5959,20 +6031,29 @@ fn local_placement_candidate(
                 // The trial counts settled ink, not the sheet replanned around the edit, and was
                 // seen to miscount by one (10 cleared, 9 added, 57 findings before and after).
                 // A lead of one is inside that error, so the trade must win by at least two.
-                if crate::fixes::keeps_layout(plan, &ops) && added.len() + 2 > removed {
+                if !added.is_empty()
+                    && crate::fixes::keeps_layout(plan, &ops)
+                    && added.len() + 2 > removed
+                {
                     return None;
                 }
                 if fallback.is_none() {
-                    description.push_str(crate::fixes::TRADE_OFF);
-                    description.push_str(
-                        &added
-                            .iter()
-                            .map(|p| format!("{} [{}]", p.message, p.code))
-                            .collect::<Vec<_>>()
-                            .join(" "),
-                    );
-                    description.push('.');
-                    fallback = Some((crate::fixes::Fix::new(description, ops), all[index].clone()));
+                    if !added.is_empty() {
+                        description.push_str(crate::fixes::TRADE_OFF);
+                        description.push_str(
+                            &added
+                                .iter()
+                                .map(|p| format!("{} [{}]", p.message, p.code))
+                                .collect::<Vec<_>>()
+                                .join(" "),
+                        );
+                        description.push('.');
+                    }
+                    let mut fix = crate::fixes::Fix::new(description, ops);
+                    if relays {
+                        fix.minimum_scope = Some(crate::fixes::Scope::Sheet);
+                    }
+                    fallback = Some((fix, all[index].clone()));
                 }
                 None
             };
