@@ -1130,18 +1130,19 @@ pub(super) fn visible_circular_rims(
     found.then_some(false)
 }
 
-/// Whether view *name* shows an edge at one of *points*: a leader could end there. None without
-/// evidence, before layout like [`visible_circular_rims`].
+/// Whether view *name*, drawn at *scale*, shows an edge at one of *points*: a leader could end
+/// there, as [`Proof::touches`] will ask. None without evidence.
 pub(super) fn visible_stations(
     analysis: &Analysis,
     name: &str,
     points: &[super::P3],
+    scale: f64,
 ) -> Option<bool> {
     let (proof, camera) = routing_proof(analysis, name)?;
     (!points.is_empty()).then(|| {
         points
             .iter()
-            .any(|p| proof.touches_model(camera.map(*p), 0.05 + SLACK, true))
+            .any(|p| proof.touches_model(camera.map(*p), 0.05 / scale + SLACK, true))
     })
 }
 

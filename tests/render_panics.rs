@@ -164,3 +164,27 @@ fn a_disc_hidden_from_the_side_is_dimensioned_where_it_shows() {
         .unwrap();
     assert!(report.message.contains("Restore the view"), "{report:?}");
 }
+
+/// draftwright#670: whether a view shows a boss is asked at the scale it is drawn, with the leader
+/// search's own tolerance, so a diameter the side view can carry stays there, and one at a scale
+/// where it cannot does not stop the sheet search.
+#[test]
+fn a_boss_view_is_judged_at_the_scale_drawn() {
+    let step =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/parts/boss-in-tray.step.gz");
+    let (_, a) = draftwright::model::analyse_native(&step).unwrap();
+    for (scale, view, hidden) in [("1:5", "v:side", 0), ("1:1", "v:front", 1)] {
+        let spec: Spec =
+            serde_json::from_value(serde_json::json!({"sheet": {"size": "A0", "scale": scale}}))
+                .unwrap();
+        let plan = draftwright::model::plan(&a, &spec).unwrap();
+        let d = plan.dimensions.iter().find(|d| d.label == "ø120").unwrap();
+        assert!(d.placed.is_some(), "{scale}");
+        assert_eq!(d.view, view, "{scale}");
+        let found = (plan.problems.iter())
+            .filter(|p| p.code == "leader_to_hidden_edge" && p.subjects.contains(&d.id))
+            .count();
+        assert_eq!(found, hidden, "{scale}: {:?}", plan.problems);
+    }
+    assert!(draftwright::model::plan(&a, &Spec::default()).is_ok());
+}

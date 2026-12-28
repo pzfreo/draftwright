@@ -3362,6 +3362,7 @@ fn plan_inventory_ordered(
         .collect();
     detail_routes(analysis, &mut wants, views);
     let authored_ownership = authored::ownership(analysis, spec, &wants);
+    bosses::settle_views(analysis, spec, &mut wants, &frames);
     problems.extend(chosen_views(&mut wants, spec, &frames, &auxiliary)?);
     plates::prefer_readable(analysis, &mut wants, &frames, Some(spec));
     let (mut chosen, mut end_on) = route(&mut wants, &frames, analysis, &auxiliary);
@@ -5734,7 +5735,6 @@ pub(crate) fn placement_options_with_spec(
     }
     let auxiliary = auxiliary::apply(analysis, spec, views, &mut wants);
     detail_routes(analysis, &mut wants, views);
-    let original = wants.clone();
     let frames: BTreeMap<&str, Frame> = views
         .iter()
         .filter_map(|v| {
@@ -5746,6 +5746,8 @@ pub(crate) fn placement_options_with_spec(
             .then(|| (name, Frame::new(analysis, v)))
         })
         .collect();
+    bosses::settle_views(analysis, spec, &mut wants, &frames);
+    let original = wants.clone();
     route(&mut wants, &frames, analysis, &auxiliary);
     wants
         .iter()

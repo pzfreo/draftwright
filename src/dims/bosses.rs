@@ -336,6 +336,63 @@ pub(super) fn not_dimensioned(f: &Feature, why: &str) -> Problem {
     }
 }
 
+/// Whether view *name*, drawn at *scale*, shows a place on one of the round *bosses* where a
+/// leader could end; also where there is no evidence.
+fn shows(analysis: &Analysis, bosses: &[&Boss], name: &str, scale: f64) -> bool {
+    let Some((_, toward)) = super::TOWARD.iter().find(|(n, _)| *n == name) else {
+        return true;
+    };
+    let stations: Vec<P3> = (bosses.iter())
+        .flat_map(|b| match b.section {
+            Section::Round(d) => profile_stations(b, d, *toward),
+            Section::Polygon { .. } => Vec::new(),
+        })
+        .collect();
+    super::interior::visible_stations(analysis, name, &stations, scale) != Some(false)
+}
+
+/// Passes over each view that, at the scale it is drawn, hides every place where a round boss's
+/// diameter could be read off its walls (#670). A view the Spec names stays: the diameter is
+/// then reported there. The end view always stays.
+pub(super) fn settle_views(
+    analysis: &Analysis,
+    spec: &crate::model::Spec,
+    wants: &mut [Want],
+    frames: &BTreeMap<&str, super::Frame>,
+) {
+    let Some(recognition) = &analysis.recognition else {
+        return;
+    };
+    let frame = QFrame(recognition.frame);
+    for w in wants {
+        if w.views.len() < 2 || !matches!(w.shape, Shape::Callout { .. }) {
+            continue;
+        }
+        let round: Vec<Boss> = (w.measurements.iter())
+            .filter(|m| m.parameter == "boss.diameter")
+            .filter_map(|m| analysis.features.iter().find(|f| f.id == m.feature))
+            .filter_map(|f| read(f, &frame).ok())
+            .collect();
+        let Some(axis) = round.first().map(|b| b.axis) else {
+            continue;
+        };
+        let round: Vec<&Boss> = round.iter().collect();
+        let named = named_for(spec, &w.id);
+        w.views.retain(|v| {
+            named == Some(*v)
+                || !profile_views(axis).contains(v)
+                || (frames.get(v)).is_none_or(|f| shows(analysis, &round, v, f.scale()))
+        });
+    }
+}
+
+/// The view the Spec names for dimension *id*.
+fn named_for<'a>(spec: &'a crate::model::Spec, id: &str) -> Option<&'a str> {
+    let entry = spec.dimensions.get(id)?;
+    let place = entry.place.as_ref().and_then(|p| p.view.as_deref());
+    place.or(entry.view.as_deref())
+}
+
 /// The view across a round boss that the Spec names for its diameter, where the default passes it
 /// over because it hides the boss (#670): the Spec may still have it, so it joins the views of
 /// *wants*. Only for a boss whose rim its end view hides, as the others keep that view.
@@ -348,10 +405,7 @@ pub(super) fn named_views(analysis: &Analysis, spec: &crate::model::Spec, wants:
     };
     let frame = QFrame(recognition.frame);
     for w in wants {
-        let Some(named) = spec.dimensions.get(&w.id).and_then(|e| {
-            let place = e.place.as_ref().and_then(|p| p.view.as_deref());
-            place.or(e.view.as_deref())
-        }) else {
+        let Some(named) = named_for(spec, &w.id) else {
             continue;
         };
         let Shape::Callout { sites, .. } = &w.shape else {
@@ -868,21 +922,15 @@ fn wants(cx: &Context) -> (Vec<Want>, Vec<Problem>) {
             && super::interior::visible_circular_rims(analysis, view, &sites) == Some(false);
         let mut walls_shown = false;
         let views = if profile {
-            // Another part of the piece can hide the boss from a side too (#670): such a view is
-            // taken only where the Spec names it ([`named_views`]).
-            let shown = |name: &str| {
-                super::TOWARD.iter().any(|(n, toward)| {
-                    let stations: Vec<P3> = (members.iter().map(|&m| &bosses[m]))
-                        .flat_map(|b| match b.section {
-                            Section::Round(d) => profile_stations(b, d, *toward),
-                            Section::Polygon { .. } => Vec::new(),
-                        })
-                        .collect();
-                    *n == name
-                        && super::interior::visible_stations(analysis, name, &stations)
-                            != Some(false)
-                })
-            };
+            // Another part of the piece can hide the boss from a side too (#670). A view that
+            // hides it at every useful scale is taken only where the Spec names it ([`named_views`]);
+            // [`settle_views`] asks again at the scale drawn.
+            // No drawing shows the whole part under 20 mm of paper.
+            let [lo, hi] = analysis.envelope;
+            let extent = (0..3).map(|k| hi[k] - lo[k]).fold(20.0, f64::max);
+            let coarsest = 20.0 / extent;
+            let round: Vec<&Boss> = members.iter().map(|&m| &bosses[m]).collect();
+            let shown = |name: &str| shows(analysis, &round, name, coarsest);
             let mut v = profile_views(first.axis);
             v.retain(|name| shown(name));
             walls_shown = !v.is_empty();
