@@ -761,3 +761,35 @@ fn a_smaller_fallback_leaves_nothing_out() {
         );
     }
 }
+
+/// draftwright#671: the author's own notes and table count as well. No smaller sheet has room for
+/// these, so the large one stays and draws them.
+#[test]
+fn a_smaller_fallback_keeps_the_authors_notes_and_table() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/parts/boss-and-hole-1.step.gz");
+    let text =
+        "INSPECT ALL HOLE POSITIONS ON THE FIRST ARTICLE AND KEEP THE RECORD WITH THE BATCH.";
+    let notes: Vec<_> = (1..=16)
+        .map(|n| json!({"id": format!("n:{n}"), "text": format!("NOTE {n}: {text}")}))
+        .collect();
+    let rows: Vec<_> = std::iter::once(["OP".to_string(), "NOTE".to_string()])
+        .chain((1..=38).map(|n| {
+            [
+                n.to_string(),
+                format!("OPERATION NUMBER {n} ON THIS PART, SEE THE ROUTE CARD FOR THE BATCH"),
+            ]
+        }))
+        .collect();
+    let spec: Spec = serde_json::from_value(json!({
+        "notes": notes,
+        "tables": [{"id": "t:1", "rows": rows}],
+    }))
+    .unwrap();
+    let (plan, _) = api::render_from(&file, Features::Native, &spec, &["svg"], api::DPI).unwrap();
+    let missing: Vec<_> = (plan.problems.iter())
+        .filter(|p| p.code == "table_not_placed" || p.code == "notes_not_placed")
+        .map(|p| &p.message)
+        .collect();
+    assert!(missing.is_empty(), "{:?}: {missing:?}", sheet(&plan));
+}

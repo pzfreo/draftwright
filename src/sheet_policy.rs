@@ -74,6 +74,40 @@ const FAILING_CODES: &[&str] = &[
     "datum_not_identified",
 ];
 
+/// Of those, and the profile angles, the ones that say something wanted is not on the drawing. An
+/// automatic detail that finds no room is none: its dimensions stay on the parent view.
+const LOST_CODES: &[&str] = &[
+    "notes_not_placed",
+    "table_not_placed",
+    "table_dropped",
+    "balloon_dropped",
+    "callout_dropped",
+    "location_ref_dropped",
+    "off_axis_location_dropped",
+    "section_dropped",
+    "pmi_not_drawn",
+    "view_plan_incomplete",
+    "cross_reference_missing",
+    "datum_not_identified",
+    "angular_dimension_dropped",
+];
+
+/// What *plan* does not show: the losses it reports, its undrawn tolerances and datums, and what
+/// *fuller* draws and it does not (measurements, sections and the author's details).
+fn lost(plan: &Plan, fuller: &Plan) -> usize {
+    let carried = model::carried(plan);
+    let kept =
+        |v: &&model::PlannedView| v.cut.is_some() || v.detail.as_ref().is_some_and(|d| d.authored);
+    (plan.problems.iter())
+        .filter(|p| LOST_CODES.contains(&p.code.as_str()))
+        .count()
+        + model::undrawn_gdt(plan)
+        + model::carried(fuller).difference(&carried).count()
+        + (fuller.views.iter().filter(kept))
+            .filter(|v| !plan.views.iter().any(|w| w.id == v.id))
+            .count()
+}
+
 fn problem_key(p: &model::Problem) -> (String, Vec<String>) {
     let mut subjects = p.subjects.clone();
     subjects.sort();
@@ -1643,15 +1677,6 @@ fn select_scales_from(
     let kept = sheet_fit::inside_frames(fit, &baseline).then(|| baseline.clone());
     let oversized = !maximise && kept.is_some() && barred(&baseline.sheet.size);
     let mut best = kept.clone().filter(|_| !oversized);
-    let drawn = (kept.as_ref().filter(|_| oversized)).map(model::carried);
-    let lost = |p: &Plan| {
-        let carried = model::carried(p);
-        actual_space_drops(p)
-            + model::undrawn_gdt(p)
-            + (drawn.iter().flatten())
-                .filter(|m| !carried.contains(*m))
-                .count()
-    };
     // Whole-view allocations are independent of a count bound once they fit.
     let mut separated = std::collections::BTreeMap::<(String, u64), Option<Plan>>::new();
     let mut scale_sources = std::collections::BTreeMap::<u64, Option<Plan>>::new();
@@ -2007,10 +2032,10 @@ fn select_scales_from(
                 // Among small sheets for a part barred from large ones, one that draws everything
                 // comes first, however crowded, and equals differ by what is unreadable.
                 let better = |b: &Plan| {
-                    if !oversized {
+                    let Some(large) = kept.as_ref().filter(|_| oversized) else {
                         return rank(&plan) < rank(b);
-                    }
-                    let key = |p: &Plan| (lost(p), rank(p));
+                    };
+                    let key = |p: &Plan| (lost(p, large), rank(p));
                     let (new, old) = (key(&plan), key(b));
                     new < old
                         || new == old
@@ -2436,7 +2461,7 @@ fn select_scales_from(
         );
     }
     let best = match (best, kept) {
-        (Some(b), Some(k)) if oversized && lost(&b) > lost(&k) => Some(k),
+        (Some(b), Some(k)) if oversized && lost(&b, &k) > lost(&k, &k) => Some(k),
         (b, k) => b.or(k),
     };
     let mut best = if best.is_none() && automatic_auxiliary {
