@@ -6,6 +6,9 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- A drawing that fills its sheet well is no longer replaced by a much smaller one on smaller paper. A
+  206 mm part came out on A4 at 1:5, 14% filled, instead of A3 at 1:1.
+
 - A part whose views fit A3 at 1:1 no longer ends on A2 or larger because every drawing of it has some
   finding (#671): the best A4 or A3 drawing is kept, unless each of them leaves out something the large
   sheet draws. A 100 mm plate came out on A0 at 5:1.

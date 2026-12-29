@@ -748,6 +748,31 @@ fn minimum_reduction_opening(analysis: &Analysis, plan: &Plan, base: &Plan) -> R
     Ok(())
 }
 
+/// A smaller scale on smaller paper replaces *base* only where the fill rule prefers it
+/// (docs/h6-sheet-policy.md, rule 5).
+fn reduction_fills(analysis: &Analysis, plan: &Plan, base: &Plan) -> Result<(), String> {
+    let one_sheet = plan.sheets.is_empty() && base.sheets.is_empty();
+    if !one_sheet || plan.sheet.scale_factor + 1e-9 >= base.sheet.scale_factor {
+        return Ok(());
+    }
+    let key = |p: &Plan| {
+        let fill = sheet_fit::selection_fill(analysis, p, true);
+        (p.sheet.scale_factor, p.sheet.page[0], fill)
+    };
+    let (new, old) = (key(plan), key(base));
+    if sheet_fit::rank(old, new).is_lt() {
+        return Err(format!(
+            "reduction refused: it fills {:.1}% of {}, and {} at {} fills {:.1}%",
+            new.2 * 100.0,
+            plan.sheet.size,
+            base.sheet.size,
+            base.sheet.scale,
+            old.2 * 100.0
+        ));
+    }
+    Ok(())
+}
+
 fn reduction_readable(analysis: &Analysis, plan: &Plan, base: &Plan) -> Result<(), String> {
     minimum_reduction_opening(analysis, plan, base)?;
     if plan.sheet.scale_factor + 1e-9 < base.sheet.scale_factor
@@ -1660,6 +1685,11 @@ fn select_scales_from(
     let reference_angles =
         (!crate::nominal::comparison()).then(|| model::angular_losses(&reference));
     let reference_fits = std::cell::OnceCell::new();
+    let complete_reference = || {
+        *reference_fits.get_or_init(|| {
+            model::findings(&reference).clean() && sheet_fit::inside_frames(fit, &reference)
+        })
+    };
     let same_scale_angle_neighbour = std::cell::Cell::new(false);
     let mut candidates = Vec::new();
     let mut search_trace = Vec::new();
@@ -1742,10 +1772,7 @@ fn select_scales_from(
                 // Witness and contact finishing cannot add a missing profile angle.
                 // Leave space drops to the schedule retry, which can replan those views.
                 if reference_angles.is_some_and(|n| model::angular_losses(&plan) > n)
-                    && *reference_fits.get_or_init(|| {
-                        model::findings(&reference).clean()
-                            && sheet_fit::inside_frames(fit, &reference)
-                    })
+                    && complete_reference()
                     && actual_space_drops(&plan) == 0
                 {
                     if reference_angles == Some(0)
@@ -1939,7 +1966,13 @@ fn select_scales_from(
                     usable(fit, &plan, &baseline, floor)
                 };
                 let reduction = if maximise {
-                    reduction_readable(fit, &plan, &reference)
+                    reduction_readable(fit, &plan, &reference).and_then(|()| {
+                        if complete_reference() {
+                            reduction_fills(fit, &plan, &reference)
+                        } else {
+                            Ok(())
+                        }
+                    })
                 } else {
                     Ok(())
                 };
@@ -3946,6 +3979,41 @@ mod tests {
         )
         .unwrap()
         .1
+    }
+
+    #[test]
+    fn a_smaller_scale_replaces_a_drawing_only_where_the_fill_rule_prefers_it() {
+        let a = fixture();
+        let p = model::plan_recovered(&a, &Spec::default()).unwrap();
+        let drawn = |width: f64, scale: f64, fill: f64| {
+            let mut p = p.clone();
+            p.sheet.page[0] = width;
+            p.sheet.scale_factor = scale;
+            p.sheet.fill = fill;
+            p
+        };
+        for (a3, a4, replaced) in [
+            // A3 inside the target band of 60 to 85%, A4 below it: the A3 stays.
+            (0.60, 0.14, false),
+            (0.60, 0.599, false),
+            (0.85, 0.14, false),
+            // Both inside: the larger scale.
+            (0.61, 0.84, false),
+            // A3 outside the band: the smaller sheet (maintainer, 2026-11-14).
+            (0.599, 0.14, true),
+            (0.851, 0.14, true),
+            // Only A4 inside.
+            (0.599, 0.60, true),
+        ] {
+            let (base, small) = (drawn(420.0, 1.0, a3), drawn(297.0, 0.2, a4));
+            assert_eq!(
+                reduction_fills(&a, &small, &base).is_ok(),
+                replaced,
+                "A3 {a3}, A4 {a4}"
+            );
+        }
+        // At the same scale the smaller paper is no reduction.
+        assert!(reduction_fills(&a, &drawn(297.0, 1.0, 0.14), &drawn(420.0, 1.0, 0.7)).is_ok());
     }
 
     /// The narrowed drawing's gate (#586): readability warnings of a kind the base drawing was
