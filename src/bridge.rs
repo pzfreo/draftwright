@@ -36,6 +36,7 @@ use serde_json::{Map, Value};
 
 mod flats;
 pub(crate) mod floor_pockets;
+pub(crate) mod gaps;
 pub mod holes;
 pub mod native;
 pub mod planned_holes;

@@ -2544,6 +2544,7 @@ pub fn recognise_document(
     let mut doc = native::in_file_axes(doc);
     crate::bridge::refused_threads::complete(part, &mut doc);
     crate::bridge::floor_pockets::restore(part, &mut doc);
+    crate::bridge::gaps::restore(part, &mut doc);
     let doc = &doc;
     let read = native::read(part, doc)?;
     let mut features = read.holes;

@@ -1543,3 +1543,168 @@ fn hole_patterns_of_the_same_holes_are_left_out_and_counted() {
         p.message
     );
 }
+
+/// *doc* with quiddity's refusals and pockets replaced by one pocket on *walls*, refused as a
+/// section recess with the further faces *others*.
+fn refused_pocket(
+    doc: &quiddity::recognition::RecognitionDocument,
+    walls: [usize; 2],
+    others: &[usize],
+) -> quiddity::recognition::RecognitionDocument {
+    let mut doc = doc.clone();
+    let pocket = doc
+        .records
+        .iter()
+        .find(|r| r.family == "pockets")
+        .unwrap()
+        .clone();
+    let refusal = doc
+        .records
+        .iter()
+        .find(|r| r.record_type == "SectionRecessRefusal")
+        .unwrap()
+        .clone();
+    doc.records
+        .retain(|r| r.family != "pockets" && r.family != "section_recesses");
+    let mut all: Vec<usize> = walls.iter().chain(others).copied().collect();
+    all.sort_unstable();
+    for mut r in [pocket, refusal] {
+        r.faces = walls.to_vec();
+        if r.family == "section_recesses" {
+            r.parameters.insert(
+                "evidence".into(),
+                serde_json::json!({ "defining_faces": walls, "constituent_faces": all }),
+            );
+        }
+        doc.records.push(r);
+    }
+    doc
+}
+
+/// The slits of a tube's end are refused as section recesses, as their ends are cylinders. Their
+/// own faces prove them: each pair in line is one through notch, with its width, depth and
+/// position on the drawing, and nothing is stated twice.
+#[test]
+fn slits_quiddity_refuses_as_recesses_are_dimensioned() {
+    let (part, doc) = document("slit_tube");
+    let refused = |doc: &quiddity::recognition::RecognitionDocument| {
+        doc.records
+            .iter()
+            .filter(|r| r.record_type == "SectionRecessRefusal")
+            .count()
+    };
+    assert_eq!(refused(&doc), 4);
+    let (_, mut a) = model::analyse(&fixture("parts/slit_tube.step")).unwrap();
+    model::recognise_document(&part, &mut a, &doc).unwrap();
+    assert!(a.recognition.as_ref().unwrap().refusals.is_empty());
+    let slits: Vec<_> = a
+        .features
+        .iter()
+        .filter(|f| f.kind == "rectangular_through_notch")
+        .collect();
+    assert_eq!(slits.len(), 2, "{slits:?}");
+    let plan = model::plan(&a, &model::Spec::default()).unwrap();
+    for f in slits {
+        assert_eq!(f.faces.len(), 4, "{f:?}");
+        for (parameter, value) in [("notch_width.length", 2.0), ("notch_depth.length", 8.0)] {
+            let stated = plan.dimensions.iter().any(|d| {
+                d.measurements.iter().any(|m| {
+                    m.feature == f.id && m.parameter == parameter && (m.value - value).abs() < 1e-6
+                })
+            });
+            assert!(stated, "{} {parameter}", f.id);
+        }
+    }
+    // The height of the slits' floor is the overall height less their depth, so it is not stated.
+    assert!(
+        !plan
+            .dimensions
+            .iter()
+            .any(|d| d.id.starts_with("d:step_level/")),
+        "{:?}",
+        plan.dimensions
+    );
+}
+
+/// A pocket record is not drawn on its word: unless its two walls face each other over the one
+/// floor they stand on, the refusal stays, and nothing is dimensioned from the record.
+#[test]
+fn a_refused_pocket_its_faces_do_not_prove_stays_refused() {
+    let (part, doc) = document("slit_tube");
+    let evidence = |r: &quiddity::recognition::Record| -> ([usize; 2], usize) {
+        let faces = |k: &str| -> Vec<usize> {
+            r.parameters["evidence"][k]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| f.as_u64().unwrap() as usize)
+                .collect()
+        };
+        let walls: [usize; 2] = faces("defining_faces").try_into().unwrap();
+        let floor = faces("constituent_faces")
+            .into_iter()
+            .find(|f| !walls.contains(f))
+            .unwrap();
+        (walls, floor)
+    };
+    let slits: Vec<_> = doc
+        .records
+        .iter()
+        .filter(|r| r.record_type == "SectionRecessRefusal")
+        .map(evidence)
+        .collect();
+    let (walls, floor) = slits[0];
+    let (other, far) = slits[1];
+    let notches = |doc: &quiddity::recognition::RecognitionDocument| {
+        let (_, mut a) = model::analyse(&fixture("parts/slit_tube.step")).unwrap();
+        model::recognise_document(&part, &mut a, doc).unwrap();
+        (
+            a.features
+                .iter()
+                .filter(|f| f.kind == "rectangular_through_notch")
+                .count(),
+            a.recognition.unwrap().refusals.len(),
+        )
+    };
+    // The slit itself is read from the same edited document.
+    assert_eq!(notches(&refused_pocket(&doc, walls, &[floor])), (1, 0));
+    // A further face shapes it, its floor is another slit's, or its walls are of two slits.
+    assert_eq!(notches(&refused_pocket(&doc, walls, &[floor, far])), (0, 1));
+    assert_eq!(notches(&refused_pocket(&doc, walls, &[far])), (0, 1));
+    assert_eq!(
+        notches(&refused_pocket(&doc, [walls[0], other[0]], &[floor])),
+        (0, 1)
+    );
+}
+
+/// quiddity takes some raised pads for pockets: their walls face outwards, so they are no gap.
+#[test]
+fn a_raised_pad_taken_for_a_pocket_stays_refused() {
+    let (_, slit) = document("slit_tube");
+    let (part, doc) = document("plate");
+    let (_, mut a) = model::analyse(&fixture("parts/plate.step")).unwrap();
+    // The plate's own two long sides, standing under its top.
+    let side = |k: usize, sign: f64| {
+        a.face_attachments
+            .iter()
+            .position(|f| f.normal.is_some_and(|n| n[k] * sign > 0.999))
+            .unwrap()
+    };
+    let (low, high, top) = (side(1, -1.0), side(1, 1.0), side(2, 1.0));
+    let mut walls = [low, high];
+    walls.sort_unstable();
+    let mut faked = doc.clone();
+    faked.records.extend(
+        refused_pocket(&slit, walls, &[top])
+            .records
+            .into_iter()
+            .filter(|r| r.family == "pockets" || r.family == "section_recesses"),
+    );
+    model::recognise_document(&part, &mut a, &faked).unwrap();
+    assert!(
+        a.features
+            .iter()
+            .all(|f| f.kind != "rectangular_through_notch")
+    );
+    assert_eq!(a.recognition.unwrap().refusals.len(), 1);
+}
