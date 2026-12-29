@@ -6,6 +6,11 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- A slit or gap that recognition finds but refuses as a section recess, such as the slits in the end
+  of a tube, is given its width, depth and position where its own faces prove them (#679). It was left off
+  the drawing, with only a `section_recess_recognition_refused` finding in `review`. The height of a
+  notch's floor is no longer stated as well where the overall height and its depth give it.
+
 - A part whose views fit A3 at 1:1 no longer ends on A2 or larger because every drawing of it has some
   finding (#671): the best A4 or A3 drawing is kept, unless each of them leaves out something the large
   sheet draws. A 100 mm plate came out on A0 at 5:1.

@@ -445,9 +445,13 @@ fn controlling(
             );
             gone.insert(i);
             retarget(kept, &mut references, i, j);
-        } else if a.features.iter().filter(|f| f.kind == "slot").any(|f| {
-            crate::lint::redundancy::span(a, &f.id, "location_slot.length")
-                .is_some_and(|p| p.same(s))
+        } else if a.features.iter().any(|f| match f.kind.as_str() {
+            "slot" => crate::lint::redundancy::span(a, &f.id, "location_slot.length")
+                .is_some_and(|p| p.same(s)),
+            // The floor of a notch cut down into the part is where this rung ends.
+            "rectangular_through_notch" => crate::lint::rectangular_notches::read(a, f)
+                .is_ok_and(|n| n.deep == s.axis && (n.at[n.deep] - s.hi).abs() <= 1e-6),
+            _ => false,
         }) && let Some(route) = path(&edges, s)
             && route.len() > 1
             && route.iter().all(|j| kept[*j].2.is_some())
@@ -456,8 +460,7 @@ fn controlling(
             references.insert(kept[i].0.id.clone(), by);
             let w = &mut kept[i].0;
             w.terms = vec![format!("({})", w.terms.join(" "))];
-            w.basis +=
-                "; reference: the stated overall and slot length determine this floor interval";
+            w.basis += "; reference: the stated overall and slot length or notch depth determine this floor interval";
         }
     }
     shoulders_on_slot_walls(a, kept, given, &gone, &mut references);
