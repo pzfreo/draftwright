@@ -289,7 +289,7 @@ pub fn report(analysis: &Analysis, plan: &mut Plan) {
     plan.problems.retain(|p| {
         !matches!(
             p.code.as_str(),
-            "unclaimed_geometry" | "shape_not_recognised"
+            "unclaimed_geometry" | "shape_not_recognised" | "design_feature_not_stated"
         ) && !p.id.starts_with("p:feature_unplanned:")
             && !p.id.ends_with(crate::dims::edges::HALF_ROUND)
             && !p.id.starts_with(crate::dims::edges::LEFT_OUT_ID)
