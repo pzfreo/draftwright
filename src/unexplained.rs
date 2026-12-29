@@ -532,7 +532,7 @@ fn num(x: f64) -> String {
 }
 
 /// The faces by index, the first dozen of a longer list (the subjects name them all).
-fn faces_text(faces: &[usize]) -> String {
+pub(crate) fn faces_text(faces: &[usize]) -> String {
     let list = faces
         .iter()
         .take(12)
@@ -637,7 +637,7 @@ pub fn problems(analysis: &Analysis, spec: &Spec, claimed: &BTreeSet<usize>) -> 
             None => classes.push((key, vec![s])),
         }
     }
-    classes
+    let mut out: Vec<Problem> = classes
         .into_iter()
         .map(|((kind, what), members)| {
             let first = members[0];
@@ -675,15 +675,30 @@ pub fn problems(analysis: &Analysis, spec: &Spec, claimed: &BTreeSet<usize>) -> 
                     "If it is a hole, boss, turned step, slot or pocket, declare it in the Spec's feature_declarations on its faces (face:<n>); otherwise state it with a note or feature control frame on one of its faces in the Spec's faces, which withdraws this warning."
                 }
             };
+            let names = crate::design_names::of(analysis, &all);
+            let named = match names.len() {
+                0 => String::new(),
+                1 => format!(
+                    " In the design it is part of {}.",
+                    crate::design_names::list(&names)
+                ),
+                _ => format!(
+                    " In the design it belongs to {}.",
+                    crate::design_names::list(&names)
+                ),
+            };
             Problem {
                 id: format!("p:shape_not_recognised:face:{}", first.faces[0]),
                 code: "shape_not_recognised".into(),
                 severity: "warning".into(),
-                message: format!("{shape}. {remedy}"),
+                message: format!("{shape}.{named} {remedy}"),
                 subjects: all.iter().map(|f| format!("face:{f}")).collect(),
                 refs: vec![format!("shape:{}", kind.name())],
                 ..Default::default()
             }
         })
-        .collect()
+        .collect();
+    let named = crate::design_names::problems(analysis, &stated, &out);
+    out.extend(named);
+    out
 }

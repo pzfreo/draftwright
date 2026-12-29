@@ -861,3 +861,42 @@ fn unexplained_shape_warnings_merge_congruent_shapes() {
         teeth.message.contains("Spec's gears") && !teeth.message.contains("feature_declarations")
     );
 }
+
+/// A design's own names say what a warning is about, and a named feature of which nothing is
+/// stated is warned of. A feature with any stated face is not, nor one a shape warning is about.
+#[test]
+fn design_feature_names_reach_the_warnings() {
+    let mut doc = serde_json::to_value(analysis(vec![feature("unported", 1, json!({}))])).unwrap();
+    doc["unexplained_shapes"] = json!([{"kind":"cut","faces":[2,3],"bounds":[[0,0,0],[4,1,2]]}]);
+    let plain: Analysis = serde_json::from_value(doc.clone()).unwrap();
+    doc["design_features"] = json!({"body":[1,4],"fork_gap":[2,3],"notch":[5,6]});
+    let named: Analysis = serde_json::from_value(doc).unwrap();
+    let problems = |a: &Analysis| model::plan(a, &Spec::default()).unwrap().problems;
+    let not_stated = |ps: &[model::Problem]| -> Vec<Vec<String>> {
+        ps.iter()
+            .filter(|p| p.code == "design_feature_not_stated")
+            .map(|p| p.refs.clone())
+            .collect()
+    };
+    assert!(not_stated(&problems(&plain)).is_empty());
+    let ps = problems(&named);
+    // Reporting again, as fitting a sheet does, replaces the warning.
+    let mut again = model::plan(&named, &Spec::default()).unwrap();
+    draftwright::completeness::report(&named, &mut again);
+    assert_eq!(not_stated(&again.problems).len(), 1);
+    assert_eq!(not_stated(&ps), [["design_feature:notch"]]);
+    let shape = ps
+        .iter()
+        .find(|p| p.code == "shape_not_recognised")
+        .unwrap();
+    assert!(
+        shape.message.contains("part of `fork_gap`"),
+        "{}",
+        shape.message
+    );
+    // A recognised feature on one of its faces states it.
+    let mut doc = serde_json::to_value(analysis(vec![feature("unported", 5, json!({}))])).unwrap();
+    doc["design_features"] = json!({"notch":[5,6]});
+    let claimed: Analysis = serde_json::from_value(doc).unwrap();
+    assert!(not_stated(&problems(&claimed)).is_empty());
+}

@@ -236,6 +236,10 @@ pub struct Analysis {
     /// warns of each whose faces no feature claims (`shape_not_recognised`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unexplained_shapes: Vec<crate::unexplained::Shape>,
+    /// The design's own feature names, where the file names its faces `<feature>.<role>`
+    /// ([`crate::design_names`]): each with its faces. Used only to name what a warning is about.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub design_features: crate::design_names::DesignFeatures,
     /// The part's AP242 semantic PMI ([`crate::pmi::attach`]): its records, each with where it
     /// attaches, and every source not read; or why the file's PMI could not be read. Absent
     /// when the file has none. The plan lowers it to feature control frames and datum feature
@@ -2239,6 +2243,7 @@ pub(crate) fn analyse_pack_assembly(
         outer_profiles: Vec::new(),
         unrecognised: Vec::new(),
         unexplained_shapes: Vec::new(),
+        design_features: BTreeMap::new(),
         pmi: None,
         face_attachments: Vec::new(),
         parts: Vec::new(),
@@ -2367,6 +2372,11 @@ fn analyse_read_part(
         outer_profiles: crate::lint::profile_angles::evidence(&part),
         unrecognised: Vec::new(),
         unexplained_shapes: Vec::new(),
+        design_features: match &defs {
+            // Two parts of a file may each have a feature of one name.
+            Ok(defs) if defs.len() > 1 && chosen.is_none() => BTreeMap::new(),
+            _ => crate::design_names::read(&part, bytes),
+        },
         pmi,
         face_attachments: crate::pmi::face_attachments(&part),
         part_keys: defs

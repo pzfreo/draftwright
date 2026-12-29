@@ -16,6 +16,7 @@ pub mod characteristics;
 pub mod completeness;
 pub mod cosmetic;
 pub mod demand;
+pub mod design_names;
 pub mod dimension_scheme;
 pub mod dims;
 mod dxf_output;
