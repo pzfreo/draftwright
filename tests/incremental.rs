@@ -3475,8 +3475,11 @@ fn a_quick_edit_to_a_reference_callout_draws_the_heights_to_a_hexagons_sides() {
         units: draftwright::units::Units::Mm,
         ..Default::default()
     };
-    let [quick, full] = quick_and_full("hexagon_thru", spec, std::slice::from_ref(&reference));
-    assert_eq!(quick, full);
+    for name in ["hexagon_thru", "hexagon_row"] {
+        let ops = std::slice::from_ref(&reference);
+        let [quick, full] = quick_and_full(name, spec.clone(), ops);
+        assert_eq!(quick, full, "{name}");
+    }
     let rungs = |s: &Session| {
         (s.plan().dimensions.iter())
             .filter(|d| d.id.starts_with("d:step_level/step_height") && d.placed.is_some())

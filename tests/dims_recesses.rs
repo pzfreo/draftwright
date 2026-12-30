@@ -893,6 +893,39 @@ fn a_reference_callout_or_centre_leaves_the_heights_to_a_hexagons_sides() {
     }
 }
 
+/// The heights a reference callout brings back get lanes of their own: they share no dimension line
+/// with another height and lie on no label.
+#[test]
+fn heights_back_beside_a_reference_callout_overlap_nothing() {
+    for file in ["hexagon-row.step.gz", "hexagon-round-bottom.step.gz"] {
+        let (plan, before, _) = hexagon_part(file, serde_json::json!({}));
+        for part in [
+            "polygon_across_flats.length",
+            "location_pocket.x",
+            "location_pocket.z",
+        ] {
+            let d = plan.dimensions.iter().find(|d| d.id.ends_with(part));
+            let id = &d.unwrap_or_else(|| panic!("{file}: no {part}")).id;
+            let (plan, heights, _) = hexagon_part(
+                file,
+                serde_json::json!({"dimensions": {id.clone(): {"style": "reference"}}}),
+            );
+            assert!(heights.len() > before.len(), "{file} {part}: {heights:?}");
+            let clashes: Vec<_> = plan
+                .problems
+                .iter()
+                .filter(|p| {
+                    p.code == "dimension_line_shared"
+                        || p.code == "annotation_overlap"
+                        || p.code == "annotation_ink_overlap"
+                })
+                .map(|p| &p.message)
+                .collect();
+            assert!(clashes.is_empty(), "{file} {part}: {clashes:?}");
+        }
+    }
+}
+
 /// Authored parity turns a `not_authored` height into `covered` only when every dependency of the
 /// default omission is kept in the author's set, not just the one named owner (#661).
 #[test]

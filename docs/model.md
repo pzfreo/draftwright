@@ -3564,7 +3564,8 @@ without correcting its source PMI. A newly authored reference has no fabricated
 `determined_by` chain. Basic/reference styling changes no nominal or measurement claim,
 and lint continues checking the resulting output, including redundant controlling sizes.
 Reference dimensions remain information only. Parenthesised hole ordinates supply no
-location credit, matching the controlling dimension-chain check. Reference-specific
+location credit, matching the controlling dimension-chain check. A hexagon's callout or centre
+made a reference no longer replaces the heights to the hexagon's sides. Reference-specific
 diagnostics, such as a tolerance attached to a reference, still apply.
 
 Wording is applied after automatic ownership/consolidation and precision/tolerance

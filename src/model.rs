@@ -7393,7 +7393,10 @@ fn plan_with_presentation(
             canonical = replay(&base)?;
         }
         Some(std::sync::Arc::new(canonical))
-    } else if spec.sheet.scale.is_none() && annotation_text_edited(spec) {
+    } else if spec.sheet.scale.is_none()
+        && annotation_text_edited(spec)
+        && !crate::dims::reference_adds_heights(analysis, spec)
+    {
         // Tolerance, fit and wording edits change annotation ink, not the part projections.
         // Keep authored geometry in the complete unedited frame too.
         let mut base = spec.clone();
@@ -8030,6 +8033,7 @@ fn plan_with_presentation(
         .dimensions
         .values()
         .any(|d| d.tolerance.is_some() || d.text.is_some() || d.style.is_some())
+        && !crate::dims::reference_adds_heights(analysis, spec)
     {
         let mut nominal = spec.clone();
         // This internal frame measures nominal ink, with all explicit bands removed.

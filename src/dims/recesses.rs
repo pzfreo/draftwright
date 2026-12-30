@@ -558,13 +558,26 @@ pub(super) fn hex_side_height(analysis: &crate::model::Analysis, w: &Want) -> bo
         .all(|face| hexes.iter().any(|f| f.faces.contains(face)))
 }
 
+fn is_reference(d: &crate::model::DimensionSpec) -> bool {
+    d.style == Some(crate::label_text::Style::Reference)
+}
+
+/// Whether a reference style may bring heights to a hexagon's sides back. It then changes what is
+/// drawn, not only a label, and the unedited layout has no room for them.
+pub(crate) fn reference_adds_heights(
+    analysis: &crate::model::Analysis,
+    spec: &crate::model::Spec,
+) -> bool {
+    spec.dimensions.values().any(is_reference)
+        && (pockets::hexes(analysis).iter()).any(|h| matches!(h.placed, Ok((axis, _)) if axis != 2))
+}
+
 /// The height ladder's rungs that only reach a hexagon's own sides are covered by its size across
 /// flats and its centre: a reader measures neither side (#661). Only while the size and both
 /// coordinates of the centre are kept, the hexagon's own or those of the hole on its axis;
 /// leaving any out or making it a reference value brings the rungs back, as does a Spec entry for
-/// the rung itself. An item a
-/// hole table took (*excluded*) is on the drawing too, as is one a quick edit keeps as it was,
-/// unless the Spec leaves it out.
+/// the rung itself. An item a hole table took (*excluded*) is on the drawing too, as is one a
+/// quick edit keeps as it was, unless the Spec leaves it out.
 pub(super) fn cover_hex_levels(
     analysis: &crate::model::Analysis,
     spec: &crate::model::Spec,
@@ -599,10 +612,7 @@ fn cover_hex_levels_of(
         return;
     }
     // A reference value is for information only, so it takes no height's place.
-    let information = |w: &&Want| {
-        (spec.dimensions.get(&w.id))
-            .is_some_and(|d| d.style == Some(crate::label_text::Style::Reference))
-    };
+    let information = |w: &&Want| spec.dimensions.get(&w.id).is_some_and(is_reference);
     let states = |feature: &str, parameter: &str| {
         kept.iter()
             .filter_map(|(w, _, view, _)| view.map(|_| w))
