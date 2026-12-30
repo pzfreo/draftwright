@@ -4439,9 +4439,10 @@ fn recover_candidates(
                 .is_none_or(|p| findings(p).clean())
     });
     first.sheet.fill = crate::sheet_fit::fill(analysis, &first);
+    let adds_heights = crate::dims::reference_adds_heights(analysis, spec);
     if spec.sheet.scale.is_some()
         || crate::placement_intent::has_pins(spec)
-        || dimension_text_edited(spec)
+        || (dimension_text_edited(spec) && !adds_heights)
     {
         // A pinned sheet and scale are judged as the automatic search judges its candidates
         // (#13): the packed estimate's doubt is withdrawn when the finished drawing's items and
@@ -4744,7 +4745,7 @@ fn recover_candidates(
                 let sparse_a4 = i == 0
                     && p.sheet.scale_factor >= 1.0
                     && p.gdt.is_empty()
-                    && !annotation_text_edited(spec)
+                    && (adds_heights || !annotation_text_edited(spec))
                     && (ink_findings(&p) > 0 || findings(&p).dropped > 0);
                 if !p.gdt.is_empty()
                     || sparse_a4
@@ -7393,7 +7394,10 @@ fn plan_with_presentation(
             canonical = replay(&base)?;
         }
         Some(std::sync::Arc::new(canonical))
-    } else if spec.sheet.scale.is_none() && annotation_text_edited(spec) {
+    } else if spec.sheet.scale.is_none()
+        && annotation_text_edited(spec)
+        && !crate::dims::reference_adds_heights(analysis, spec)
+    {
         // Tolerance, fit and wording edits change annotation ink, not the part projections.
         // Keep authored geometry in the complete unedited frame too.
         let mut base = spec.clone();
@@ -8030,6 +8034,7 @@ fn plan_with_presentation(
         .dimensions
         .values()
         .any(|d| d.tolerance.is_some() || d.text.is_some() || d.style.is_some())
+        && !crate::dims::reference_adds_heights(analysis, spec)
     {
         let mut nominal = spec.clone();
         // This internal frame measures nominal ink, with all explicit bands removed.
