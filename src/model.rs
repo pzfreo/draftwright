@@ -4439,9 +4439,10 @@ fn recover_candidates(
                 .is_none_or(|p| findings(p).clean())
     });
     first.sheet.fill = crate::sheet_fit::fill(analysis, &first);
+    let adds_heights = crate::dims::reference_adds_heights(analysis, spec);
     if spec.sheet.scale.is_some()
         || crate::placement_intent::has_pins(spec)
-        || dimension_text_edited(spec)
+        || (dimension_text_edited(spec) && !adds_heights)
     {
         // A pinned sheet and scale are judged as the automatic search judges its candidates
         // (#13): the packed estimate's doubt is withdrawn when the finished drawing's items and
@@ -4744,7 +4745,7 @@ fn recover_candidates(
                 let sparse_a4 = i == 0
                     && p.sheet.scale_factor >= 1.0
                     && p.gdt.is_empty()
-                    && !annotation_text_edited(spec)
+                    && (adds_heights || !annotation_text_edited(spec))
                     && (ink_findings(&p) > 0 || findings(&p).dropped > 0);
                 if !p.gdt.is_empty()
                     || sparse_a4

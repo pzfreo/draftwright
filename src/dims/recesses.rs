@@ -562,14 +562,41 @@ fn is_reference(d: &crate::model::DimensionSpec) -> bool {
     d.style == Some(crate::label_text::Style::Reference)
 }
 
-/// Whether a reference style may bring heights to a hexagon's sides back. It then changes what is
+/// Whether a reference style brings heights to a hexagon's sides back. It then changes what is
 /// drawn, not only a label, and the unedited layout has no room for them.
 pub(crate) fn reference_adds_heights(
     analysis: &crate::model::Analysis,
     spec: &crate::model::Spec,
 ) -> bool {
-    spec.dimensions.values().any(is_reference)
-        && (pockets::hexes(analysis).iter()).any(|h| matches!(h.placed, Ok((axis, _)) if axis != 2))
+    if !spec.dimensions.values().any(is_reference) || pockets::hexes(analysis).is_empty() {
+        return false;
+    }
+    let (planned, ..) = super::pmi_policy::wants(analysis, spec);
+    let covered = |spec: &crate::model::Spec| {
+        let mut kept: Vec<Kept> = planned
+            .iter()
+            .filter(|w| spec.dimensions.get(&w.id).is_none_or(|d| !d.omit))
+            .map(|w| {
+                let default = !spec.dimensions.contains_key(&w.id);
+                (w.clone(), default, w.views.first().copied(), Vec::new())
+            })
+            .collect();
+        let mut omitted = Vec::new();
+        cover_hex_levels_of(
+            analysis,
+            spec,
+            &planned,
+            &Default::default(),
+            &mut kept,
+            &mut omitted,
+        );
+        omitted.len()
+    };
+    let mut plain = spec.clone();
+    for d in plain.dimensions.values_mut().filter(|d| is_reference(d)) {
+        d.style = None;
+    }
+    covered(&plain) > covered(spec)
 }
 
 /// The height ladder's rungs that only reach a hexagon's own sides are covered by its size across

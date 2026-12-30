@@ -893,24 +893,43 @@ fn a_reference_callout_or_centre_leaves_the_heights_to_a_hexagons_sides() {
     }
 }
 
-/// The heights a reference callout brings back get lanes of their own: they share no dimension line
-/// with another height and lie on no label.
+/// The heights a reference hexagon callout brings back get lanes of their own, at no smaller scale
+/// than the part has without the callout. A reference that brings none back moves nothing.
 #[test]
-fn heights_back_beside_a_reference_callout_overlap_nothing() {
-    for file in ["hexagon-row.step.gz", "hexagon-round-bottom.step.gz"] {
-        let (plan, before, _) = hexagon_part(file, serde_json::json!({}));
+fn heights_back_beside_a_reference_hexagon_callout_overlap_nothing() {
+    let recovered = |file: &str, spec: serde_json::Value| {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/parts")
+            .join(file);
+        let (_, a) = model::analyse_native(&file).unwrap();
+        model::plan_recovered(&a, &serde_json::from_value(spec).unwrap()).unwrap()
+    };
+    let heights = |p: &Plan| {
+        (p.dimensions.iter())
+            .filter(|d| d.id.starts_with("d:step_level/step_height") && d.placed.is_some())
+            .count()
+    };
+    let pair = |p: &Plan| (p.sheet.size.clone(), p.sheet.scale.clone());
+    for file in [
+        "hexagon-thru.step.gz",
+        "hexagon-row.step.gz",
+        "hexagon-round-bottom.step.gz",
+    ] {
+        let plain = recovered(file, serde_json::json!({}));
+        let id = |part: &str| {
+            let d = plain.dimensions.iter().find(|d| d.id.ends_with(part));
+            d.unwrap_or_else(|| panic!("{file}: no {part}")).id.clone()
+        };
+        let edited = |id: &str, edit: serde_json::Value| {
+            recovered(file, serde_json::json!({"dimensions": {id: edit}}))
+        };
         for part in [
             "polygon_across_flats.length",
             "location_pocket.x",
             "location_pocket.z",
         ] {
-            let d = plan.dimensions.iter().find(|d| d.id.ends_with(part));
-            let id = &d.unwrap_or_else(|| panic!("{file}: no {part}")).id;
-            let (plan, heights, _) = hexagon_part(
-                file,
-                serde_json::json!({"dimensions": {id.clone(): {"style": "reference"}}}),
-            );
-            assert!(heights.len() > before.len(), "{file} {part}: {heights:?}");
+            let plan = edited(&id(part), serde_json::json!({"style": "reference"}));
+            assert!(heights(&plan) > heights(&plain), "{file} {part}");
             let clashes: Vec<_> = plan
                 .problems
                 .iter()
@@ -922,7 +941,21 @@ fn heights_back_beside_a_reference_callout_overlap_nothing() {
                 .map(|p| &p.message)
                 .collect();
             assert!(clashes.is_empty(), "{file} {part}: {clashes:?}");
+            let omitted = edited(&id(part), serde_json::json!({"omit": true}));
+            assert_eq!(plan.sheet.size, omitted.sheet.size, "{file} {part}");
+            assert!(
+                plan.sheet.scale_factor >= omitted.sheet.scale_factor,
+                "{file} {part}: {} against {}",
+                plan.sheet.scale,
+                omitted.sheet.scale
+            );
         }
+        let width = edited(
+            &id("/width.length"),
+            serde_json::json!({"style": "reference"}),
+        );
+        assert_eq!(heights(&width), heights(&plain), "{file}");
+        assert_eq!(pair(&width), pair(&plain), "{file}");
     }
 }
 
