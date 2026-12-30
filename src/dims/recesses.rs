@@ -558,12 +558,53 @@ pub(super) fn hex_side_height(analysis: &crate::model::Analysis, w: &Want) -> bo
         .all(|face| hexes.iter().any(|f| f.faces.contains(face)))
 }
 
+fn is_reference(d: &crate::model::DimensionSpec) -> bool {
+    d.style == Some(crate::label_text::Style::Reference)
+}
+
+/// Whether a reference style brings heights to a hexagon's sides back. It then changes what is
+/// drawn, not only a label, and the unedited layout has no room for them.
+pub(crate) fn reference_adds_heights(
+    analysis: &crate::model::Analysis,
+    spec: &crate::model::Spec,
+) -> bool {
+    if !spec.dimensions.values().any(is_reference) || pockets::hexes(analysis).is_empty() {
+        return false;
+    }
+    let (planned, ..) = super::pmi_policy::wants(analysis, spec);
+    let covered = |spec: &crate::model::Spec| {
+        let mut kept: Vec<Kept> = planned
+            .iter()
+            .filter(|w| spec.dimensions.get(&w.id).is_none_or(|d| !d.omit))
+            .map(|w| {
+                let default = !spec.dimensions.contains_key(&w.id);
+                (w.clone(), default, w.views.first().copied(), Vec::new())
+            })
+            .collect();
+        let mut omitted = Vec::new();
+        cover_hex_levels_of(
+            analysis,
+            spec,
+            &planned,
+            &Default::default(),
+            &mut kept,
+            &mut omitted,
+        );
+        omitted.len()
+    };
+    let mut plain = spec.clone();
+    for d in plain.dimensions.values_mut().filter(|d| is_reference(d)) {
+        d.style = None;
+    }
+    covered(&plain) > covered(spec)
+}
+
 /// The height ladder's rungs that only reach a hexagon's own sides are covered by its size across
 /// flats and its centre: a reader measures neither side (#661). Only while the size and both
 /// coordinates of the centre are kept, the hexagon's own or those of the hole on its axis;
-/// leaving any out brings the rungs back, as does a Spec entry for the rung itself. An item a
-/// hole table took (*excluded*) is on the drawing too, as is one a quick edit keeps as it was,
-/// unless the Spec leaves it out.
+/// leaving any out or making it a reference value brings the rungs back, as does a Spec entry for
+/// the rung itself. An item a hole table took (*excluded*) is on the drawing too, as is one a
+/// quick edit keeps as it was, unless the Spec leaves it out.
 pub(super) fn cover_hex_levels(
     analysis: &crate::model::Analysis,
     spec: &crate::model::Spec,
@@ -597,10 +638,13 @@ fn cover_hex_levels_of(
     if hexes.is_empty() {
         return;
     }
+    // A reference value is for information only, so it takes no height's place.
+    let information = |w: &&Want| spec.dimensions.get(&w.id).is_some_and(is_reference);
     let states = |feature: &str, parameter: &str| {
         kept.iter()
             .filter_map(|(w, _, view, _)| view.map(|_| w))
             .chain(planned.iter().filter(|w| excluded.contains(&w.id)))
+            .filter(|w| !information(w))
             .find(|w| {
                 w.measurements
                     .iter()
