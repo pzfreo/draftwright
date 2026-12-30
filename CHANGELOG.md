@@ -6,6 +6,10 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- A complete drawing that fills 60 to 85% of an A3 sheet is no longer replaced by one at a smaller
+  scale on A4, unless the Spec prefers A4. A 206 mm part came out on A4 at 1:5, 14%
+  filled, instead of A3 at 1:1.
+
 - A hexagon's callout or centre made a reference value, as in `(HEX 6 A/F THRU)`, no longer hides the
   heights to the hexagon's sides. A reference value is for information only.
 

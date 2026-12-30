@@ -748,6 +748,16 @@ fn minimum_reduction_opening(analysis: &Analysis, plan: &Plan, base: &Plan) -> R
     Ok(())
 }
 
+/// Whether *base* fills its one sheet as the fill rule wants, on paper the author prefers. A
+/// smaller scale then never ranks above it (docs/h6-sheet-policy.md, rule 5).
+fn fills_preferred_sheet(analysis: &Analysis, spec: &Spec, base: &Plan) -> bool {
+    let page = |size: &str| spec.pages().iter().position(|p| p.0 == size);
+    base.sheets.is_empty()
+        && page(&base.sheet.size) <= page(cap(spec))
+        && (sheet_fit::FILL_BAND[0]..=sheet_fit::FILL_BAND[1])
+            .contains(&sheet_fit::selection_fill(analysis, base, true))
+}
+
 fn reduction_readable(analysis: &Analysis, plan: &Plan, base: &Plan) -> Result<(), String> {
     minimum_reduction_opening(analysis, plan, base)?;
     if plan.sheet.scale_factor + 1e-9 < base.sheet.scale_factor
@@ -1660,6 +1670,11 @@ fn select_scales_from(
     let reference_angles =
         (!crate::nominal::comparison()).then(|| model::angular_losses(&reference));
     let reference_fits = std::cell::OnceCell::new();
+    let complete_reference = || {
+        *reference_fits.get_or_init(|| {
+            model::findings(&reference).clean() && sheet_fit::inside_frames(fit, &reference)
+        })
+    };
     let same_scale_angle_neighbour = std::cell::Cell::new(false);
     let mut candidates = Vec::new();
     let mut search_trace = Vec::new();
@@ -1682,6 +1697,10 @@ fn select_scales_from(
     let mut scale_sources = std::collections::BTreeMap::<u64, Option<Plan>>::new();
     let mut unblocked = std::collections::BTreeMap::<(String, u64, bool), Plan>::new();
     let first_estimate = std::cell::OnceCell::new();
+    let filled = maximise
+        && complete_reference()
+        && model::undrawn_gdt(&reference) == 0
+        && fills_preferred_sheet(fit, spec, &reference);
     for (size, max) in requests(spec)
         .into_iter()
         .filter(|(_, count)| *count <= hard as usize)
@@ -1742,10 +1761,7 @@ fn select_scales_from(
                 // Witness and contact finishing cannot add a missing profile angle.
                 // Leave space drops to the schedule retry, which can replan those views.
                 if reference_angles.is_some_and(|n| model::angular_losses(&plan) > n)
-                    && *reference_fits.get_or_init(|| {
-                        model::findings(&reference).clean()
-                            && sheet_fit::inside_frames(fit, &reference)
-                    })
+                    && complete_reference()
                     && actual_space_drops(&plan) == 0
                 {
                     if reference_angles == Some(0)
@@ -2140,6 +2156,21 @@ fn select_scales_from(
         }
         if full_size_neighbour {
             steps.retain(|&scale| scale >= 1.0);
+        }
+        if filled
+            && size != baseline.sheet.size
+            && steps
+                .iter()
+                .any(|s| *s + 1e-9 < baseline.sheet.scale_factor)
+        {
+            steps.retain(|s| *s + 1e-9 >= baseline.sheet.scale_factor);
+            outcome = format!(
+                "smaller scales not planned: {} at {} fills {:.1}% of its sheet",
+                baseline.sheet.size,
+                baseline.sheet.scale,
+                reference.sheet.fill * 100.0
+            );
+            trials.borrow_mut().push(format!("{size}: {outcome}"));
         }
         // This paper already carries all angles at the scale at which the
         // immediately smaller fitting sheet lost them.
@@ -3946,6 +3977,35 @@ mod tests {
         )
         .unwrap()
         .1
+    }
+
+    #[test]
+    fn a_smaller_scale_is_not_tried_where_the_drawing_fills_a_preferred_sheet() {
+        let a = fixture();
+        let mut p = model::plan_recovered(&a, &Spec::default()).unwrap();
+        assert!(p.sheets.is_empty());
+        let mut stays = |size: &str, fill: f64, preferred: Option<&str>| {
+            let mut spec = Spec::default();
+            spec.sheet.preferred_max_size = preferred.map(str::to_string);
+            p.sheet.size = size.into();
+            p.sheet.fill = fill;
+            fills_preferred_sheet(&a, &spec, &p)
+        };
+        // The target band is 60 to 85%, both limits included. Outside it the smaller sheet is
+        // kept (maintainer, 2026-11-14).
+        for (fill, kept) in [
+            (0.599, false),
+            (0.60, true),
+            (0.70, true),
+            (0.85, true),
+            (0.851, false),
+        ] {
+            assert_eq!(stays("A3", fill, None), kept, "{fill}");
+        }
+        // Not on paper larger than the author prefers, or than the default A3.
+        assert!(!stays("A3", 0.7, Some("A4")));
+        assert!(!stays("A2", 0.7, None));
+        assert!(stays("A2", 0.7, Some("A2")));
     }
 
     /// The narrowed drawing's gate (#586): readability warnings of a kind the base drawing was
