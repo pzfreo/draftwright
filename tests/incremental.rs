@@ -3462,6 +3462,33 @@ fn a_quick_edit_plans_again_what_an_omitted_item_covered() {
     assert!(differ.is_empty(), "{differ:#?}");
 }
 
+/// Making a hexagon's callout a reference value by quick edit draws the heights to its sides, as a
+/// full apply does; taking the style back hides them again.
+#[test]
+fn a_quick_edit_to_a_reference_callout_draws_the_heights_to_a_hexagons_sides() {
+    let path = format!(
+        "dimensions/{}",
+        draftwright::items::key("d:f:section_recess:f6/polygon_across_flats.length")
+    );
+    let reference = Op::set(format!("{path}/style"), json!("reference"));
+    let spec = Spec {
+        units: draftwright::units::Units::Mm,
+        ..Default::default()
+    };
+    let [quick, full] = quick_and_full("hexagon_thru", spec, std::slice::from_ref(&reference));
+    assert_eq!(quick, full);
+    let rungs = |s: &Session| {
+        (s.plan().dimensions.iter())
+            .filter(|d| d.id.starts_with("d:step_level/step_height") && d.placed.is_some())
+            .count()
+    };
+    let mut s = open("hexagon_thru");
+    s.apply_incremental(&[reference], true).unwrap();
+    assert_eq!(rungs(&s), 2);
+    s.apply_incremental(&[Op::remove(&path)], true).unwrap();
+    assert_eq!(rungs(&s), 0);
+}
+
 /// Restoring an omitted owner while the same quick edit removes another dependency of the heights
 /// it covered must leave those heights drawn, as a full apply does (#661).
 #[test]

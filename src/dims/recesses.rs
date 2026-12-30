@@ -561,7 +561,8 @@ pub(super) fn hex_side_height(analysis: &crate::model::Analysis, w: &Want) -> bo
 /// The height ladder's rungs that only reach a hexagon's own sides are covered by its size across
 /// flats and its centre: a reader measures neither side (#661). Only while the size and both
 /// coordinates of the centre are kept, the hexagon's own or those of the hole on its axis;
-/// leaving any out brings the rungs back, as does a Spec entry for the rung itself. An item a
+/// leaving any out or making it a reference value brings the rungs back, as does a Spec entry for
+/// the rung itself. An item a
 /// hole table took (*excluded*) is on the drawing too, as is one a quick edit keeps as it was,
 /// unless the Spec leaves it out.
 pub(super) fn cover_hex_levels(
@@ -597,10 +598,16 @@ fn cover_hex_levels_of(
     if hexes.is_empty() {
         return;
     }
+    // A reference value is for information only, so it takes no height's place.
+    let information = |w: &&Want| {
+        (spec.dimensions.get(&w.id))
+            .is_some_and(|d| d.style == Some(crate::label_text::Style::Reference))
+    };
     let states = |feature: &str, parameter: &str| {
         kept.iter()
             .filter_map(|(w, _, view, _)| view.map(|_| w))
             .chain(planned.iter().filter(|w| excluded.contains(&w.id)))
+            .filter(|w| !information(w))
             .find(|w| {
                 w.measurements
                     .iter()

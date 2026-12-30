@@ -866,6 +866,33 @@ fn heights_to_a_hexagons_sides_stay_when_its_view_is_omitted() {
     }
 }
 
+/// A reference value is for information only: with the hexagon's callout or centre made one, the
+/// heights to its sides are drawn. A basic value still takes their place.
+#[test]
+fn a_reference_callout_or_centre_leaves_the_heights_to_a_hexagons_sides() {
+    for (part, style, heights) in [
+        ("polygon_across_flats.length", "reference", &["4", "10"][..]),
+        ("location_pocket.x", "reference", &["4", "10"]),
+        ("location_pocket.z", "reference", &["4", "10"]),
+        ("location_pocket.x", "basic", &[]),
+    ] {
+        let id = format!("d:f:section_recess:f6/{part}");
+        let (plan, rungs, _) = hexagon_part(
+            "hexagon-thru.step.gz",
+            serde_json::json!({"dimensions": {id.clone(): {"style": style}}}),
+        );
+        assert_eq!(rungs, heights, "{part} {style}");
+        let d = plan.dimensions.iter().find(|d| d.id == id).unwrap();
+        assert!(d.placed.is_some(), "{part}");
+        assert_eq!(
+            d.label.starts_with('('),
+            style == "reference",
+            "{}",
+            d.label
+        );
+    }
+}
+
 /// Authored parity turns a `not_authored` height into `covered` only when every dependency of the
 /// default omission is kept in the author's set, not just the one named owner (#661).
 #[test]
