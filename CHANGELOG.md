@@ -6,8 +6,8 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
-- A complete drawing that fills 60 to 85% of its sheet is no longer replaced by one at a smaller scale
-  on smaller paper, unless the Spec prefers that paper. A 206 mm part came out on A4 at 1:5, 14%
+- A complete drawing that fills 60 to 85% of an A3 sheet is no longer replaced by one at a smaller
+  scale on A4, unless the Spec prefers A4. A 206 mm part came out on A4 at 1:5, 14%
   filled, instead of A3 at 1:1.
 
 - A part whose views fit A3 at 1:1 no longer ends on A2 or larger because every drawing of it has some
