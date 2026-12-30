@@ -53,9 +53,14 @@ All notable changes to draftwright are recorded here, in the style of
   and reported (`feature_not_dimensioned`); naming its view in the Spec draws it. A general radius
   note that would then give it the wrong radius is replaced by a callout of the note's own radii.
 
-- Built on quiddity and haecceity 0.7.4 (was 0.7.3). More fillet and half-round radii are called out,
+- Built on quiddity and haecceity 0.7.7 (was 0.7.3). More fillet and half-round radii are called out,
   cgb217's foot has its full height of 5 (it read 1 and 4), and a sphere has one diameter instead of
-  a width and a depth.
+  a width and a depth. Slots and pockets whose flat walls the CAD system wrote as several faces are
+  found more often, and the outside of a raised rim is no longer read as a pocket.
+
+- A ball that is turned in space is drawn. Its outline was missing from every view, so that its
+  dimensions stood round an empty space. A part with a face of a ring that crosses itself, such as
+  an apple-shaped one, has its whole outline and one diameter instead of two widths.
 
 - Reads quiddity's recognition/7 documents as well as recognition/6.
 
