@@ -796,11 +796,21 @@ fn a_smaller_fallback_keeps_the_authors_notes_and_table() {
 }
 
 /// The search for the largest clean scale keeps to the fill rule: a drawing that fills its A3 is
-/// not replaced by a tiny one on A4.
+/// not replaced by a tiny one on A4, unless the author prefers A4.
 #[test]
 fn a_filled_sheet_is_not_traded_for_a_smaller_scale() {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/parts/disc-block-round-end.step.gz");
-    let plan = api::plan_from(&file, Features::Native, &Spec::default()).unwrap();
-    assert_eq!(sheet(&plan), ("A3", "1:1"), "{}", plan.sheet.basis);
+    for (spec, expected) in [
+        (json!({}), ("A3", "1:1")),
+        (
+            json!({"sheet": {"preferred_max_size": "A4"}}),
+            ("A4", "1:5"),
+        ),
+    ] {
+        let spec: Spec = serde_json::from_value(spec).unwrap();
+        let plan = api::plan_from(&file, Features::Native, &spec).unwrap();
+        assert_eq!(sheet(&plan), expected, "{}", plan.sheet.basis);
+        assert!(plan.sheets.is_empty());
+    }
 }

@@ -748,29 +748,14 @@ fn minimum_reduction_opening(analysis: &Analysis, plan: &Plan, base: &Plan) -> R
     Ok(())
 }
 
-/// A smaller scale on smaller paper replaces *base* only where the fill rule prefers it
-/// (docs/h6-sheet-policy.md, rule 5).
-fn reduction_fills(analysis: &Analysis, plan: &Plan, base: &Plan) -> Result<(), String> {
-    let one_sheet = plan.sheets.is_empty() && base.sheets.is_empty();
-    if !one_sheet || plan.sheet.scale_factor + 1e-9 >= base.sheet.scale_factor {
-        return Ok(());
-    }
-    let key = |p: &Plan| {
-        let fill = sheet_fit::selection_fill(analysis, p, true);
-        (p.sheet.scale_factor, p.sheet.page[0], fill)
-    };
-    let (new, old) = (key(plan), key(base));
-    if sheet_fit::rank(old, new).is_lt() {
-        return Err(format!(
-            "reduction refused: it fills {:.1}% of {}, and {} at {} fills {:.1}%",
-            new.2 * 100.0,
-            plan.sheet.size,
-            base.sheet.size,
-            base.sheet.scale,
-            old.2 * 100.0
-        ));
-    }
-    Ok(())
+/// Whether *base* fills its one sheet as the fill rule wants, on paper the author prefers. A
+/// smaller scale then never ranks above it (docs/h6-sheet-policy.md, rule 5).
+fn fills_preferred_sheet(analysis: &Analysis, spec: &Spec, base: &Plan) -> bool {
+    let page = |size: &str| spec.pages().iter().position(|p| p.0 == size);
+    base.sheets.is_empty()
+        && page(&base.sheet.size) <= page(cap(spec))
+        && (sheet_fit::FILL_BAND[0]..=sheet_fit::FILL_BAND[1])
+            .contains(&sheet_fit::selection_fill(analysis, base, true))
 }
 
 fn reduction_readable(analysis: &Analysis, plan: &Plan, base: &Plan) -> Result<(), String> {
@@ -1712,6 +1697,10 @@ fn select_scales_from(
     let mut scale_sources = std::collections::BTreeMap::<u64, Option<Plan>>::new();
     let mut unblocked = std::collections::BTreeMap::<(String, u64, bool), Plan>::new();
     let first_estimate = std::cell::OnceCell::new();
+    let filled = maximise
+        && complete_reference()
+        && model::undrawn_gdt(&reference) == 0
+        && fills_preferred_sheet(fit, spec, &reference);
     for (size, max) in requests(spec)
         .into_iter()
         .filter(|(_, count)| *count <= hard as usize)
@@ -1966,13 +1955,7 @@ fn select_scales_from(
                     usable(fit, &plan, &baseline, floor)
                 };
                 let reduction = if maximise {
-                    reduction_readable(fit, &plan, &reference).and_then(|()| {
-                        if complete_reference() {
-                            reduction_fills(fit, &plan, &reference)
-                        } else {
-                            Ok(())
-                        }
-                    })
+                    reduction_readable(fit, &plan, &reference)
                 } else {
                     Ok(())
                 };
@@ -2173,6 +2156,21 @@ fn select_scales_from(
         }
         if full_size_neighbour {
             steps.retain(|&scale| scale >= 1.0);
+        }
+        if filled
+            && size != baseline.sheet.size
+            && steps
+                .iter()
+                .any(|s| *s + 1e-9 < baseline.sheet.scale_factor)
+        {
+            steps.retain(|s| *s + 1e-9 >= baseline.sheet.scale_factor);
+            outcome = format!(
+                "smaller scales not planned: {} at {} fills {:.1}% of its sheet",
+                baseline.sheet.size,
+                baseline.sheet.scale,
+                reference.sheet.fill * 100.0
+            );
+            trials.borrow_mut().push(format!("{size}: {outcome}"));
         }
         // This paper already carries all angles at the scale at which the
         // immediately smaller fitting sheet lost them.
@@ -3982,38 +3980,32 @@ mod tests {
     }
 
     #[test]
-    fn a_smaller_scale_replaces_a_drawing_only_where_the_fill_rule_prefers_it() {
+    fn a_smaller_scale_is_not_tried_where_the_drawing_fills_a_preferred_sheet() {
         let a = fixture();
-        let p = model::plan_recovered(&a, &Spec::default()).unwrap();
-        let drawn = |width: f64, scale: f64, fill: f64| {
-            let mut p = p.clone();
-            p.sheet.page[0] = width;
-            p.sheet.scale_factor = scale;
+        let mut p = model::plan_recovered(&a, &Spec::default()).unwrap();
+        assert!(p.sheets.is_empty());
+        let mut stays = |size: &str, fill: f64, preferred: Option<&str>| {
+            let mut spec = Spec::default();
+            spec.sheet.preferred_max_size = preferred.map(str::to_string);
+            p.sheet.size = size.into();
             p.sheet.fill = fill;
-            p
+            fills_preferred_sheet(&a, &spec, &p)
         };
-        for (a3, a4, replaced) in [
-            // A3 inside the target band of 60 to 85%, A4 below it: the A3 stays.
-            (0.60, 0.14, false),
-            (0.60, 0.599, false),
-            (0.85, 0.14, false),
-            // Both inside: the larger scale.
-            (0.61, 0.84, false),
-            // A3 outside the band: the smaller sheet (maintainer, 2026-11-14).
-            (0.599, 0.14, true),
-            (0.851, 0.14, true),
-            // Only A4 inside.
-            (0.599, 0.60, true),
+        // The target band is 60 to 85%, both limits included. Outside it the smaller sheet is
+        // kept (maintainer, 2026-11-14).
+        for (fill, kept) in [
+            (0.599, false),
+            (0.60, true),
+            (0.70, true),
+            (0.85, true),
+            (0.851, false),
         ] {
-            let (base, small) = (drawn(420.0, 1.0, a3), drawn(297.0, 0.2, a4));
-            assert_eq!(
-                reduction_fills(&a, &small, &base).is_ok(),
-                replaced,
-                "A3 {a3}, A4 {a4}"
-            );
+            assert_eq!(stays("A3", fill, None), kept, "{fill}");
         }
-        // At the same scale the smaller paper is no reduction.
-        assert!(reduction_fills(&a, &drawn(297.0, 1.0, 0.14), &drawn(420.0, 1.0, 0.7)).is_ok());
+        // Not on paper larger than the author prefers, or than the default A3.
+        assert!(!stays("A3", 0.7, Some("A4")));
+        assert!(!stays("A2", 0.7, None));
+        assert!(stays("A2", 0.7, Some("A2")));
     }
 
     /// The narrowed drawing's gate (#586): readability warnings of a kind the base drawing was
