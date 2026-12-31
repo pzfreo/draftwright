@@ -231,6 +231,7 @@ requirement-family codes and refuses an unclassified or undocumented emitted cod
 | `off_axis_location_dropped` | incomplete | fix_before_printing (information when severity=info) | A required drawing item was dropped before it could be stated. |
 | `oriented_slot_requirement_missing` | incomplete | fix_before_printing (information when severity=info) | The drawing does not state this required feature parameter. |
 | `oriented_slot_requirement_unverifiable` | incomplete | fix_before_printing (information when severity=info) | The drawing does not prove this required feature parameter. |
+| `outline_short` | incomplete | fix_before_printing (information when severity=info) | An overall size reaches further than any line drawn in its view, so either part of the outline is missing or the size is wrong. |
 | `over_dimensioned_pattern` | advisory | tidy | Repeated pattern dimensions are redundant information. |
 | `pack_bom_suggestion` | advisory | information | Stored BOM suggestions retain their provenance and remain reviewable guesses. |
 | `pack_buy_guess` | advisory | information | A purchased-part candidate is listed with its detection reason and can be overridden. |

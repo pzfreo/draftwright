@@ -12705,6 +12705,9 @@ fn render_annotations_with_cuts(
     };
     let mut shaded_layers = Vec::new();
     let mut shaded_problems = Vec::new();
+    // A spring drawn simplified can be a little narrower than it is.
+    let sprung = !crate::springs::faces(analysis, &plan.spec).is_empty();
+    let mut short = Vec::new();
     let mut thin: Vec<Item> = Vec::new();
     let mut undrawn = BTreeMap::new();
     // Invariant: Session geometry is generated in this same immutable plan view order.
@@ -12737,6 +12740,10 @@ fn render_annotations_with_cuts(
         shaded_layers.extend(crate::shaded::layers(&v.id, &geometry.shaded));
         if geometry.undrawn > 0 {
             undrawn.insert(v.id.clone(), geometry.undrawn);
+        }
+        if !sprung {
+            let lines = items_bbox(geometry.visible.iter().chain(&geometry.hidden));
+            short.extend(crate::output::outline_short(v, lines, &plan.dimensions));
         }
         if let Some(bbox) = geometry.bbox {
             sheet.views.push(DrawnView {
@@ -14583,6 +14590,7 @@ fn render_annotations_with_cuts(
             .into_iter()
             .chain(missing_glyphs)
             .chain(shaded_problems)
+            .chain(short)
             .chain(if plan.spec.views.sections.is_empty() {
                 Vec::new()
             } else {

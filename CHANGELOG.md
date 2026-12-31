@@ -6,6 +6,9 @@ All notable changes to draftwright are recorded here, in the style of
 
 ## Unreleased
 
+- A drawing whose outline stops short of an overall size is reported (`outline_short`): either part of
+  the outline is missing there or the size is wrong (#690). Until now nothing said so.
+
 - A complete drawing that fills 60 to 85% of an A3 sheet is no longer replaced by one at a smaller
   scale on A4, unless the Spec prefers A4. A 206 mm part came out on A4 at 1:5, 14%
   filled, instead of A3 at 1:1.
@@ -56,7 +59,8 @@ All notable changes to draftwright are recorded here, in the style of
 - Built on quiddity and haecceity 0.7.7 (was 0.7.3). More fillet and half-round radii are called out,
   cgb217's foot has its full height of 5 (it read 1 and 4), and a sphere has one diameter instead of
   a width and a depth. Slots and pockets whose flat walls the CAD system wrote as several faces are
-  found more often, and the outside of a raised rim is no longer read as a pocket.
+  found more often, though some such pockets still get no dimensions, and the outside of a raised rim
+  is no longer read as a pocket.
 
 - A ball that is turned in space is drawn. Its outline was missing from every view, so that its
   dimensions stood round an empty space. A part with a face of a ring that crosses itself, such as
