@@ -12742,8 +12742,7 @@ fn render_annotations_with_cuts(
             undrawn.insert(v.id.clone(), geometry.undrawn);
         }
         if !sprung {
-            let lines = items_bbox(geometry.visible.iter().chain(&geometry.hidden));
-            short.extend(crate::output::outline_short(v, lines, &plan.dimensions));
+            short.extend(crate::output::outline_short(v, &geometry, &plan.dimensions));
         }
         if let Some(bbox) = geometry.bbox {
             sheet.views.push(DrawnView {

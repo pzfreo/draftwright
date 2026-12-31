@@ -7,7 +7,11 @@ All notable changes to draftwright are recorded here, in the style of
 ## Unreleased
 
 - A drawing whose outline stops short of an overall size is reported (`outline_short`): either part of
-  the outline is missing there or the size is wrong (#690). Until now nothing said so.
+  the outline is missing there or the size is wrong (#690). Until now nothing said so. A drawing with a
+  spring drawn simplified is not checked.
+
+- Opening a saved Spec, and comparing two revisions, now also report what is found while drawing, such
+  as a character no font has or a missing outline; it was left out there.
 
 - A complete drawing that fills 60 to 85% of an A3 sheet is no longer replaced by one at a smaller
   scale on A4, unless the Spec prefers A4. A 206 mm part came out on A4 at 1:5, 14%

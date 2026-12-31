@@ -249,7 +249,9 @@ fn an_overall_size_past_every_drawn_line_is_reported() {
     let at = whole.views.iter().position(carries).unwrap();
     let mut short = |change: &dyn Fn(&mut model::ViewGeometry)| -> Vec<String> {
         let mut geometry = whole.clone();
-        change(&mut geometry.views[at].1);
+        let view = &mut geometry.views[at].1;
+        change(view);
+        view.bbox = draftwright::output::items_bbox(&view.visible);
         model::render_annotations(&part, &a, &plan, &font, geometry, &mut cache)
             .unwrap()
             .problems
