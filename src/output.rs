@@ -1602,6 +1602,48 @@ pub fn undrawn(counts: &BTreeMap<String, usize>) -> Vec<Problem> {
         .collect()
 }
 
+/// An overall size that reaches further than anything drawn in its view, hidden lines included, by
+/// more than an outline's width: part of the outline is missing there, or the size is wrong.
+pub fn outline_short(
+    view: &crate::model::PlannedView,
+    lines: &crate::model::ViewGeometry,
+    dimensions: &[crate::dims::PlannedDimension],
+) -> Vec<Problem> {
+    let reach = layer_styles()[0].1.width;
+    (dimensions.iter())
+        .filter(|d| d.view == view.id && crate::dims::is_envelope_extent(&d.id))
+        .filter_map(|d| {
+            let [[a, _], [b, _]] = d.placed.as_ref()?.arrows[..] else {
+                return None;
+            };
+            let k = usize::from((b[1] - a[1]).abs() > (b[0] - a[0]).abs());
+            let (low, high) = (a[k].min(b[k]), a[k].max(b[k]));
+            // With nothing drawn at all, the whole size is short.
+            let short = |lines: Option<[f64; 4]>| {
+                lines.map_or(high - low, |l| (l[k] - low).max(high - l[k + 2]))
+            };
+            // The visible lines nearly always reach; only where they do not are all measured.
+            if short(lines.bbox) <= reach {
+                return None;
+            }
+            let short = short(items_bbox(lines.visible.iter().chain(&lines.hidden)));
+            (short > reach).then(|| Problem {
+                id: format!("p:outline_short:{}", d.id),
+                code: "outline_short".into(),
+                severity: "warning".into(),
+                message: format!(
+                    "The overall size {} reaches {short:.1} mm on the paper further than any line \
+                     drawn in {}: either part of the outline is missing there or the size is wrong.",
+                    d.label,
+                    crate::wording::view(&view.id)
+                ),
+                subjects: vec![d.id.clone(), view.id.clone()],
+                ..Default::default()
+            })
+        })
+        .collect()
+}
+
 /// A `text_glyph_missing` warning for each label with a character no bundled font draws. The
 /// label is still drawn, its missing characters as empty boxes, so the sheet shows where they are.
 /// A character is drawn if either bundled font has it (`⌀` as the font's `ø`) or haecceity's stroke

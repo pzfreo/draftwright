@@ -283,6 +283,7 @@ catalogue! {
     off_axis_location_dropped => Incomplete, Requirement, Code, "A required drawing item was dropped before it could be stated.";
     oriented_slot_requirement_missing => Incomplete, Requirement, Requirement, "The drawing does not state this required feature parameter.";
     oriented_slot_requirement_unverifiable => Incomplete, Requirement, Requirement, "The drawing does not prove this required feature parameter.";
+    outline_short => Incomplete, Requirement, Code, "An overall size reaches further than any line drawn in its view, so either part of the outline is missing or the size is wrong; not checked where a spring is drawn simplified.";
     over_dimensioned_pattern => Advisory, Tidy, Code, "Repeated pattern dimensions are redundant information.";
     pack_bom_suggestion => Advisory, Information, Code, "Stored BOM suggestions retain their provenance and remain reviewable guesses.";
     pack_buy_guess => Advisory, Information, Code, "A purchased-part candidate is listed with its detection reason and can be overridden.";

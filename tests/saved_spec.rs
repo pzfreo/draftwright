@@ -645,3 +645,15 @@ fn spec2_scheme_station_digests_migrate_with_their_feature_references() {
     );
     assert!(opened.set_aside.is_empty());
 }
+
+/// What is found only while drawing, here a character no font has, is reported for an opened Spec
+/// as it is for a new session, once.
+#[test]
+fn an_opened_spec_reports_what_drawing_finds() {
+    let titled = json!({"sheet":{"title":{"title":"PLATE \u{E000}"}}});
+    let mut s = plate();
+    assert!(!(s.state().problems.iter()).any(|p| p.code == "text_glyph_missing"));
+    s.open_spec(&titled.to_string()).unwrap();
+    let missing = (s.state().problems.iter()).filter(|p| p.code == "text_glyph_missing");
+    assert_eq!(missing.count(), 1, "{:?}", s.state().problems);
+}

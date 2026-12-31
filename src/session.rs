@@ -1080,6 +1080,7 @@ impl Session {
         }
         migration.report(&mut self.state.plan);
         self.state.problems = self.state.plan.problems.clone();
+        (self.state.problems).extend(self.drawing.problems.iter().cloned());
         Ok(OpenedSpec {
             migrated: migration.migrated,
             ids: self.state.plan.ids.clone(),

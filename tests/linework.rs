@@ -230,3 +230,54 @@ fn m10063_side_hidden_verticals_are_continuous_dash_runs() {
         }
     }
 }
+
+/// An overall size round lines that were never drawn is reported, whether a view lacks a side of
+/// its outline or all of it; a complete view, also one whose outer lines are hidden ones, is not
+/// (#690).
+#[test]
+fn an_overall_size_past_every_drawn_line_is_reported() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/parts/turned_three.step");
+    let (part, a) = cache::native(&path);
+    let plan = cache::default_plan(&a, true);
+    let font = Font::new(api::MONO.to_vec()).unwrap();
+    let mut cache = model::Projections::default();
+    let whole = model::render_geometry(&part, &a, &plan, &mut cache).unwrap();
+    let height = "d:envelope/height.length";
+    let d = plan.dimensions.iter().find(|d| d.id == height).unwrap();
+    let carries = |(id, _): &(String, model::ViewGeometry)| *id == d.view;
+    let at = whole.views.iter().position(carries).unwrap();
+    let mut short = |change: &dyn Fn(&mut model::ViewGeometry)| -> Vec<String> {
+        let mut geometry = whole.clone();
+        let view = &mut geometry.views[at].1;
+        change(view);
+        view.bbox = draftwright::output::items_bbox(&view.visible);
+        model::render_annotations(&part, &a, &plan, &font, geometry, &mut cache)
+            .unwrap()
+            .problems
+            .into_iter()
+            .filter(|p| p.code == "outline_short")
+            .map(|p| p.subjects[0].clone())
+            .collect()
+    };
+    assert_eq!(short(&|_| ()), Vec::<String>::new());
+    assert_eq!(
+        short(&|g| g.hidden = std::mem::take(&mut g.visible)),
+        Vec::<String>::new(),
+        "hidden lines are drawn lines"
+    );
+    // The end of the narrowest step is gone from the top.
+    let tip = d.placed.as_ref().unwrap().arrows.iter();
+    let top = tip.map(|a| a[0][1]).fold(f64::MIN, f64::max);
+    let below = |item: &Item| draftwright::output::items_bbox([item]).unwrap()[3] < top - 1.0;
+    let cut = short(&|g| {
+        g.visible.retain(below);
+        g.hidden.retain(below);
+    });
+    assert_eq!(cut, [height]);
+    let empty = short(&|g| {
+        g.visible.clear();
+        g.hidden.clear();
+    });
+    assert!(empty.contains(&height.to_string()), "{empty:?}");
+}
